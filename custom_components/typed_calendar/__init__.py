@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
@@ -11,10 +13,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, VERSION
+from .const import CONF_AUTO_DONE, CONF_KEY, DOMAIN, SUBENTRY_EVENT_TYPE, VERSION
+from .store import remove_all_files
 
-# Platforms are added by the issues that implement them.
-PLATFORMS: list[Platform] = []
+PLATFORMS: list[Platform] = [Platform.CALENDAR]
 
 CARD_FILENAME = "typed-calendar-card.js"
 CARD_URL_BASE = f"/{DOMAIN}/frontend"
@@ -28,6 +30,16 @@ _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
 class TypedCalendarData:
     """Everything a loaded entry needs, stored on ``entry.runtime_data``."""
 
+    # Event type subentry data by type key (ADR-0003).
+    types: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+
+    @property
+    def auto_done_types(self) -> frozenset[str]:
+        """Keys of the types whose planned events read as done once over."""
+        return frozenset(
+            key for key, data in self.types.items() if data.get(CONF_AUTO_DONE)
+        )
+
 
 type TypedCalendarConfigEntry = ConfigEntry[TypedCalendarData]
 
@@ -39,7 +51,13 @@ async def async_setup_entry(
     await _async_register_card(hass)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
 
-    entry.runtime_data = TypedCalendarData()
+    entry.runtime_data = TypedCalendarData(
+        types={
+            sub.data[CONF_KEY]: sub.data
+            for sub in entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_EVENT_TYPE and CONF_KEY in sub.data
+        }
+    )
 
     # Event types and calendars are config subentries (ADR-0003); adding,
     # changing or removing one calls this listener too.
@@ -53,6 +71,16 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: TypedCalendarConfigEntry
+) -> None:
+    """Delete the calendar files once the whole integration is removed.
+
+    Removing a single calendar subentry keeps its file (ADR-0002).
+    """
+    await hass.async_add_executor_job(remove_all_files, hass)
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
