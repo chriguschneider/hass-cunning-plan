@@ -1,0 +1,230 @@
+"""Typed events and the ``X-TYPED-CALENDAR`` metadata (ADR-0002, ADR-0004).
+
+Imports nothing from Home Assistant except ``CalendarEvent`` and
+``homeassistant.util.dt``, so it is tested without a running instance.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+from homeassistant.components.calendar import CalendarEvent
+from homeassistant.util import dt as dt_util
+from ical.types import ExtraProperty
+
+# ical lower-cases property names when it parses a file (docs/upstream.md).
+METADATA_PROPERTY = "x-typed-calendar"
+METADATA_VERSION = 1
+
+PROGRESS_PLANNED = "planned"
+PROGRESS_RUNNING = "running"
+PROGRESS_DONE = "done"
+PROGRESS_SKIPPED = "skipped"
+PROGRESS_VALUES = frozenset(
+    {PROGRESS_PLANNED, PROGRESS_RUNNING, PROGRESS_DONE, PROGRESS_SKIPPED}
+)
+
+_KNOWN_KEYS = frozenset({"v", "type", "fields", "progress", "reason", "planned"})
+
+
+@dataclass(kw_only=True)
+class Metadata:
+    """The content of ``X-TYPED-CALENDAR`` for one event."""
+
+    event_type: str | None = None
+    fields: dict[str, Any] = field(default_factory=dict)
+    progress: str = PROGRESS_PLANNED
+    reason: str | None = None
+    planned_start: datetime | date | None = None
+    planned_end: datetime | date | None = None
+    # Keys this version does not know. A newer release may have written them
+    # without raising `v`, so they go back into the file unchanged.
+    unknown: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class TypedCalendarEvent(CalendarEvent):
+    """A calendar event with a type, fields and progress.
+
+    An event without readable metadata is untyped: ``event_type`` and
+    ``progress`` are ``None`` and ``fields`` is empty.
+    """
+
+    event_type: str | None = None
+    fields: dict[str, Any] = field(default_factory=dict)
+    progress: str | None = None
+    planned_start: datetime | date | None = None
+    planned_end: datetime | date | None = None
+    reason: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the event for triggers, with ``fields`` kept a mapping.
+
+        Core's ``as_dict`` turns every value into ``str``, so an automation
+        would see the text of a dict instead of ``fields.<key>``.
+        """
+        return {**super().as_dict(), "fields": copy.deepcopy(self.fields)}
+
+
+def parse_metadata(raw: str) -> Metadata | None:
+    """Read the JSON of ``X-TYPED-CALENDAR``.
+
+    Anything this version cannot fully understand (invalid JSON, a missing
+    or newer ``v``, a known key with the wrong shape) gives ``None``: the
+    event is untyped, never an error.
+    """
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    version = data.get("v")
+    if type(version) is not int or version != METADATA_VERSION:
+        return None
+
+    event_type = data.get("type")
+    fields = data.get("fields", {})
+    progress = data.get("progress", PROGRESS_PLANNED)
+    reason = data.get("reason")
+    planned = data.get("planned") or {}
+    if (
+        not _is_optional_str(event_type)
+        or not isinstance(fields, dict)
+        or not isinstance(progress, str)
+        or progress not in PROGRESS_VALUES
+        or not _is_optional_str(reason)
+        or not isinstance(planned, dict)
+    ):
+        return None
+    try:
+        planned_start = _parse_time(planned.get("start"))
+        planned_end = _parse_time(planned.get("end"))
+    except ValueError:
+        return None
+
+    return Metadata(
+        event_type=event_type,
+        fields=fields,
+        progress=progress,
+        reason=reason,
+        planned_start=planned_start,
+        planned_end=planned_end,
+        unknown={k: v for k, v in data.items() if k not in _KNOWN_KEYS},
+    )
+
+
+def dump_metadata(metadata: Metadata) -> str:
+    """Write the compact JSON for ``X-TYPED-CALENDAR``."""
+    data: dict[str, Any] = {"v": METADATA_VERSION}
+    if metadata.event_type is not None:
+        data["type"] = metadata.event_type
+    data["fields"] = metadata.fields
+    data["progress"] = metadata.progress
+    if metadata.reason is not None:
+        data["reason"] = metadata.reason
+    if metadata.planned_start is not None or metadata.planned_end is not None:
+        data["planned"] = {
+            "start": _format_time(metadata.planned_start),
+            "end": _format_time(metadata.planned_end),
+        }
+    for key, value in metadata.unknown.items():
+        data.setdefault(key, value)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def find_metadata_property(
+    extras: Iterable[ExtraProperty],
+) -> ExtraProperty | None:
+    """Return the ``X-TYPED-CALENDAR`` property, if the event has one."""
+    return next(
+        (prop for prop in extras if prop.name.lower() == METADATA_PROPERTY), None
+    )
+
+
+def read_metadata(extras: Iterable[ExtraProperty]) -> Metadata | None:
+    """Return the event's metadata, or ``None`` for an untyped event."""
+    if (prop := find_metadata_property(extras)) is None:
+        return None
+    return parse_metadata(prop.value)
+
+
+def replace_metadata(
+    extras: Iterable[ExtraProperty], metadata: Metadata
+) -> list[ExtraProperty]:
+    """Return ``extras`` with new metadata and every other property kept.
+
+    ``EventStore.edit`` replaces the whole list (docs/upstream.md), so the
+    foreign ``X-`` properties have to be carried over here.
+    """
+    kept = [prop for prop in extras if prop.name.lower() != METADATA_PROPERTY]
+    return [
+        *kept,
+        ExtraProperty(name=METADATA_PROPERTY, value=dump_metadata(metadata)),
+    ]
+
+
+def typed_event(
+    metadata: Metadata | None,
+    *,
+    auto_done_types: Collection[str],
+    now: datetime,
+    **core: Any,
+) -> TypedCalendarEvent:
+    """Build the event the calendar shows from its core fields and metadata.
+
+    ``auto_done`` (ADR-0004) is applied here, when reading, and never
+    written: a ``planned`` event of such a type reads as ``done`` once over.
+    """
+    if metadata is None:
+        return TypedCalendarEvent(**core)
+    progress = metadata.progress
+    if (
+        progress == PROGRESS_PLANNED
+        and metadata.event_type in auto_done_types
+        and _as_local_datetime(core["end"]) <= now
+    ):
+        progress = PROGRESS_DONE
+    return TypedCalendarEvent(
+        **core,
+        event_type=metadata.event_type,
+        fields=metadata.fields,
+        progress=progress,
+        planned_start=metadata.planned_start,
+        planned_end=metadata.planned_end,
+        reason=metadata.reason,
+    )
+
+
+def _is_optional_str(value: Any) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _parse_time(value: Any) -> datetime | date | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(value)
+    parsed: datetime | date | None
+    if "T" in value:
+        parsed = dt_util.parse_datetime(value)
+    else:
+        parsed = dt_util.parse_date(value)
+    if parsed is None:
+        raise ValueError(value)
+    return parsed
+
+
+def _format_time(value: datetime | date | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _as_local_datetime(value: datetime | date) -> datetime:
+    if isinstance(value, datetime):
+        return dt_util.as_local(value)
+    return dt_util.start_of_local_day(value)

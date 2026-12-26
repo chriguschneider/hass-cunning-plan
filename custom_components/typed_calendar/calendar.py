@@ -1,0 +1,334 @@
+"""Calendar entities, one per ``calendar`` subentry (ADR-0002, ADR-0003)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from homeassistant.components.calendar import (
+    EVENT_END,
+    EVENT_RRULE,
+    EVENT_START,
+    CalendarEntity,
+    CalendarEntityFeature,
+    CalendarEventStatus,
+)
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
+from ical.calendar import Calendar
+from ical.event import Event
+from ical.exceptions import CalendarParseError
+from ical.store import EventStore, EventStoreError
+from ical.timeline import Timeline, materialize_timeline
+from ical.types import Range, Recur
+
+from . import TypedCalendarConfigEntry
+from .const import (
+    ATTR_REVISION,
+    CONF_DEFAULT_TYPE,
+    CONF_NAME,
+    SUBENTRY_CALENDAR,
+    signal_calendar_changed,
+)
+from .model import Metadata, TypedCalendarEvent, read_metadata, replace_metadata
+from .model import typed_event as build_typed_event
+from .store import CalendarFileError, CalendarStore, calendar_path
+
+_LOGGER = logging.getLogger(__name__)
+
+# Same bounded look-ahead as core's local_calendar: the state is computed
+# from a materialized timeline without walking recurrence rules on the loop.
+MAX_LOOKAHEAD_EVENTS = 20
+MAX_LOOKAHEAD_TIME = timedelta(days=365)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: TypedCalendarConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add one entity per calendar subentry."""
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_CALENDAR:
+            continue
+        store = CalendarStore(hass, calendar_path(hass, subentry.subentry_id))
+        try:
+            await store.async_load()
+        except CalendarFileError as err:
+            # Only this calendar becomes unavailable; its file stays as it is.
+            _LOGGER.error("Calendar %s is unavailable: %s", subentry.title, err)
+        async_add_entities(
+            [TypedCalendarEntity(entry, subentry, store)],
+            update_before_add=True,
+            config_subentry_id=subentry.subentry_id,
+        )
+
+
+class TypedCalendarEntity(CalendarEntity):
+    """A calendar whose events carry a type, fields and progress."""
+
+    _attr_has_entity_name = True
+    _attr_supported_features = (
+        CalendarEntityFeature.CREATE_EVENT
+        | CalendarEntityFeature.DELETE_EVENT
+        | CalendarEntityFeature.UPDATE_EVENT
+    )
+    # Only open cards need it; the recorder would store a new row per change.
+    _unrecorded_attributes = frozenset({ATTR_REVISION})
+
+    def __init__(
+        self,
+        entry: TypedCalendarConfigEntry,
+        subentry: ConfigSubentry,
+        store: CalendarStore,
+    ) -> None:
+        """Initialize the entity for one calendar subentry."""
+        self._entry = entry
+        self._subentry_id = subentry.subentry_id
+        self._default_type: str | None = subentry.data.get(CONF_DEFAULT_TYPE)
+        self._store = store
+        self._timeline: Timeline | None = None
+        self._revision = 0
+        self._attr_name = subentry.data.get(CONF_NAME, subentry.title)
+        self._attr_unique_id = subentry.subentry_id
+        self._attr_available = store.calendar is not None
+
+    @property
+    def event(self) -> TypedCalendarEvent | None:
+        """Return the current or next upcoming event."""
+        if self._timeline is None:
+            return None
+        now = dt_util.now()
+        if event := next(self._timeline.active_after(now), None):
+            return self._typed_event(event, now)
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return ``revision``, which changes with every change to the events.
+
+        The state often stays the same after an edit; open cards only see
+        state changes, so they need an attribute that moves.
+        """
+        return {ATTR_REVISION: self._revision}
+
+    async def async_get_events(
+        self, hass: HomeAssistant, start_date: datetime, end_date: datetime
+    ) -> list[TypedCalendarEvent]:
+        """Return all events in a time frame."""
+        calendar = self._loaded_calendar()
+
+        def events_in_range() -> list[TypedCalendarEvent]:
+            now = dt_util.now()
+            events = calendar.timeline_tz(start_date.tzinfo).overlapping(
+                start_date, end_date
+            )
+            return [self._typed_event(event, now) for event in events]
+
+        return await hass.async_add_executor_job(events_in_range)
+
+    async def async_update(self) -> None:
+        """Materialize the upcoming events for the state."""
+        if (calendar := self._store.calendar) is None:
+            return
+
+        def get_timeline() -> Timeline:
+            now = dt_util.now()
+            return materialize_timeline(
+                calendar.timeline_tz(now.tzinfo),
+                start=now,
+                stop=now + MAX_LOOKAHEAD_TIME,
+                max_number_of_events=MAX_LOOKAHEAD_EVENTS,
+            )
+
+        self._timeline = await self.hass.async_add_executor_job(get_timeline)
+
+    async def async_create_event(self, **kwargs: Any) -> None:
+        """Add an event; without metadata it gets the calendar's default type."""
+        extras = []
+        if self._default_type:
+            extras = replace_metadata([], Metadata(event_type=self._default_type))
+        event = _parse_event(kwargs, extras=extras)
+        await self._async_change(lambda calendar: EventStore(calendar).add(event))
+
+    async def async_update_event(
+        self,
+        uid: str,
+        event: dict[str, Any],
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        """Change an event from the calendar panel.
+
+        The panel sends no ``extras``, and ``EventStore.edit`` keeps the
+        existing ones then (docs/upstream.md): type, fields and foreign
+        properties survive, also for one occurrence and this-and-future.
+        """
+        new_event = _parse_event(event)
+        await self._async_change(
+            lambda calendar: EventStore(calendar).edit(
+                uid,
+                new_event,
+                recurrence_id=recurrence_id,
+                recurrence_range=_range(recurrence_range),
+            )
+        )
+
+    async def async_delete_event(
+        self,
+        uid: str,
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        """Delete an event, one occurrence, or this and the following ones."""
+        await self._async_change(
+            lambda calendar: EventStore(calendar).delete(
+                uid,
+                recurrence_id=recurrence_id,
+                recurrence_range=_range(recurrence_range),
+            )
+        )
+
+    async def async_set_metadata(
+        self, uid: str, metadata: Metadata, recurrence_id: str | None = None
+    ) -> None:
+        """Replace the metadata of an event or of one occurrence.
+
+        Every other ``X-`` property of the event is carried over.
+        """
+
+        def change(calendar: Calendar) -> None:
+            current = _stored_event(calendar, uid, recurrence_id)
+            extras = replace_metadata(current.extras, metadata)
+            EventStore(calendar).edit(
+                uid, Event(extras=extras), recurrence_id=recurrence_id
+            )
+
+        await self._async_change(change)
+
+    def _loaded_calendar(self) -> Calendar:
+        if (calendar := self._store.calendar) is None:
+            raise HomeAssistantError(
+                f"Calendar {self.entity_id} is unavailable: its file cannot be read"
+            )
+        return calendar
+
+    async def _async_change(self, change: Callable[[Calendar], Any]) -> None:
+        """Apply a change, write the file and tell everyone who listens."""
+        self._loaded_calendar()
+
+        def apply(calendar: Calendar) -> None:
+            try:
+                change(calendar)
+            except EventStoreError as err:
+                raise HomeAssistantError(f"Cannot change the event: {err}") from err
+
+        await self._store.async_change(apply)
+        self._revision += 1
+        await self.async_update_ha_state(force_refresh=True)
+        async_dispatcher_send(self.hass, signal_calendar_changed(self._subentry_id))
+
+    def _typed_event(self, event: Event, now: datetime) -> TypedCalendarEvent:
+        return _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
+
+
+def _range(recurrence_range: str | None) -> Range:
+    if recurrence_range == Range.THIS_AND_FUTURE:
+        return Range.THIS_AND_FUTURE
+    return Range.NONE
+
+
+def _stored_event(calendar: Calendar, uid: str, recurrence_id: str | None) -> Event:
+    """Return the stored component an edit of uid/recurrence_id starts from.
+
+    An occurrence that was edited before is its own component; any other
+    occurrence still reads its properties from the series.
+    """
+    series: Event | None = None
+    for event in calendar.events:
+        if event.uid != uid:
+            continue
+        if recurrence_id is not None and event.recurrence_id == recurrence_id:
+            return event
+        if event.recurrence_id is None:
+            series = event
+    if series is None:
+        raise EventStoreError(f"No existing event with uid {uid}")
+    return series
+
+
+def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Event:
+    """Turn the panel's event into an ical event, as core's local_calendar does.
+
+    Times are stored as floating local times: ical does not return proper
+    recurrence ids for start times with a time zone
+    (home-assistant/core#87759, docs/upstream.md).
+    """
+    event = dict(event)
+    if rrule := event.get(EVENT_RRULE):
+        event[EVENT_RRULE] = Recur.from_rrule(rrule)
+    for key in (EVENT_START, EVENT_END):
+        if (
+            (value := event[key])
+            and isinstance(value, datetime)
+            and value.tzinfo is not None
+        ):
+            event[key] = dt_util.as_local(value).replace(tzinfo=None)
+    if (rrule_obj := event.get(EVENT_RRULE)) and isinstance(rrule_obj, Recur):
+        if isinstance(rrule_obj.until, datetime) and rrule_obj.until.tzinfo is not None:
+            rrule_obj.until = dt_util.as_local(rrule_obj.until).replace(tzinfo=None)
+    if extras:
+        event["extras"] = extras
+    try:
+        return Event(**event)
+    except (CalendarParseError, ValueError) as err:
+        raise HomeAssistantError(f"Invalid event: {err}") from err
+
+
+def _get_status(event: Event) -> CalendarEventStatus | None:
+    """Map ical's status to the ones a calendar entity reports."""
+    if event.status is None:
+        return None
+    try:
+        return CalendarEventStatus(event.status.value.lower())
+    except ValueError:
+        return None
+
+
+def _get_typed_event(
+    event: Event, auto_done_types: frozenset[str], now: datetime
+) -> TypedCalendarEvent:
+    """Return the entity's event for a timeline event, as local_calendar does."""
+    start: datetime | date
+    end: datetime | date
+    if isinstance(event.start, datetime) and isinstance(event.end, datetime):
+        start = dt_util.as_local(event.start)
+        end = dt_util.as_local(event.end)
+        if (end - start) <= timedelta(seconds=0):
+            end = start + timedelta(minutes=30)
+    else:
+        start = event.start
+        end = event.end
+        if (end - start) < timedelta(days=0):
+            end = start + timedelta(days=1)
+
+    return build_typed_event(
+        read_metadata(event.extras),
+        auto_done_types=auto_done_types,
+        now=now,
+        summary=event.summary or "",
+        start=start,
+        end=end,
+        description=event.description,
+        uid=event.uid,
+        rrule=event.rrule.as_rrule_str() if event.rrule else None,
+        recurrence_id=event.recurrence_id,
+        location=event.location,
+        status=_get_status(event),
+    )

@@ -20,6 +20,12 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """A fresh config dir per test: calendars are files in its .storage."""
+    return hass_tmp_config_dir
+
+
+@pytest.fixture
 def config_entry(hass) -> MockConfigEntry:
     """A config entry as the config flow creates it, added but not set up."""
     entry = MockConfigEntry(domain=DOMAIN, title="Typed Calendar", data={})

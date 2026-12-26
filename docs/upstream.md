@@ -73,6 +73,15 @@ There is no external service. The upstreams are Home Assistant core and the
 - **Size:** a file with 3000 events (627 KB) writes in 0.06 s and parses in
   0.21 s on a desktop PC. Too slow for the event loop on small hardware, so
   both run in the executor.
+- **Measured 2026-12-26 with ical 15.0.0** (`tests/test_calendar.py`,
+  time zone `Europe/Zurich`): a single event with floating times keeps both
+  local times across a clock change (22:00 to 07:00 stays 22:00 to 07:00).
+  In a recurring series every occurrence keeps its local **start**, but its
+  end is start plus the duration in absolute time: a nightly 22:00 to 07:00
+  series ends at 08:00 local on the night the clock moves forward. Core's
+  `local_calendar` behaves the same, since it uses the same timeline.
+- `EventStore.edit` with an `Event` that sets only `extras` (no `dtstart`)
+  changes nothing else, also for one occurrence of a series.
 - Core pins an exact version (`ical==14.3.1` in 2026.12.3, `ical==14.3.0` in
   2026.10.4).
 
