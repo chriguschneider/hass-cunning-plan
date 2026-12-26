@@ -9,6 +9,17 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Typed calendars: every calendar you add is a normal Home Assistant
+  calendar, stored in its own file. Its events can carry a type, custom
+  fields and progress, and keep them when you move, rename or delete events
+  in the calendar panel, also for one occurrence of a series. Events created
+  in the panel get the calendar's default type. Automations with the built-in
+  calendar trigger can read `trigger.calendar_event.fields.<key>`. A calendar
+  file that cannot be read leaves only that calendar unavailable and is never
+  overwritten. *Requires restart.*
+
 ## [v0.0.1] — 2026-12-26
 
 ### Added

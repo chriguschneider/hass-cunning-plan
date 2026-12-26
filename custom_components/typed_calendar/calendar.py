@@ -263,9 +263,7 @@ def _stored_event(calendar: Calendar, uid: str, recurrence_id: str | None) -> Ev
     return series
 
 
-def _parse_event(
-    event: dict[str, Any], extras: list[Any] | None = None
-) -> Event:
+def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Event:
     """Turn the panel's event into an ical event, as core's local_calendar does.
 
     Times are stored as floating local times: ical does not return proper
