@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Typed Calendar",
+        "description": "Typed Calendar einrichten. Terminarten und Kalender fügst du danach auf der Seite der Integration hinzu."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet. Es ist nur eine Konfiguration möglich."
+    }
+  }
+}

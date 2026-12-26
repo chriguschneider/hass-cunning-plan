@@ -1,0 +1,14 @@
+{
+  "domain": "typed_calendar",
+  "name": "Typed Calendar",
+  "codeowners": ["@chriguschneider"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/chriguschneider/hass-typed-calendar",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/chriguschneider/hass-typed-calendar/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.0.1"
+}
