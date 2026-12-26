@@ -41,8 +41,11 @@ There is no external service. The upstreams are Home Assistant core and the
   which works in both versions.
 - **Subentries:** `ConfigSubentryFlow` and
   `ConfigFlow.async_get_supported_subentry_types`. A list of structured rows
-  in a form is an `ObjectSelector` with `fields` and `multiple: true`; core
-  uses it in the `scrape` and `androidtv` config flows.
+  in a form is an `ObjectSelector` with `fields`, `multiple: true` and
+  `label_field` (`helpers/selector.py`, 2026.10.4). It rejects keys that are
+  not listed in `fields`. No core config flow uses it this way, so there is
+  no example to copy; the bundled frontend contains the matching editor, but
+  how it behaves inside a subentry form is **not measured**.
 
 ## Home Assistant local_calendar
 
