@@ -19,6 +19,13 @@ release notes.
   calendar trigger can read `trigger.calendar_event.fields.<key>`. A calendar
   file that cannot be read leaves only that calendar unavailable and is never
   overwritten. *Requires restart.*
+- Event types and calendars are added and edited on the integration page,
+  without YAML. An event type has a name, icon, color, "counts as done when
+  it is over" and a list of fields (text, choice, person or area). A calendar
+  has a name, the event types it allows and a default type. Keys for types
+  and fields are generated from the name and stay the same when you rename
+  them, so automations keep working. A new calendar appears right away; a
+  renamed one keeps its entity and events. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 
