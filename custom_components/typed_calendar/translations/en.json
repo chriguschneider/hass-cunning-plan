@@ -9,5 +9,123 @@
     "abort": {
       "single_instance_allowed": "Already configured. Only a single configuration is possible."
     }
+  },
+  "config_subentries": {
+    "event_type": {
+      "initiate_flow": {
+        "user": "Add event type",
+        "reconfigure": "Edit event type"
+      },
+      "entry_type": "Event type",
+      "step": {
+        "user": {
+          "title": "Add event type",
+          "description": "An event type is shared by all calendars. Its key, which automations use, is generated from the name when you save.",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "color": "Color",
+            "auto_done": "Counts as done when it is over",
+            "fields": "Fields"
+          },
+          "data_description": {
+            "name": "Shown in the card and in forms. The key is generated from it once and does not change when you rename the type.",
+            "color": "Color of this type's events in the card.",
+            "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
+            "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit event type",
+          "description": "Key: `{key}`. Automations use it; it stays the same when you rename the type.",
+          "data": {
+            "name": "Name",
+            "icon": "Icon",
+            "color": "Color",
+            "auto_done": "Counts as done when it is over",
+            "fields": "Fields"
+          },
+          "data_description": {
+            "name": "Shown in the card and in forms. The key is generated from it once and does not change when you rename the type.",
+            "color": "Color of this type's events in the card.",
+            "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
+            "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
+          }
+        }
+      },
+      "error": {
+        "duplicate_field_key": "Two fields have the same key. Every field of a type needs its own key.",
+        "choice_without_options": "A field of kind Choice needs at least one option."
+      }
+    },
+    "calendar": {
+      "initiate_flow": {
+        "user": "Add calendar",
+        "reconfigure": "Edit calendar"
+      },
+      "entry_type": "Calendar",
+      "step": {
+        "user": {
+          "title": "Add calendar",
+          "data": {
+            "name": "Name",
+            "types": "Allowed event types",
+            "default_type": "Default type"
+          },
+          "data_description": {
+            "name": "Name of the calendar entity.",
+            "types": "Leave empty to allow every event type.",
+            "default_type": "Given to events you create in Home Assistant's calendar panel."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit calendar",
+          "description": "Renaming keeps the entity and its events.",
+          "data": {
+            "name": "Name",
+            "types": "Allowed event types",
+            "default_type": "Default type"
+          },
+          "data_description": {
+            "name": "Name of the calendar entity.",
+            "types": "Leave empty to allow every event type.",
+            "default_type": "Given to events you create in Home Assistant's calendar panel."
+          }
+        }
+      },
+      "error": {
+        "default_type_not_allowed": "The default type must be one of the allowed types."
+      }
+    }
+  },
+  "selector": {
+    "field_rows": {
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Shown in the card and in forms."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "What the field holds: free text, one of the options, a person or an area."
+        },
+        "options": {
+          "name": "Options",
+          "description": "The choices of a Choice field. Other kinds ignore them."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Used by automations. Leave it empty on a new field to generate it from the name."
+        }
+      }
+    },
+    "field_kind": {
+      "options": {
+        "text": "Text",
+        "choice": "Choice",
+        "person": "Person",
+        "area": "Area"
+      }
+    }
   }
 }

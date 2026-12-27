@@ -45,7 +45,18 @@ There is no external service. The upstreams are Home Assistant core and the
   `label_field` (`helpers/selector.py`, 2026.10.4). It rejects keys that are
   not listed in `fields`. No core config flow uses it this way, so there is
   no example to copy; the bundled frontend contains the matching editor, but
-  how it behaves inside a subentry form is **not measured**.
+  how it behaves inside a subentry form was measured below.
+- **Object selector in a subentry form (measured):** 2026-12-27, live
+  Home Assistant 2026.10.4, German UI. An `ObjectSelector` list works in a
+  subentry form: add, edit, delete and submit with an empty optional key.
+  Row labels and helper texts are translated through `translation_key`
+  (`<translation_key>.fields.<name>.name`). A nested `SelectSelector` is
+  **not** localized: `ha-selector-object` opens the row in `dialog-form`,
+  whose `ha-form` gets `computeLabel` and `computeHelper` but no
+  `localizeValue`, so its `translation_key` is never resolved and the raw
+  values show. Option `label`s are shown as given, so the flow reads them
+  from its own translations (`async_get_translations`) and sets them
+  explicitly.
 
 ## Home Assistant local_calendar
 

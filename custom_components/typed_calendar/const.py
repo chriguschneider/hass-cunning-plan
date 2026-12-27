@@ -12,10 +12,24 @@ SUBENTRY_CALENDAR = "calendar"
 
 # event_type subentry data.
 CONF_KEY = "key"
-CONF_AUTO_DONE = "auto_done"
-# calendar subentry data.
 CONF_NAME = "name"
+CONF_ICON = "icon"
+CONF_COLOR = "color"
+CONF_AUTO_DONE = "auto_done"
+CONF_FIELDS = "fields"
+# One row of CONF_FIELDS: CONF_KEY, CONF_NAME and these two.
+CONF_KIND = "kind"
+CONF_OPTIONS = "options"
+# calendar subentry data, next to CONF_NAME.
+CONF_TYPES = "types"
 CONF_DEFAULT_TYPE = "default_type"
+
+# Field kinds (ADR-0003); CONF_OPTIONS is only used by KIND_CHOICE.
+KIND_TEXT = "text"
+KIND_CHOICE = "choice"
+KIND_PERSON = "person"
+KIND_AREA = "area"
+FIELD_KINDS = [KIND_TEXT, KIND_CHOICE, KIND_PERSON, KIND_AREA]
 
 # One file per calendar subentry, next to core's own storage (ADR-0002).
 STORAGE_DIR = ".storage"

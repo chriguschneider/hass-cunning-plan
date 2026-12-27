@@ -9,5 +9,123 @@
     "abort": {
       "single_instance_allowed": "Bereits eingerichtet. Es ist nur eine Konfiguration möglich."
     }
+  },
+  "config_subentries": {
+    "event_type": {
+      "initiate_flow": {
+        "user": "Terminart hinzufügen",
+        "reconfigure": "Terminart bearbeiten"
+      },
+      "entry_type": "Terminart",
+      "step": {
+        "user": {
+          "title": "Terminart hinzufügen",
+          "description": "Eine Terminart gilt für alle Kalender. Ihr Schlüssel, den Automationen verwenden, wird beim Speichern aus dem Namen erzeugt.",
+          "data": {
+            "name": "Name",
+            "icon": "Symbol",
+            "color": "Farbe",
+            "auto_done": "Gilt als erledigt, wenn er vorbei ist",
+            "fields": "Felder"
+          },
+          "data_description": {
+            "name": "Wird in der Karte und in Formularen angezeigt. Der Schlüssel wird einmal daraus erzeugt und ändert sich nicht, wenn du die Terminart umbenennst.",
+            "color": "Farbe der Termine dieser Art in der Karte.",
+            "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
+            "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
+          }
+        },
+        "reconfigure": {
+          "title": "Terminart bearbeiten",
+          "description": "Schlüssel: `{key}`. Automationen verwenden ihn; er bleibt gleich, wenn du die Terminart umbenennst.",
+          "data": {
+            "name": "Name",
+            "icon": "Symbol",
+            "color": "Farbe",
+            "auto_done": "Gilt als erledigt, wenn er vorbei ist",
+            "fields": "Felder"
+          },
+          "data_description": {
+            "name": "Wird in der Karte und in Formularen angezeigt. Der Schlüssel wird einmal daraus erzeugt und ändert sich nicht, wenn du die Terminart umbenennst.",
+            "color": "Farbe der Termine dieser Art in der Karte.",
+            "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
+            "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
+          }
+        }
+      },
+      "error": {
+        "duplicate_field_key": "Zwei Felder haben denselben Schlüssel. Jedes Feld einer Terminart braucht einen eigenen.",
+        "choice_without_options": "Ein Feld der Art Auswahl braucht mindestens eine Option."
+      }
+    },
+    "calendar": {
+      "initiate_flow": {
+        "user": "Kalender hinzufügen",
+        "reconfigure": "Kalender bearbeiten"
+      },
+      "entry_type": "Kalender",
+      "step": {
+        "user": {
+          "title": "Kalender hinzufügen",
+          "data": {
+            "name": "Name",
+            "types": "Erlaubte Terminarten",
+            "default_type": "Standard-Terminart"
+          },
+          "data_description": {
+            "name": "Name der Kalender-Entität.",
+            "types": "Leer lassen, um alle Terminarten zu erlauben.",
+            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst."
+          }
+        },
+        "reconfigure": {
+          "title": "Kalender bearbeiten",
+          "description": "Beim Umbenennen bleiben die Entität und ihre Termine erhalten.",
+          "data": {
+            "name": "Name",
+            "types": "Erlaubte Terminarten",
+            "default_type": "Standard-Terminart"
+          },
+          "data_description": {
+            "name": "Name der Kalender-Entität.",
+            "types": "Leer lassen, um alle Terminarten zu erlauben.",
+            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst."
+          }
+        }
+      },
+      "error": {
+        "default_type_not_allowed": "Die Standard-Terminart muss eine der erlaubten sein."
+      }
+    }
+  },
+  "selector": {
+    "field_rows": {
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "Wird in der Karte und in Formularen angezeigt."
+        },
+        "kind": {
+          "name": "Art",
+          "description": "Was das Feld enthält: freien Text, eine der Optionen, eine Person oder einen Bereich."
+        },
+        "options": {
+          "name": "Optionen",
+          "description": "Die Auswahlmöglichkeiten eines Auswahl-Felds. Andere Arten ignorieren sie."
+        },
+        "key": {
+          "name": "Schlüssel",
+          "description": "Wird von Automationen verwendet. Bei einem neuen Feld leer lassen, dann wird er aus dem Namen erzeugt."
+        }
+      }
+    },
+    "field_kind": {
+      "options": {
+        "text": "Text",
+        "choice": "Auswahl",
+        "person": "Person",
+        "area": "Bereich"
+      }
+    }
   }
 }
