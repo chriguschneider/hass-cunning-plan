@@ -531,9 +531,7 @@ class _Selection:
     fields: dict[str, str]
     type_name: str | None
 
-    def matching(
-        self, events: list[TypedCalendarEvent]
-    ) -> list[TypedCalendarEvent]:
+    def matching(self, events: list[TypedCalendarEvent]) -> list[TypedCalendarEvent]:
         return [e for e in events if lifecycle.matches(e, self.event_type, self.fields)]
 
 

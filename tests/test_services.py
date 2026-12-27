@@ -33,6 +33,7 @@ SAM_ID = "subentry_sam"
 SERIES_UID = "series-sleep"
 FOREIGN = ExtraProperty(name="x-other-app", value='keep; me, "as is"')
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "typed_calendar"
+_RECORDING_SERVICES = ("start_event", "finish_event", "skip_event")
 
 MOWING_FIELDS = [
     {"key": "who", "name": "Who", "kind": "person"},
@@ -123,7 +124,7 @@ async def _call(
         service,
         {"entity_id": entity_id, **data},
         blocking=True,
-        return_response=service in ("get_events", "create_event"),
+        return_response=service in ("get_events", "create_event", *_RECORDING_SERVICES),
     )
 
 
@@ -589,6 +590,246 @@ async def test_actions_exist_without_any_entry(hass: HomeAssistant) -> None:
     assert err.value.translation_key == "calendar_not_loaded"
 
 
+# --- start_event, finish_event, skip_event (ADR-0004) ----------------------
+
+MOW_12 = "20270112T090000"
+
+
+def _by_id(events: list[dict[str, Any]]) -> dict[str | None, dict[str, Any]]:
+    return {e["recurrence_id"]: e for e in events}
+
+
+async def test_one_occurrence_of_a_series_is_started_and_finished(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """Type and fields find it; the other days stay as planned."""
+    freezer.move_to("2027-01-12T09:05:00+00:00")
+    started = await _call(
+        hass, "start_event", event_type="mowing", fields={"mood": "good"}
+    )
+    assert started["uid"] == SERIES_UID
+    assert started["recurrence_id"] == MOW_12
+    assert started["event"]["progress"] == "running"
+    assert started["event"]["start"] == "2027-01-12T09:05:00+00:00"
+    assert started["event"]["end"] == "2027-01-12T10:00:00+00:00"
+    assert started["event"]["planned_start"] == "2027-01-12T09:00:00+00:00"
+
+    freezer.move_to("2027-01-12T09:50:00+00:00")
+    finished = await _call(hass, "finish_event", event_type="mowing")
+    assert finished["recurrence_id"] == MOW_12
+    assert finished["event"]["progress"] == "done"
+
+    events = _by_id((await _events(hass))[ALEX]["events"])
+    done = events.pop(MOW_12)
+    assert done["start"] == "2027-01-12T09:05:00+00:00"
+    assert done["end"] == "2027-01-12T09:50:00+00:00"
+    assert done["planned_start"] == "2027-01-12T09:00:00+00:00"
+    assert done["planned_end"] == "2027-01-12T10:00:00+00:00"
+    assert done["fields"] == {"note": "front", "mood": "good"}
+    assert len(events) == 4
+    for event in events.values():
+        assert event["progress"] == "planned"
+        assert event["start"].endswith("T09:00:00+00:00")
+        assert event["planned_start"] is None
+    assert "x-other-app" in _file(hass).lower()
+
+
+async def test_the_plan_is_stored_once(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """Start, finish, then edit: the original plan is still there."""
+    freezer.move_to("2027-01-12T09:20:00+00:00")
+    await _call(hass, "start_event", uid=SERIES_UID, recurrence_id=MOW_12)
+    await _call(hass, "start_event", uid=SERIES_UID, recurrence_id=MOW_12)
+    freezer.move_to("2027-01-12T10:30:00+00:00")
+    await _call(hass, "finish_event", uid=SERIES_UID, recurrence_id=MOW_12)
+    await _call(hass, "finish_event", uid=SERIES_UID, recurrence_id=MOW_12)
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id=MOW_12,
+        summary="Mow, late",
+        start_date_time="2027-01-12 09:15:00",
+        end_date_time="2027-01-12 10:40:00",
+    )
+    event = _by_id((await _events(hass))[ALEX]["events"])[MOW_12]
+    assert event["summary"] == "Mow, late"
+    assert event["progress"] == "done"
+    assert event["start"] == "2027-01-12T09:15:00+00:00"
+    assert event["planned_start"] == "2027-01-12T09:00:00+00:00"
+    assert event["planned_end"] == "2027-01-12T10:00:00+00:00"
+
+
+async def test_uid_wins_over_filters(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """With a uid, type and fields are not looked at."""
+    freezer.move_to("2027-01-13T12:00:00+00:00")
+    response = await _call(
+        hass,
+        "start_event",
+        uid=SERIES_UID,
+        recurrence_id="20270114T090000",
+        event_type="sleep",
+        fields={"mood": "tired"},
+    )
+    assert response["recurrence_id"] == "20270114T090000"
+    assert response["event"]["event_type"] == "mowing"
+    # Started a day early: the end stays the plan.
+    assert response["event"]["start"] == "2027-01-13T12:00:00+00:00"
+    assert response["event"]["end"] == "2027-01-14T10:00:00+00:00"
+
+
+async def test_start_with_a_time_in_the_past(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """The time is also what the event is searched around."""
+    freezer.move_to("2027-01-12T13:00:00+00:00")
+    response = await _call(
+        hass, "start_event", event_type="mowing", time="2027-01-12 09:02:00"
+    )
+    assert response["recurrence_id"] == MOW_12
+    assert response["event"]["start"] == "2027-01-12T09:02:00+00:00"
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "finish_event", event_type="mowing", time="2027-01-12 14:00")
+    assert err.value.translation_key == "time_in_future"
+
+
+async def test_start_with_nothing_planned_creates_a_running_event(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """No plan, provisional end one hour later; a second start finds it."""
+    freezer.move_to("2027-01-12T14:00:00+00:00")
+    response = await _call(
+        hass, "start_event", event_type="sleep", tolerance={"minutes": 30}
+    )
+    assert response["uid"] != SERIES_UID
+    assert response["recurrence_id"] is None
+    event = response["event"]
+    assert event["summary"] == "Sleep"
+    assert event["progress"] == "running"
+    assert event["start"] == "2027-01-12T14:00:00+00:00"
+    assert event["end"] == "2027-01-12T15:00:00+00:00"
+    assert event["planned_start"] is None
+
+    named = await _call(hass, "start_event", SAM, event_type="school", summary="Nap")
+    assert named["event"]["summary"] == "Nap"
+    assert named["event"]["event_type"] == "school"
+
+    freezer.move_to("2027-01-12T14:40:00+00:00")
+    finished = await _call(hass, "finish_event", event_type="sleep")
+    assert finished["uid"] == response["uid"]
+    assert finished["event"]["end"] == "2027-01-12T14:40:00+00:00"
+
+
+async def test_skip_by_type_with_reason(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """The closest planned occurrence is skipped; its times stay."""
+    freezer.move_to("2027-01-13T07:00:00+00:00")
+    response = await _call(hass, "skip_event", event_type="mowing", reason="rain")
+    assert response["recurrence_id"] == "20270113T090000"
+    events = _by_id((await _events(hass))[ALEX]["events"])
+    skipped = events["20270113T090000"]
+    assert skipped["progress"] == "skipped"
+    assert skipped["reason"] == "rain"
+    assert skipped["start"] == "2027-01-13T09:00:00+00:00"
+    assert skipped["planned_start"] is None
+    assert [e["progress"] for e in events.values()].count("planned") == 4
+
+
+@pytest.mark.parametrize(
+    ("service", "data", "key", "in_message"),
+    [
+        ("finish_event", {"event_type": "mowing"}, "nothing_to_finish", "mowing"),
+        ("skip_event", {"event_type": "sleep"}, "nothing_to_skip", "sleep"),
+        ("start_event", {}, "uid_or_type_required", "uid"),
+        (
+            "start_event",
+            {"recurrence_id": MOW_12, "event_type": "mowing"},
+            "recurrence_id_needs_uid",
+            "uid",
+        ),
+        ("start_event", {"uid": SERIES_UID}, "occurrence_required", SERIES_UID),
+        ("finish_event", {"uid": "missing"}, "cannot_change_event", "missing"),
+        ("skip_event", {"event_type": "school"}, "type_not_allowed", "school"),
+        (
+            "start_event",
+            {"event_type": "mowing", "fields": {"mood": "angry"}},
+            "invalid_choice",
+            "angry",
+        ),
+    ],
+)
+async def test_recording_errors_are_translated(
+    hass: HomeAssistant,
+    loaded: None,
+    freezer,
+    service: str,
+    data: dict[str, Any],
+    key: str,
+    in_message: str,
+) -> None:
+    """Nothing to finish or skip is an error with a translated message."""
+    freezer.move_to("2027-01-12T15:00:00+00:00")
+    before = _file(hass)
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, service, **data)
+    assert err.value.translation_domain == DOMAIN
+    assert err.value.translation_key == key
+    assert in_message in str(err.value)
+    assert not str(err.value).startswith(key)
+    assert _file(hass) == before
+
+
+async def test_a_night_across_midnight(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """Started in the evening, finished the next morning, found by type."""
+    await _call(
+        hass,
+        "create_event",
+        start_date_time="2027-01-16 21:00:00",
+        end_date_time="2027-01-17 07:00:00",
+    )
+    freezer.move_to("2027-01-16T22:30:00+00:00")
+    started = await _call(hass, "start_event", event_type="sleep")
+    freezer.move_to("2027-01-17T06:45:00+00:00")
+    finished = await _call(hass, "finish_event", event_type="sleep")
+    assert finished["uid"] == started["uid"]
+    event = finished["event"]
+    assert event["start"] == "2027-01-16T22:30:00+00:00"
+    assert event["end"] == "2027-01-17T06:45:00+00:00"
+    assert event["planned_start"] == "2027-01-16T21:00:00+00:00"
+    assert event["planned_end"] == "2027-01-17T07:00:00+00:00"
+
+
+async def test_a_night_across_a_clock_change(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """Local times and their offsets survive the switch to summer time."""
+    await hass.config.async_set_time_zone("Europe/Zurich")
+    created = await _call(
+        hass,
+        "create_event",
+        SAM,
+        summary="Night",
+        start_date_time="2027-03-27 22:00:00",
+        end_date_time="2027-03-28 07:00:00",
+    )
+    freezer.move_to("2027-03-27T22:15:00+01:00")
+    await _call(hass, "start_event", SAM, uid=created["uid"])
+    freezer.move_to("2027-03-28T06:50:00+02:00")
+    finished = await _call(hass, "finish_event", SAM, uid=created["uid"])
+    event = finished["event"]
+    assert event["start"] == "2027-03-27T22:15:00+01:00"
+    assert event["end"] == "2027-03-28T06:50:00+02:00"
+    assert event["planned_start"] == "2027-03-27T22:00:00+01:00"
+    assert event["planned_end"] == "2027-03-28T07:00:00+02:00"
+
+
 # --- translations ----------------------------------------------------------
 
 
@@ -604,7 +845,13 @@ def test_every_action_and_error_is_translated() -> None:
     assert used
     assert used <= set(strings["exceptions"])
     assert set(strings["exceptions"]) <= used
-    for name in ("create_event", "get_events", "update_event", "delete_event"):
+    for name in (
+        "create_event",
+        "get_events",
+        "update_event",
+        "delete_event",
+        *_RECORDING_SERVICES,
+    ):
         assert name in strings["services"]
         assert (
             name
