@@ -11,6 +11,15 @@
     },
     "delete_event": {
       "service": "mdi:calendar-remove"
+    },
+    "start_event": {
+      "service": "mdi:play"
+    },
+    "finish_event": {
+      "service": "mdi:check"
+    },
+    "skip_event": {
+      "service": "mdi:skip-next"
     }
   }
 }

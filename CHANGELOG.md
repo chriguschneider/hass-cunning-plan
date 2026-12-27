@@ -34,6 +34,14 @@ release notes.
   occurrence or "this and future" of a series; fields are merged and a field
   set to `null` is removed. Values are checked against the event type, and
   the error names the field and the allowed values. *Requires restart.*
+- Actions `typed_calendar.start_event`, `finish_event` and `skip_event`
+  record what really happened, while the plan is kept next to it. An event
+  is found by its uid, or by its type and field values: start and skip take
+  the planned event closest to now (within 3 hours, or a tolerance you set),
+  finish takes the most recently started one. Starting with nothing planned
+  adds a new running event. Start and finish accept a time in the past, and
+  only the one occurrence of a series changes. Each action returns the event
+  as it is now. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 

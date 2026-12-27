@@ -214,3 +214,114 @@ delete_event:
           options:
             - label: "This and future"
               value: THISANDFUTURE
+
+start_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    uid:
+      required: false
+      example: "series-sleep"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    event_type:
+      required: false
+      example: "sleep"
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    time:
+      required: false
+      example: "2027-01-11 21:10:00"
+      selector:
+        datetime:
+    tolerance:
+      required: false
+      example: '{"hours": 3}'
+      selector:
+        duration:
+    summary:
+      required: false
+      example: "Nap"
+      selector:
+        text:
+
+finish_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    uid:
+      required: false
+      example: "series-sleep"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    event_type:
+      required: false
+      example: "sleep"
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    time:
+      required: false
+      example: "2027-01-12 06:50:00"
+      selector:
+        datetime:
+
+skip_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    uid:
+      required: false
+      example: "series-sleep"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    event_type:
+      required: false
+      example: "mowing"
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    tolerance:
+      required: false
+      example: '{"hours": 3}'
+      selector:
+        duration:
+    reason:
+      required: false
+      example: "Rain"
+      selector:
+        text:

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from homeassistant.components.calendar import (
     EVENT_END,
     EVENT_RRULE,
     EVENT_START,
+    EVENT_SUMMARY,
     CalendarEntity,
     CalendarEntityFeature,
     CalendarEventStatus,
@@ -39,6 +40,7 @@ from .const import (
     SUBENTRY_CALENDAR,
     signal_calendar_changed,
 )
+from .lifecycle import Change, as_datetime
 from .model import (
     Metadata,
     TypedCalendarEvent,
@@ -314,13 +316,30 @@ class TypedCalendarEntity(CalendarEntity):
             )
         return calendar
 
-    async def _async_change(self, change: Callable[[Calendar], Any]) -> None:
+    async def async_record(
+        self, record: Callable[[Occurrences], tuple[str, str | None]]
+    ) -> TypedCalendarEvent:
+        """Find, change and read back one occurrence in a single locked step.
+
+        ``record`` runs in the executor and returns the uid and recurrence id
+        of the occurrence it changed or added; that occurrence is returned
+        as the calendar now shows it.
+        """
+
+        def change(calendar: Calendar) -> TypedCalendarEvent:
+            occurrences = Occurrences(calendar, self._typed_event)
+            uid, recurrence_id = record(occurrences)
+            return occurrences.get(uid, recurrence_id)
+
+        return await self._async_change(change)
+
+    async def _async_change[T](self, change: Callable[[Calendar], T]) -> T:
         """Apply a change, write the file and tell everyone who listens."""
         self._loaded_calendar()
 
-        def apply(calendar: Calendar) -> None:
+        def apply(calendar: Calendar) -> T:
             try:
-                change(calendar)
+                return change(calendar)
             except EventStoreError as err:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -328,10 +347,11 @@ class TypedCalendarEntity(CalendarEntity):
                     translation_placeholders={"error": str(err)},
                 ) from err
 
-        await self._store.async_change(apply)
+        result = await self._store.async_change(apply)
         self._revision += 1
         await self.async_update_ha_state(force_refresh=True)
         async_dispatcher_send(self.hass, signal_calendar_changed(self._subentry_id))
+        return result
 
     def _typed_event(self, event: Event, now: datetime) -> TypedCalendarEvent:
         return _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
@@ -347,6 +367,140 @@ class UnreadableMetadataError(ServiceValidationError):
             translation_key="metadata_unreadable",
             translation_placeholders={"uid": uid},
         )
+
+
+class OccurrenceRequiredError(ServiceValidationError):
+    """A uid of a series names no single occurrence."""
+
+    def __init__(self, uid: str) -> None:
+        """Name the series."""
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key="occurrence_required",
+            translation_placeholders={"uid": uid},
+        )
+
+
+class Occurrences:
+    """The occurrences of one calendar, read and changed inside a store change.
+
+    Runs in the executor with the store's lock held, so finding an
+    occurrence and writing it cannot interleave with another change.
+    """
+
+    def __init__(
+        self,
+        calendar: Calendar,
+        typed_event: Callable[[Event, datetime], TypedCalendarEvent],
+    ) -> None:
+        """Wrap the loaded calendar; ``now`` is fixed for the whole step."""
+        self._calendar = calendar
+        self._typed_event = typed_event
+        self.now = dt_util.now()
+
+    def overlapping(self, start: datetime, end: datetime) -> list[TypedCalendarEvent]:
+        """Return the occurrences active in ``[start, end)``."""
+        timeline = self._calendar.timeline_tz(self.now.tzinfo)
+        return [
+            self._typed_event(event, self.now)
+            for event in timeline.overlapping(start, end)
+        ]
+
+    def started_until(self, instant: datetime) -> list[TypedCalendarEvent]:
+        """Return every occurrence that starts at or before ``instant``."""
+        result = []
+        for event in self._calendar.timeline_tz(self.now.tzinfo):
+            typed = self._typed_event(event, self.now)
+            if as_datetime(typed.start) > instant:
+                break
+            result.append(typed)
+        return result
+
+    def get(self, uid: str, recurrence_id: str | None) -> TypedCalendarEvent:
+        """Return one occurrence as the calendar shows it.
+
+        Raises ``EventStoreError`` for an unknown uid or occurrence and
+        ``OccurrenceRequiredError`` for a series without ``recurrence_id``.
+        """
+        components = [event for event in self._calendar.events if event.uid == uid]
+        if not components:
+            raise EventStoreError(f"No existing event with uid {uid}")
+        if recurrence_id is None:
+            series = next((e for e in components if e.recurrence_id is None), None)
+            if series is not None and series.rrule is not None:
+                raise OccurrenceRequiredError(uid)
+            anchor = (series or components[0]).start
+        else:
+            override = next(
+                (e for e in components if e.recurrence_id == recurrence_id), None
+            )
+            anchor = override.start if override else _recurrence_start(recurrence_id)
+        # The window only has to contain the occurrence's start, which may
+        # differ from the anchor by a UTC offset; a day is plenty.
+        around = _localize(anchor, self.now.tzinfo)
+        for event in self.overlapping(around - _DAY, around + _DAY):
+            if event.uid == uid and event.recurrence_id == recurrence_id:
+                return event
+        raise EventStoreError(f"No occurrence {recurrence_id} of the event {uid}")
+
+    def apply(self, event: TypedCalendarEvent, change: Change) -> None:
+        """Write a lifecycle change to exactly this occurrence.
+
+        Type, fields, unknown metadata keys and foreign ``X-`` properties
+        stay; the other occurrences of a series are not touched.
+        """
+        uid = str(event.uid)
+        current = _stored_event(self._calendar, uid, event.recurrence_id)
+        metadata = read_metadata(current.extras)
+        if metadata is None:
+            if find_metadata_property(current.extras):
+                raise UnreadableMetadataError(uid)
+            metadata = Metadata()
+        metadata.progress = change.progress
+        metadata.reason = change.reason
+        metadata.planned_start = change.planned_start
+        metadata.planned_end = change.planned_end
+        times: dict[str, Any] = {}
+        if (change.start, change.end) != (event.start, event.end):
+            times = {EVENT_START: change.start, EVENT_END: change.end}
+        EventStore(self._calendar).edit(
+            uid,
+            _parse_event(times, extras=replace_metadata(current.extras, metadata)),
+            recurrence_id=event.recurrence_id,
+        )
+
+    def add(
+        self, summary: str, start: datetime, end: datetime, metadata: Metadata
+    ) -> str:
+        """Add a single event and return its uid."""
+        event = _parse_event(
+            {EVENT_SUMMARY: summary, EVENT_START: start, EVENT_END: end},
+            extras=replace_metadata([], metadata),
+        )
+        EventStore(self._calendar).add(event)
+        return event.uid
+
+
+_DAY = timedelta(days=1)
+
+
+def _recurrence_start(recurrence_id: str) -> datetime | date:
+    """The original start an occurrence's recurrence id names."""
+    try:
+        if "T" in recurrence_id:
+            return datetime.strptime(recurrence_id.rstrip("Z"), "%Y%m%dT%H%M%S")
+        return datetime.strptime(recurrence_id, "%Y%m%d").date()
+    except ValueError as err:
+        raise EventStoreError(f"Invalid recurrence id {recurrence_id}") from err
+
+
+def _localize(value: datetime | date, tzinfo: tzinfo | None) -> datetime:
+    """Read a stored start as an aware datetime; floating times are local."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=tzinfo)
+        return value
+    return dt_util.start_of_local_day(value)
 
 
 def _range(recurrence_range: str | None) -> Range:
