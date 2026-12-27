@@ -72,6 +72,19 @@ release notes.
   back (1) and ahead (7), and which event types to show, all in the visual
   editor. The card updates when a calendar changes, after a reconnect and at
   midnight, and speaks English and German. *Requires restart.*
+- Create, change and delete events in the card. "Add event" opens a form;
+  tapping an event opens it for editing. Choosing a type shows its fields
+  with a fitting input (text, choice, person, area) and keeps the values of
+  fields both types have; the calendar's default type is preselected. The
+  form has start and end (the end must be after the start), all day, an
+  optional title, a description and a repetition: never, daily or weekly on
+  chosen days, each with an optional end date. A repetition the form cannot
+  show is displayed as text and kept as it is. For a repeating event the
+  card asks whether to change or delete only this one, this and the
+  following ones, or all. "Start now", "Finish now" and "Skip" (with an
+  optional reason) report what happened. Errors from Home Assistant appear
+  in the form without losing the input, and deleting asks first. Users who
+  may not control a calendar see no buttons. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 
