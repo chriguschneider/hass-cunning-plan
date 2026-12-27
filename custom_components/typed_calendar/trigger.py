@@ -174,7 +174,7 @@ class _EdgeListener:
             return
         self._dirty = True
         if self._task is None or self._task.done():
-            self._task = self._hass.async_create_background_task(
+            self._task = self._hass.async_create_task(
                 self._async_scan_while_dirty(), f"{DOMAIN} trigger scan"
             )
 

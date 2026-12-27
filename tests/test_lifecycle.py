@@ -273,3 +273,68 @@ def test_matches_type_and_fields() -> None:
     assert not lifecycle.matches(event, "sleep", {"who": "person.sam"})
     assert not lifecycle.matches(event, "mowing")
     assert lifecycle.matches(event, None, {"room": "kids"})
+
+
+# --- trigger edges (ADR-0005) ----------------------------------------------
+
+
+def _edges(event: TypedCalendarEvent) -> tuple[datetime | None, datetime | None]:
+    return (
+        lifecycle.edge_time(event, lifecycle.EDGE_START),
+        lifecycle.edge_time(event, lifecycle.EDGE_END),
+    )
+
+
+def _applied(change: lifecycle.Change | None) -> TypedCalendarEvent:
+    assert change is not None
+    return _event(
+        change.start,
+        change.end,
+        change.progress,
+        planned_start=change.planned_start,
+        planned_end=change.planned_end,
+    )
+
+
+def test_edges_of_a_planned_event_are_the_plan() -> None:
+    assert _edges(NIGHT) == (PLAN_START, PLAN_END)
+
+
+@pytest.mark.parametrize(
+    ("actual_start", "actual_end", "edges"),
+    [
+        # Started late, finished late: the plan both times.
+        (_at(11, 21, 20), _at(12, 7, 30), (PLAN_START, PLAN_END)),
+        # Started early, finished early: the actual times.
+        (_at(11, 20, 30), _at(12, 6, 30), (_at(11, 20, 30), _at(12, 6, 30))),
+    ],
+)
+def test_edges_are_the_earlier_of_plan_and_actual(
+    actual_start: datetime, actual_end: datetime, edges: tuple[datetime, datetime]
+) -> None:
+    running = _applied(lifecycle.start(NIGHT, actual_start))
+    assert _edges(running) == (edges[0], PLAN_END)
+    done = _applied(lifecycle.finish(running, actual_end))
+    assert _edges(done) == edges
+
+
+def test_started_after_the_planned_end_keeps_the_planned_edges() -> None:
+    running = _applied(lifecycle.start(NIGHT, _at(12, 8)))
+    assert _edges(running) == (PLAN_START, PLAN_END)
+
+
+def test_skipped_event_has_no_edges() -> None:
+    assert _edges(_event(PLAN_START, PLAN_END, "skipped")) == (None, None)
+
+
+def test_untyped_event_edges_are_its_times() -> None:
+    event = _event(PLAN_START, PLAN_END, None, event_type=None)
+    assert _edges(event) == (PLAN_START, PLAN_END)
+
+
+def test_all_day_edges_are_local_midnight() -> None:
+    event = _event(date(2027, 1, 11), date(2027, 1, 12))
+    assert _edges(event) == (
+        dt_util.start_of_local_day(date(2027, 1, 11)),
+        dt_util.start_of_local_day(date(2027, 1, 12)),
+    )
