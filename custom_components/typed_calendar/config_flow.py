@@ -17,7 +17,7 @@ from homeassistant.config_entries import (
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
     ColorRGBSelector,
@@ -31,6 +31,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
 )
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import slugify
 
 from .const import (
@@ -52,30 +53,56 @@ from .const import (
     SUBENTRY_EVENT_TYPE,
 )
 
-FIELD_ROWS_SELECTOR = ObjectSelector(
-    ObjectSelectorConfig(
-        multiple=True,
-        label_field=CONF_NAME,
-        description_field=CONF_KEY,
-        translation_key="field_rows",
-        fields={
-            CONF_NAME: {"selector": TextSelector(), "required": True},
-            CONF_KIND: {
-                "selector": SelectSelector(
-                    SelectSelectorConfig(
-                        options=FIELD_KINDS,
-                        mode=SelectSelectorMode.DROPDOWN,
-                        translation_key="field_kind",
-                    )
-                ),
-                "required": True,
+
+def field_rows_selector(labels: Mapping[str, str]) -> ObjectSelector:
+    """The field rows editor, with the kind options labelled explicitly.
+
+    The object selector's dialog does not pass `localizeValue` to its nested
+    form, so a `translation_key` on the kind select is never resolved there.
+    """
+    return ObjectSelector(
+        ObjectSelectorConfig(
+            multiple=True,
+            label_field=CONF_NAME,
+            description_field=CONF_KEY,
+            translation_key="field_rows",
+            fields={
+                CONF_NAME: {"selector": TextSelector(), "required": True},
+                CONF_KIND: {
+                    "selector": SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(
+                                    value=kind, label=labels.get(kind, kind)
+                                )
+                                for kind in FIELD_KINDS
+                            ],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    "required": True,
+                },
+                CONF_OPTIONS: {
+                    "selector": TextSelector(TextSelectorConfig(multiple=True))
+                },
+                # Empty on a new row: the key is generated from the name then.
+                CONF_KEY: {"selector": TextSelector()},
             },
-            CONF_OPTIONS: {"selector": TextSelector(TextSelectorConfig(multiple=True))},
-            # Empty on a new row: the key is generated from the name then.
-            CONF_KEY: {"selector": TextSelector()},
-        },
+        )
     )
-)
+
+
+async def async_field_kind_labels(hass: HomeAssistant) -> dict[str, str]:
+    """Kind labels in the user's language; a missing one falls back to the value."""
+    translations = await async_get_translations(
+        hass, hass.config.language, "selector", [DOMAIN]
+    )
+    prefix = f"component.{DOMAIN}.selector.field_kind.options."
+    return {
+        kind: translations[prefix + kind]
+        for kind in FIELD_KINDS
+        if prefix + kind in translations
+    }
 
 
 class TypedCalendarConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -124,7 +151,8 @@ class EventTypeSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                _event_type_schema(), user_input or {}
+                _event_type_schema(await async_field_kind_labels(self.hass)),
+                user_input or {},
             ),
             errors=errors,
         )
@@ -148,7 +176,7 @@ class EventTypeSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                _event_type_schema(), suggested
+                _event_type_schema(await async_field_kind_labels(self.hass)), suggested
             ),
             errors=errors,
             description_placeholders={CONF_KEY: subentry.data[CONF_KEY]},
@@ -236,14 +264,14 @@ class CalendarSubentryFlow(ConfigSubentryFlow):
         )
 
 
-def _event_type_schema() -> vol.Schema:
+def _event_type_schema(kind_labels: Mapping[str, str]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_NAME): TextSelector(),
             vol.Optional(CONF_ICON): IconSelector(),
             vol.Optional(CONF_COLOR): ColorRGBSelector(),
             vol.Optional(CONF_AUTO_DONE, default=False): BooleanSelector(),
-            vol.Optional(CONF_FIELDS): FIELD_ROWS_SELECTOR,
+            vol.Optional(CONF_FIELDS): field_rows_selector(kind_labels),
         }
     )
 

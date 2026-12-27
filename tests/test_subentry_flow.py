@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
@@ -437,6 +438,50 @@ async def test_calendar_keeps_a_deleted_type(
         {"name": "Alex", "types": ["sleep"], "default_type": "sleep"},
     )
     assert result["reason"] == "reconfigure_successful"
+
+
+# --- kind labels -----------------------------------------------------------
+
+
+def _kind_options(schema: Any) -> list[dict[str, str]]:
+    """The kind options of the field rows selector in a form schema."""
+    selector = next(
+        validator for key, validator in schema.schema.items() if key == "fields"
+    )
+    return selector.config["fields"]["kind"]["selector"].config["options"]
+
+
+@pytest.mark.parametrize(
+    ("language", "labels"),
+    [
+        ("en", ["Text", "Choice", "Person", "Area"]),
+        ("de", ["Text", "Auswahl", "Person", "Bereich"]),
+    ],
+)
+async def test_kind_options_are_labelled(
+    hass: HomeAssistant, entry: MockConfigEntry, language: str, labels: list[str]
+) -> None:
+    hass.config.language = language
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_EVENT_TYPE), context={"source": SOURCE_USER}
+    )
+    options = _kind_options(result["data_schema"])
+    assert [o["value"] for o in options] == ["text", "choice", "person", "area"]
+    assert [o["label"] for o in options] == labels
+
+
+async def test_kind_options_fall_back_to_the_value(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    with patch(
+        "custom_components.typed_calendar.config_flow.async_get_translations",
+        return_value={},
+    ):
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_EVENT_TYPE), context={"source": SOURCE_USER}
+        )
+    options = _kind_options(result["data_schema"])
+    assert [o["label"] for o in options] == ["text", "choice", "person", "area"]
 
 
 # --- helpers ---------------------------------------------------------------
