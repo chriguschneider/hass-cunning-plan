@@ -126,6 +126,240 @@
         "person": "Person",
         "area": "Bereich"
       }
+    },
+    "progress": {
+      "options": {
+        "planned": "Geplant",
+        "running": "Läuft",
+        "done": "Erledigt",
+        "skipped": "Übersprungen"
+      }
+    }
+  },
+  "services": {
+    "create_event": {
+      "name": "Termin erstellen",
+      "description": "Fügt einem Kalender einen Termin mit Terminart hinzu und liefert seine UID.",
+      "fields": {
+        "summary": {
+          "name": "Titel",
+          "description": "Titel des Termins. Ohne Angabe der Name der Terminart."
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Freitext."
+        },
+        "location": {
+          "name": "Ort",
+          "description": "Wo er stattfindet."
+        },
+        "rrule": {
+          "name": "Wiederholungsregel",
+          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Schlüssel der Terminart, wie auf der Seite der Integration angezeigt."
+        },
+        "progress": {
+          "name": "Fortschritt",
+          "description": "Geplant, läuft, erledigt oder übersprungen."
+        },
+        "reason": {
+          "name": "Grund",
+          "description": "Warum der Termin übersprungen wurde."
+        },
+        "start_date_time": {
+          "name": "Beginn",
+          "description": "Beginn eines Termins mit Uhrzeit."
+        },
+        "end_date_time": {
+          "name": "Ende",
+          "description": "Ende eines Termins mit Uhrzeit."
+        },
+        "start_date": {
+          "name": "Startdatum",
+          "description": "Erster Tag eines ganztägigen Termins."
+        },
+        "end_date": {
+          "name": "Enddatum",
+          "description": "Tag nach dem letzten Tag eines ganztägigen Termins. Ohne Angabe ein Tag."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Werte der Felder der Terminart nach Feldschlüssel. Jeder wird gegen die Terminart geprüft."
+        }
+      }
+    },
+    "get_events": {
+      "name": "Termine abrufen",
+      "description": "Liefert die Termine eines oder mehrerer Kalender mit Terminart, Feldern und Fortschritt.",
+      "fields": {
+        "start_date_time": {
+          "name": "Beginn",
+          "description": "Beginn des Zeitraums. Ohne Angabe jetzt."
+        },
+        "end_date_time": {
+          "name": "Ende",
+          "description": "Ende des Zeitraums. Dies oder eine Dauer angeben."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Länge des Zeitraums. Ohne Ende ein Tag."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Nur Termine dieser Terminart."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Nur Termine, deren Felder diese Werte haben."
+        },
+        "progress": {
+          "name": "Fortschritt",
+          "description": "Nur Termine mit diesem Fortschritt."
+        }
+      }
+    },
+    "update_event": {
+      "name": "Termin ändern",
+      "description": "Ändert, was angegeben ist, und lässt den Rest des Termins und der Serie unverändert.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Die UID des Termins, wie von create_event oder get_events geliefert."
+        },
+        "recurrence_id": {
+          "name": "Wiederholungs-ID",
+          "description": "Wählt ein Vorkommen einer Serie. Ohne Angabe ist die ganze Serie gemeint."
+        },
+        "recurrence_range": {
+          "name": "Bereich",
+          "description": "Dieses und künftige: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
+        },
+        "summary": {
+          "name": "Titel",
+          "description": "Titel des Termins. Ohne Angabe der Name der Terminart."
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Freitext."
+        },
+        "location": {
+          "name": "Ort",
+          "description": "Wo er stattfindet."
+        },
+        "rrule": {
+          "name": "Wiederholungsregel",
+          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Schlüssel der Terminart, wie auf der Seite der Integration angezeigt."
+        },
+        "progress": {
+          "name": "Fortschritt",
+          "description": "Geplant, läuft, erledigt oder übersprungen."
+        },
+        "reason": {
+          "name": "Grund",
+          "description": "Warum der Termin übersprungen wurde."
+        },
+        "start_date_time": {
+          "name": "Beginn",
+          "description": "Beginn eines Termins mit Uhrzeit."
+        },
+        "end_date_time": {
+          "name": "Ende",
+          "description": "Ende eines Termins mit Uhrzeit."
+        },
+        "start_date": {
+          "name": "Startdatum",
+          "description": "Erster Tag eines ganztägigen Termins."
+        },
+        "end_date": {
+          "name": "Enddatum",
+          "description": "Tag nach dem letzten Tag eines ganztägigen Termins. Ohne Angabe ein Tag."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Zu setzende Werte nach Feldschlüssel. Sie werden mit den vorhandenen zusammengeführt; ein Feld mit null wird entfernt."
+        }
+      }
+    },
+    "delete_event": {
+      "name": "Termin löschen",
+      "description": "Löscht einen Termin, ein Vorkommen einer Serie oder dieses und die folgenden.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Die UID des Termins, wie von create_event oder get_events geliefert."
+        },
+        "recurrence_id": {
+          "name": "Wiederholungs-ID",
+          "description": "Wählt ein Vorkommen einer Serie. Ohne Angabe ist die ganze Serie gemeint."
+        },
+        "recurrence_range": {
+          "name": "Bereich",
+          "description": "Dieses und künftige: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "calendar_not_loaded": {
+      "message": "Der Kalender {entity_id} ist nicht geladen. Prüfe, ob Typed Calendar eingerichtet ist und der Kalender existiert."
+    },
+    "no_calendar_targeted": {
+      "message": "Die Aktion braucht einen Typed-Calendar-Kalender als Ziel."
+    },
+    "single_calendar_required": {
+      "message": "Diese Aktion arbeitet mit genau einem Kalender. Nur get_events akzeptiert mehrere."
+    },
+    "unknown_type": {
+      "message": "Unbekannte Terminart \"{event_type}\". Erlaubt: {allowed}."
+    },
+    "type_not_allowed": {
+      "message": "Dieser Kalender erlaubt die Terminart \"{event_type}\" nicht. Erlaubt: {allowed}."
+    },
+    "unknown_field": {
+      "message": "Die Terminart \"{event_type}\" hat kein Feld \"{field}\". Erlaubt: {allowed}."
+    },
+    "invalid_choice": {
+      "message": "\"{value}\" ist keine Option des Felds \"{field}\". Erlaubt: {allowed}."
+    },
+    "unknown_person": {
+      "message": "\"{value}\" ist keine Person und kann daher nicht Wert des Felds \"{field}\" sein. Erlaubt: {allowed}."
+    },
+    "unknown_area": {
+      "message": "\"{value}\" ist kein Bereich und kann daher nicht Wert des Felds \"{field}\" sein. Erlaubt: {allowed}."
+    },
+    "fields_need_type": {
+      "message": "Felder gehören zu einer Terminart. Gib auch eine Terminart an."
+    },
+    "summary_required": {
+      "message": "Gib einen Titel oder eine Terminart an; sonst hat der Termin keinen Titel."
+    },
+    "time_required": {
+      "message": "Gib start_date_time und end_date_time an, oder start_date."
+    },
+    "time_kinds_mixed": {
+      "message": "Verwende entweder Datum mit Uhrzeit oder nur Datum, nicht beides."
+    },
+    "end_and_duration": {
+      "message": "Gib ein Ende oder eine Dauer an, nicht beides."
+    },
+    "range_needs_recurrence_id": {
+      "message": "Ein Bereich braucht eine Wiederholungs-ID."
+    },
+    "nothing_to_update": {
+      "message": "Nichts zu ändern: Gib mindestens eine zu ändernde Eigenschaft an."
+    },
+    "cannot_change_event": {
+      "message": "Der Termin kann nicht geändert werden: {error}"
+    },
+    "metadata_unreadable": {
+      "message": "Der Termin {uid} enthält Angaben zur Terminart, die diese Version nicht lesen kann. Er blieb unverändert."
     }
   }
 }

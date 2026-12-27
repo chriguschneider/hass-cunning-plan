@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -17,7 +17,7 @@ from homeassistant.components.calendar import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -33,10 +33,19 @@ from .const import (
     ATTR_REVISION,
     CONF_DEFAULT_TYPE,
     CONF_NAME,
+    CONF_TYPES,
+    DATA_ENTITIES,
+    DOMAIN,
     SUBENTRY_CALENDAR,
     signal_calendar_changed,
 )
-from .model import Metadata, TypedCalendarEvent, read_metadata, replace_metadata
+from .model import (
+    Metadata,
+    TypedCalendarEvent,
+    find_metadata_property,
+    read_metadata,
+    replace_metadata,
+)
 from .model import typed_event as build_typed_event
 from .store import CalendarFileError, CalendarStore, calendar_path
 
@@ -92,6 +101,7 @@ class TypedCalendarEntity(CalendarEntity):
         self._entry = entry
         self._subentry_id = subentry.subentry_id
         self._default_type: str | None = subentry.data.get(CONF_DEFAULT_TYPE)
+        self._allowed_types: list[str] = list(subentry.data.get(CONF_TYPES) or [])
         self._store = store
         self._timeline: Timeline | None = None
         self._revision = 0
@@ -195,6 +205,91 @@ class TypedCalendarEntity(CalendarEntity):
             )
         )
 
+    async def async_added_to_hass(self) -> None:
+        """Make the entity findable by the actions."""
+        await super().async_added_to_hass()
+        self.hass.data.setdefault(DATA_ENTITIES, {})[self.entity_id] = self
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop answering the actions."""
+        self.hass.data.get(DATA_ENTITIES, {}).pop(self.entity_id, None)
+        await super().async_will_remove_from_hass()
+
+    @property
+    def types(self) -> Mapping[str, Mapping[str, Any]]:
+        """The event types of the entry by key (ADR-0003)."""
+        return self._entry.runtime_data.types
+
+    @property
+    def allowed_types(self) -> list[str]:
+        """Keys of the types this calendar allows; empty means every type."""
+        return list(self._allowed_types)
+
+    @property
+    def default_type(self) -> str | None:
+        """Key of the type given to events that name none."""
+        return self._default_type
+
+    def stored_metadata(self, uid: str, recurrence_id: str | None) -> Metadata | None:
+        """Return the metadata an edit of uid/recurrence_id starts from.
+
+        ``None`` for an untyped event. Raises ``EventStoreError`` for an
+        unknown uid and ``UnreadableMetadataError`` if the event carries
+        metadata this version cannot read: it must not be replaced.
+        """
+        current = _stored_event(self._loaded_calendar(), uid, recurrence_id)
+        if (
+            find_metadata_property(current.extras)
+            and read_metadata(current.extras) is None
+        ):
+            raise UnreadableMetadataError(uid)
+        return read_metadata(current.extras)
+
+    async def async_create_typed_event(
+        self, event: dict[str, Any], metadata: Metadata | None
+    ) -> str:
+        """Add an event with its metadata and return its uid."""
+        extras = replace_metadata([], metadata) if metadata else []
+        new_event = _parse_event(event, extras=extras)
+        await self._async_change(lambda calendar: EventStore(calendar).add(new_event))
+        return new_event.uid
+
+    async def async_update_typed_event(
+        self,
+        uid: str,
+        event: dict[str, Any],
+        change_metadata: Callable[[Metadata], None] | None,
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        """Change only the given core properties and metadata of an event.
+
+        ``change_metadata`` edits a copy of the stored metadata in place.
+        Everything not given stays, including foreign ``X-`` properties and
+        the other occurrences of a series.
+        """
+        _parse_event(event)  # reject invalid input before touching the file
+
+        def change(calendar: Calendar) -> None:
+            extras = None
+            if change_metadata is not None:
+                current = _stored_event(calendar, uid, recurrence_id)
+                metadata = read_metadata(current.extras)
+                if metadata is None:
+                    if find_metadata_property(current.extras):
+                        raise UnreadableMetadataError(uid)
+                    metadata = Metadata()
+                change_metadata(metadata)
+                extras = replace_metadata(current.extras, metadata)
+            EventStore(calendar).edit(
+                uid,
+                _parse_event(event, extras=extras),
+                recurrence_id=recurrence_id,
+                recurrence_range=_range(recurrence_range),
+            )
+
+        await self._async_change(change)
+
     async def async_set_metadata(
         self, uid: str, metadata: Metadata, recurrence_id: str | None = None
     ) -> None:
@@ -227,7 +322,11 @@ class TypedCalendarEntity(CalendarEntity):
             try:
                 change(calendar)
             except EventStoreError as err:
-                raise HomeAssistantError(f"Cannot change the event: {err}") from err
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="cannot_change_event",
+                    translation_placeholders={"error": str(err)},
+                ) from err
 
         await self._store.async_change(apply)
         self._revision += 1
@@ -236,6 +335,18 @@ class TypedCalendarEntity(CalendarEntity):
 
     def _typed_event(self, event: Event, now: datetime) -> TypedCalendarEvent:
         return _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
+
+
+class UnreadableMetadataError(ServiceValidationError):
+    """The event carries metadata this version cannot read (ADR-0002)."""
+
+    def __init__(self, uid: str) -> None:
+        """Name the event; it is left as it is."""
+        super().__init__(
+            translation_domain=DOMAIN,
+            translation_key="metadata_unreadable",
+            translation_placeholders={"uid": uid},
+        )
 
 
 def _range(recurrence_range: str | None) -> Range:
@@ -275,7 +386,7 @@ def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Even
         event[EVENT_RRULE] = Recur.from_rrule(rrule)
     for key in (EVENT_START, EVENT_END):
         if (
-            (value := event[key])
+            (value := event.get(key))
             and isinstance(value, datetime)
             and value.tzinfo is not None
         ):

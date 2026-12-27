@@ -1,0 +1,467 @@
+"""Actions to create, find, change and delete typed events (ADR-0004).
+
+They are registered once in ``async_setup``, so an automation that calls one
+while the entry is not loaded gets a clear error instead of "service not
+found". Written values are checked against the type definition (ADR-0003);
+reading never is.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_extract_entity_ids
+from homeassistant.util import dt as dt_util
+from ical.exceptions import EventStoreError
+
+from .const import (
+    CONF_FIELDS,
+    CONF_KEY,
+    CONF_KIND,
+    CONF_NAME,
+    CONF_OPTIONS,
+    DATA_ENTITIES,
+    DOMAIN,
+    KIND_AREA,
+    KIND_CHOICE,
+    KIND_PERSON,
+    KIND_TEXT,
+)
+from .model import PROGRESS_VALUES, Metadata, TypedCalendarEvent
+
+if TYPE_CHECKING:
+    from .calendar import TypedCalendarEntity
+
+SERVICE_CREATE_EVENT = "create_event"
+SERVICE_GET_EVENTS = "get_events"
+SERVICE_UPDATE_EVENT = "update_event"
+SERVICE_DELETE_EVENT = "delete_event"
+
+ATTR_SUMMARY = "summary"
+ATTR_DESCRIPTION = "description"
+ATTR_LOCATION = "location"
+ATTR_RRULE = "rrule"
+ATTR_START_DATE_TIME = "start_date_time"
+ATTR_END_DATE_TIME = "end_date_time"
+ATTR_START_DATE = "start_date"
+ATTR_END_DATE = "end_date"
+ATTR_DURATION = "duration"
+ATTR_EVENT_TYPE = "event_type"
+ATTR_FIELDS = "fields"
+ATTR_PROGRESS = "progress"
+ATTR_REASON = "reason"
+ATTR_UID = "uid"
+ATTR_RECURRENCE_ID = "recurrence_id"
+ATTR_RECURRENCE_RANGE = "recurrence_range"
+
+# Same value as ical's Range.THIS_AND_FUTURE; leaving the range out changes
+# only the occurrence named by ``recurrence_id``, or the whole series without
+# one.
+RANGE_THIS_AND_FUTURE = "THISANDFUTURE"
+
+DEFAULT_GET_EVENTS_DURATION = timedelta(days=1)
+
+_TIME_KEYS = (ATTR_START_DATE_TIME, ATTR_END_DATE_TIME, ATTR_START_DATE, ATTR_END_DATE)
+
+_TIME_SCHEMA = {
+    vol.Optional(ATTR_START_DATE_TIME): cv.datetime,
+    vol.Optional(ATTR_END_DATE_TIME): cv.datetime,
+    vol.Optional(ATTR_START_DATE): cv.date,
+    vol.Optional(ATTR_END_DATE): cv.date,
+}
+_CORE_SCHEMA = {
+    vol.Optional(ATTR_DESCRIPTION): cv.string,
+    vol.Optional(ATTR_LOCATION): cv.string,
+    vol.Optional(ATTR_RRULE): cv.string,
+}
+_FIELDS_SCHEMA = {
+    vol.Optional(ATTR_FIELDS): vol.Schema({cv.string: vol.Any(None, cv.string)}),
+}
+_PROGRESS_SCHEMA = {
+    vol.Optional(ATTR_PROGRESS): vol.In(sorted(PROGRESS_VALUES)),
+    vol.Optional(ATTR_REASON): cv.string,
+}
+_OCCURRENCE_SCHEMA = {
+    vol.Required(ATTR_UID): cv.string,
+    vol.Optional(ATTR_RECURRENCE_ID): cv.string,
+    vol.Optional(ATTR_RECURRENCE_RANGE): vol.In([RANGE_THIS_AND_FUTURE]),
+}
+
+CREATE_SCHEMA = cv.make_entity_service_schema(
+    {
+        vol.Optional(ATTR_SUMMARY): cv.string,
+        **_TIME_SCHEMA,
+        **_CORE_SCHEMA,
+        vol.Optional(ATTR_EVENT_TYPE): cv.string,
+        **_FIELDS_SCHEMA,
+        **_PROGRESS_SCHEMA,
+    }
+)
+GET_SCHEMA = cv.make_entity_service_schema(
+    {
+        vol.Optional(ATTR_START_DATE_TIME): cv.datetime,
+        vol.Optional(ATTR_END_DATE_TIME): cv.datetime,
+        vol.Optional(ATTR_DURATION): cv.time_period,
+        vol.Optional(ATTR_EVENT_TYPE): cv.string,
+        vol.Optional(ATTR_FIELDS): vol.Schema({cv.string: cv.string}),
+        vol.Optional(ATTR_PROGRESS): vol.In(sorted(PROGRESS_VALUES)),
+    }
+)
+UPDATE_SCHEMA = cv.make_entity_service_schema(
+    {
+        **_OCCURRENCE_SCHEMA,
+        vol.Optional(ATTR_SUMMARY): cv.string,
+        **_TIME_SCHEMA,
+        **_CORE_SCHEMA,
+        vol.Optional(ATTR_EVENT_TYPE): cv.string,
+        **_FIELDS_SCHEMA,
+        **_PROGRESS_SCHEMA,
+    }
+)
+DELETE_SCHEMA = cv.make_entity_service_schema(dict(_OCCURRENCE_SCHEMA))
+
+
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the actions of the integration."""
+    for name, schema, handler, response in (
+        (
+            SERVICE_CREATE_EVENT,
+            CREATE_SCHEMA,
+            _async_create_event,
+            SupportsResponse.OPTIONAL,
+        ),
+        (SERVICE_GET_EVENTS, GET_SCHEMA, _async_get_events, SupportsResponse.ONLY),
+        (
+            SERVICE_UPDATE_EVENT,
+            UPDATE_SCHEMA,
+            _async_update_event,
+            SupportsResponse.NONE,
+        ),
+        (
+            SERVICE_DELETE_EVENT,
+            DELETE_SCHEMA,
+            _async_delete_event,
+            SupportsResponse.NONE,
+        ),
+    ):
+        hass.services.async_register(
+            DOMAIN, name, handler, schema=schema, supports_response=response
+        )
+
+
+def _error(key: str, **placeholders: Any) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders={k: str(v) for k, v in placeholders.items()},
+    )
+
+
+def _listing(values: Any) -> str:
+    return ", ".join(sorted(str(value) for value in values)) or "-"
+
+
+async def _async_targets(call: ServiceCall) -> list[TypedCalendarEntity]:
+    """Return the loaded calendar entities the call targets."""
+    loaded: Mapping[str, TypedCalendarEntity] = call.hass.data.get(DATA_ENTITIES, {})
+    explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or []))
+    for entity_id in sorted(explicit - {"all", "none"} - loaded.keys()):
+        raise _error("calendar_not_loaded", entity_id=entity_id)
+    entity_ids = await async_extract_entity_ids(call)
+    targets = [loaded[entity_id] for entity_id in sorted(entity_ids & loaded.keys())]
+    if not targets:
+        raise _error("no_calendar_targeted")
+    return targets
+
+
+async def _async_single_target(call: ServiceCall) -> TypedCalendarEntity:
+    targets = await _async_targets(call)
+    if len(targets) != 1:
+        raise _error("single_calendar_required")
+    return targets[0]
+
+
+# --- validation against the type definition (ADR-0003) --------------------
+
+
+def _check_type(entity: TypedCalendarEntity, type_key: str) -> Mapping[str, Any]:
+    """Return the definition of a type this calendar may use."""
+    if (definition := entity.types.get(type_key)) is None:
+        raise _error(
+            "unknown_type", event_type=type_key, allowed=_listing(entity.types)
+        )
+    if entity.allowed_types and type_key not in entity.allowed_types:
+        raise _error(
+            "type_not_allowed",
+            event_type=type_key,
+            allowed=_listing(entity.allowed_types),
+        )
+    return definition
+
+
+def _check_fields(
+    hass: HomeAssistant,
+    definition: Mapping[str, Any],
+    type_key: str,
+    values: Mapping[str, str | None],
+) -> None:
+    """Check the values given for fields; ``None`` removes a field."""
+    defined = {row[CONF_KEY]: row for row in definition.get(CONF_FIELDS) or []}
+    for key, value in values.items():
+        if value is None:
+            continue
+        if (row := defined.get(key)) is None:
+            raise _error(
+                "unknown_field",
+                field=key,
+                event_type=type_key,
+                allowed=_listing(defined),
+            )
+        kind = row.get(CONF_KIND, KIND_TEXT)
+        if kind == KIND_CHOICE and value not in (
+            options := row.get(CONF_OPTIONS) or []
+        ):
+            raise _error(
+                "invalid_choice", field=key, value=value, allowed=_listing(options)
+            )
+        if kind == KIND_PERSON and not (
+            value.startswith("person.") and hass.states.get(value)
+        ):
+            raise _error(
+                "unknown_person",
+                field=key,
+                value=value,
+                allowed=_listing(hass.states.async_entity_ids("person")),
+            )
+        if kind == KIND_AREA and ar.async_get(hass).async_get_area(value) is None:
+            raise _error(
+                "unknown_area",
+                field=key,
+                value=value,
+                allowed=_listing(
+                    area.id for area in ar.async_get(hass).async_list_areas()
+                ),
+            )
+
+
+# --- time handling ---------------------------------------------------------
+
+
+def _aware(value: datetime) -> datetime:
+    """Read a datetime without a time zone as local time."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt_util.get_default_time_zone())
+    return value
+
+
+def _times(data: Mapping[str, Any], *, complete: bool) -> dict[str, Any]:
+    """Return ``dtstart``/``dtend`` from the time keys of a call.
+
+    With ``complete`` (create) both ends are needed; an all-day event
+    without an end lasts one day.
+    """
+    timed = ATTR_START_DATE_TIME in data or ATTR_END_DATE_TIME in data
+    dated = ATTR_START_DATE in data or ATTR_END_DATE in data
+    if timed and dated:
+        raise _error("time_kinds_mixed")
+    if not timed and not dated:
+        if complete:
+            raise _error("time_required")
+        return {}
+    if timed:
+        if complete and not (
+            ATTR_START_DATE_TIME in data and ATTR_END_DATE_TIME in data
+        ):
+            raise _error("time_required")
+        start, end = data.get(ATTR_START_DATE_TIME), data.get(ATTR_END_DATE_TIME)
+    else:
+        start, end = data.get(ATTR_START_DATE), data.get(ATTR_END_DATE)
+        if complete:
+            if start is None:
+                raise _error("time_required")
+            end = end or start + timedelta(days=1)
+    times: dict[str, Any] = {}
+    if start is not None:
+        times["dtstart"] = start
+    if end is not None:
+        times["dtend"] = end
+    return times
+
+
+def _core(data: Mapping[str, Any]) -> dict[str, Any]:
+    core = {
+        key: data[key]
+        for key in (ATTR_SUMMARY, ATTR_DESCRIPTION, ATTR_LOCATION)
+        if key in data
+    }
+    if ATTR_RRULE in data:
+        core["rrule"] = data[ATTR_RRULE]
+    return core
+
+
+# --- create_event ------------------------------------------------------------
+
+
+async def _async_create_event(call: ServiceCall) -> ServiceResponse:
+    data = call.data
+    entity = await _async_single_target(call)
+    type_key = data.get(ATTR_EVENT_TYPE)
+    if type_key is None and entity.default_type in entity.types:
+        type_key = entity.default_type
+    fields = dict(data.get(ATTR_FIELDS) or {})
+    summary = data.get(ATTR_SUMMARY)
+    metadata: Metadata | None = None
+    if type_key is not None:
+        definition = _check_type(entity, type_key)
+        _check_fields(call.hass, definition, type_key, fields)
+        summary = summary or definition.get(CONF_NAME) or type_key
+    elif fields:
+        raise _error("fields_need_type")
+    if not summary:
+        raise _error("summary_required")
+    if type_key is not None or ATTR_PROGRESS in data or ATTR_REASON in data:
+        metadata = Metadata(
+            event_type=type_key,
+            fields={k: v for k, v in fields.items() if v is not None},
+            progress=data.get(ATTR_PROGRESS, "planned"),
+            reason=data.get(ATTR_REASON),
+        )
+    event = {**_core(data), "summary": summary, **_times(data, complete=True)}
+    uid = await entity.async_create_typed_event(event, metadata)
+    return {ATTR_UID: uid}
+
+
+# --- get_events --------------------------------------------------------------
+
+
+def _event_to_dict(event: TypedCalendarEvent) -> dict[str, Any]:
+    """Every attribute of the event, in plain JSON types."""
+    result: dict[str, Any] = {}
+    for item in dataclasses.fields(event):
+        value = getattr(event, item.name)
+        if isinstance(value, datetime | date):
+            value = value.isoformat()
+        elif isinstance(value, Enum):
+            value = value.value
+        result[item.name] = value
+    return result
+
+
+def _matches(event: TypedCalendarEvent, data: Mapping[str, Any]) -> bool:
+    if (wanted := data.get(ATTR_EVENT_TYPE)) is not None:
+        if event.event_type != wanted:
+            return False
+    if (wanted := data.get(ATTR_PROGRESS)) is not None:
+        if event.progress != wanted:
+            return False
+    return all(
+        event.fields.get(k) == v for k, v in (data.get(ATTR_FIELDS) or {}).items()
+    )
+
+
+async def _async_get_events(call: ServiceCall) -> ServiceResponse:
+    data = call.data
+    if ATTR_END_DATE_TIME in data and ATTR_DURATION in data:
+        raise _error("end_and_duration")
+    start = _aware(data.get(ATTR_START_DATE_TIME) or dt_util.now())
+    if ATTR_END_DATE_TIME in data:
+        end = _aware(data[ATTR_END_DATE_TIME])
+    else:
+        end = start + data.get(ATTR_DURATION, DEFAULT_GET_EVENTS_DURATION)
+    response: dict[str, Any] = {}
+    for entity in await _async_targets(call):
+        events = await entity.async_get_events(call.hass, start, end)
+        response[entity.entity_id] = {
+            "events": [_event_to_dict(e) for e in events if _matches(e, data)]
+        }
+    return response
+
+
+# --- update_event ------------------------------------------------------------
+
+
+async def _async_update_event(call: ServiceCall) -> None:
+    data = call.data
+    entity = await _async_single_target(call)
+    uid = data[ATTR_UID]
+    recurrence_id = data.get(ATTR_RECURRENCE_ID)
+    if ATTR_RECURRENCE_RANGE in data and recurrence_id is None:
+        raise _error("range_needs_recurrence_id")
+
+    core = {**_core(data), **_times(data, complete=False)}
+    metadata_keys = (ATTR_EVENT_TYPE, ATTR_FIELDS, ATTR_PROGRESS, ATTR_REASON)
+    changes_metadata = any(key in data for key in metadata_keys)
+    if not core and not changes_metadata:
+        raise _error("nothing_to_update")
+
+    new_type = data.get(ATTR_EVENT_TYPE)
+    fields: dict[str, str | None] = dict(data.get(ATTR_FIELDS) or {})
+    if changes_metadata:
+        try:
+            current = entity.stored_metadata(uid, recurrence_id)
+        except EventStoreError as err:
+            raise _error("cannot_change_event", error=err) from err
+        type_key = new_type or (current.event_type if current else None)
+        if new_type is not None:
+            _check_type(entity, new_type)
+        if any(value is not None for value in fields.values()):
+            if type_key is None:
+                raise _error("fields_need_type")
+            definition = entity.types.get(type_key)
+            if definition is None:
+                # A type that no longer exists cannot judge new values.
+                raise _error(
+                    "unknown_type", event_type=type_key, allowed=_listing(entity.types)
+                )
+            _check_fields(call.hass, definition, type_key, fields)
+
+    def change_metadata(metadata: Metadata) -> None:
+        if new_type is not None:
+            metadata.event_type = new_type
+        for key, value in fields.items():
+            if value is None:
+                metadata.fields.pop(key, None)
+            else:
+                metadata.fields[key] = value
+        if ATTR_PROGRESS in data:
+            metadata.progress = data[ATTR_PROGRESS]
+        if ATTR_REASON in data:
+            metadata.reason = data[ATTR_REASON]
+
+    await entity.async_update_typed_event(
+        uid,
+        core,
+        change_metadata if changes_metadata else None,
+        recurrence_id=recurrence_id,
+        recurrence_range=data.get(ATTR_RECURRENCE_RANGE),
+    )
+
+
+# --- delete_event ------------------------------------------------------------
+
+
+async def _async_delete_event(call: ServiceCall) -> None:
+    data = call.data
+    entity = await _async_single_target(call)
+    if ATTR_RECURRENCE_RANGE in data and data.get(ATTR_RECURRENCE_ID) is None:
+        raise _error("range_needs_recurrence_id")
+    await entity.async_delete_event(
+        data[ATTR_UID],
+        data.get(ATTR_RECURRENCE_ID),
+        data.get(ATTR_RECURRENCE_RANGE),
+    )

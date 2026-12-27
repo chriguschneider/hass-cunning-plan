@@ -38,6 +38,9 @@ STORAGE_GLOB = "typed_calendar.*.ics"
 
 ATTR_REVISION = "revision"
 
+# hass.data key of the loaded calendar entities by entity id, for the actions.
+DATA_ENTITIES = f"{DOMAIN}_entities"
+
 _SIGNAL_CALENDAR_CHANGED = f"{DOMAIN}_calendar_changed_{{}}"
 
 

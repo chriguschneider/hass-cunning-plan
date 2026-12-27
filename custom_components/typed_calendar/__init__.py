@@ -12,8 +12,11 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_AUTO_DONE, CONF_KEY, DOMAIN, SUBENTRY_EVENT_TYPE, VERSION
+from .services import async_setup_services
 from .store import remove_all_files
 
 PLATFORMS: list[Platform] = [Platform.CALENDAR]
@@ -42,6 +45,15 @@ class TypedCalendarData:
 
 
 type TypedCalendarConfigEntry = ConfigEntry[TypedCalendarData]
+
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions; they answer with an error while no entry is loaded."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(

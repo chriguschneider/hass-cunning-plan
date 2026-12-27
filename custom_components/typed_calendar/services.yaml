@@ -1,0 +1,216 @@
+create_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    summary:
+      required: false
+      example: "Night sleep"
+      selector:
+        text:
+    start_date_time:
+      required: false
+      example: "2027-01-11 21:00:00"
+      selector:
+        datetime:
+    end_date_time:
+      required: false
+      example: "2027-01-12 07:00:00"
+      selector:
+        datetime:
+    start_date:
+      required: false
+      example: "2027-01-11"
+      selector:
+        date:
+    end_date:
+      required: false
+      example: "2027-01-12"
+      selector:
+        date:
+    description:
+      required: false
+      selector:
+        text:
+          multiline: true
+    location:
+      required: false
+      selector:
+        text:
+    rrule:
+      required: false
+      example: "FREQ=DAILY;COUNT=5"
+      selector:
+        text:
+    event_type:
+      required: false
+      example: "sleep"
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    progress:
+      required: false
+      default: planned
+      selector:
+        select:
+          translation_key: progress
+          options:
+            - planned
+            - running
+            - done
+            - skipped
+    reason:
+      required: false
+      selector:
+        text:
+
+get_events:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    start_date_time:
+      required: false
+      example: "2027-01-11 00:00:00"
+      selector:
+        datetime:
+    end_date_time:
+      required: false
+      example: "2027-01-18 00:00:00"
+      selector:
+        datetime:
+    duration:
+      required: false
+      example: '{"days": 7}'
+      selector:
+        duration:
+    event_type:
+      required: false
+      example: "sleep"
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    progress:
+      required: false
+      selector:
+        select:
+          translation_key: progress
+          options:
+            - planned
+            - running
+            - done
+            - skipped
+
+update_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    uid:
+      required: true
+      example: "series-sleep"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    recurrence_range:
+      required: false
+      selector:
+        select:
+          options:
+            - label: "This and future"
+              value: THISANDFUTURE
+    summary:
+      required: false
+      selector:
+        text:
+    start_date_time:
+      required: false
+      selector:
+        datetime:
+    end_date_time:
+      required: false
+      selector:
+        datetime:
+    start_date:
+      required: false
+      selector:
+        date:
+    end_date:
+      required: false
+      selector:
+        date:
+    description:
+      required: false
+      selector:
+        text:
+          multiline: true
+    location:
+      required: false
+      selector:
+        text:
+    rrule:
+      required: false
+      selector:
+        text:
+    event_type:
+      required: false
+      selector:
+        text:
+    fields:
+      required: false
+      example: '{"person": "person.alex", "mood": null}'
+      selector:
+        object:
+    progress:
+      required: false
+      selector:
+        select:
+          translation_key: progress
+          options:
+            - planned
+            - running
+            - done
+            - skipped
+    reason:
+      required: false
+      selector:
+        text:
+
+delete_event:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    uid:
+      required: true
+      example: "series-sleep"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    recurrence_range:
+      required: false
+      selector:
+        select:
+          options:
+            - label: "This and future"
+              value: THISANDFUTURE

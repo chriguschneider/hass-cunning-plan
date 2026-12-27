@@ -126,6 +126,240 @@
         "person": "Person",
         "area": "Area"
       }
+    },
+    "progress": {
+      "options": {
+        "planned": "Planned",
+        "running": "Running",
+        "done": "Done",
+        "skipped": "Skipped"
+      }
+    }
+  },
+  "services": {
+    "create_event": {
+      "name": "Create event",
+      "description": "Adds a typed event to a calendar and returns its uid.",
+      "fields": {
+        "summary": {
+          "name": "Title",
+          "description": "Title of the event. Defaults to the name of the event type."
+        },
+        "description": {
+          "name": "Description",
+          "description": "Free text."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Where it takes place."
+        },
+        "rrule": {
+          "name": "Repeat rule",
+          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Key of the event type, as shown on the integration page."
+        },
+        "progress": {
+          "name": "Progress",
+          "description": "Planned, running, done or skipped."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Why the event was skipped."
+        },
+        "start_date_time": {
+          "name": "Start",
+          "description": "Start of a timed event."
+        },
+        "end_date_time": {
+          "name": "End",
+          "description": "End of a timed event."
+        },
+        "start_date": {
+          "name": "Start date",
+          "description": "First day of an all-day event."
+        },
+        "end_date": {
+          "name": "End date",
+          "description": "Day after the last day of an all-day event. One day if left out."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Values of the type's fields by field key. Each is checked against the type."
+        }
+      }
+    },
+    "get_events": {
+      "name": "Get events",
+      "description": "Returns the events of one or more calendars with their type, fields and progress.",
+      "fields": {
+        "start_date_time": {
+          "name": "Start",
+          "description": "Start of the range. Now if left out."
+        },
+        "end_date_time": {
+          "name": "End",
+          "description": "End of the range. Use this or a duration."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Length of the range. One day if the end is left out."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Only events of this type."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Only events whose fields have these values."
+        },
+        "progress": {
+          "name": "Progress",
+          "description": "Only events with this progress."
+        }
+      }
+    },
+    "update_event": {
+      "name": "Update event",
+      "description": "Changes what is given and leaves the rest of the event, and of the series, as it is.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "The uid of the event, as returned by create_event or get_events."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Picks one occurrence of a series. Without it the whole series is meant."
+        },
+        "recurrence_range": {
+          "name": "Range",
+          "description": "This and future: also change the following occurrences. Needs a recurrence ID."
+        },
+        "summary": {
+          "name": "Title",
+          "description": "Title of the event. Defaults to the name of the event type."
+        },
+        "description": {
+          "name": "Description",
+          "description": "Free text."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Where it takes place."
+        },
+        "rrule": {
+          "name": "Repeat rule",
+          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Key of the event type, as shown on the integration page."
+        },
+        "progress": {
+          "name": "Progress",
+          "description": "Planned, running, done or skipped."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Why the event was skipped."
+        },
+        "start_date_time": {
+          "name": "Start",
+          "description": "Start of a timed event."
+        },
+        "end_date_time": {
+          "name": "End",
+          "description": "End of a timed event."
+        },
+        "start_date": {
+          "name": "Start date",
+          "description": "First day of an all-day event."
+        },
+        "end_date": {
+          "name": "End date",
+          "description": "Day after the last day of an all-day event. One day if left out."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Values to set by field key. They are merged into the existing ones; a field set to null is removed."
+        }
+      }
+    },
+    "delete_event": {
+      "name": "Delete event",
+      "description": "Deletes an event, one occurrence of a series, or this and the following ones.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "The uid of the event, as returned by create_event or get_events."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Picks one occurrence of a series. Without it the whole series is meant."
+        },
+        "recurrence_range": {
+          "name": "Range",
+          "description": "This and future: also change the following occurrences. Needs a recurrence ID."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "calendar_not_loaded": {
+      "message": "The calendar {entity_id} is not loaded. Check that Typed Calendar is set up and the calendar exists."
+    },
+    "no_calendar_targeted": {
+      "message": "The action needs a Typed Calendar calendar as its target."
+    },
+    "single_calendar_required": {
+      "message": "This action works on exactly one calendar. Only get_events accepts several."
+    },
+    "unknown_type": {
+      "message": "Unknown event type \"{event_type}\". Allowed: {allowed}."
+    },
+    "type_not_allowed": {
+      "message": "This calendar does not allow the event type \"{event_type}\". Allowed: {allowed}."
+    },
+    "unknown_field": {
+      "message": "The event type \"{event_type}\" has no field \"{field}\". Allowed: {allowed}."
+    },
+    "invalid_choice": {
+      "message": "\"{value}\" is not an option of the field \"{field}\". Allowed: {allowed}."
+    },
+    "unknown_person": {
+      "message": "\"{value}\" is not a person, so it cannot be the value of the field \"{field}\". Allowed: {allowed}."
+    },
+    "unknown_area": {
+      "message": "\"{value}\" is not an area, so it cannot be the value of the field \"{field}\". Allowed: {allowed}."
+    },
+    "fields_need_type": {
+      "message": "Fields belong to an event type. Give an event type too."
+    },
+    "summary_required": {
+      "message": "Give a summary or an event type; without one the event has no title."
+    },
+    "time_required": {
+      "message": "Give start_date_time and end_date_time, or start_date."
+    },
+    "time_kinds_mixed": {
+      "message": "Use either date and time or dates, not both."
+    },
+    "end_and_duration": {
+      "message": "Give an end or a duration, not both."
+    },
+    "range_needs_recurrence_id": {
+      "message": "A range needs a recurrence ID."
+    },
+    "nothing_to_update": {
+      "message": "Nothing to change: give at least one property to update."
+    },
+    "cannot_change_event": {
+      "message": "Cannot change the event: {error}"
+    },
+    "metadata_unreadable": {
+      "message": "The event {uid} carries type information this version cannot read. It was left as it is."
     }
   }
 }
