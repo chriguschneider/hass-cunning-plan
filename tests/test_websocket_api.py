@@ -113,8 +113,13 @@ async def test_config_returns_types_and_calendars(
         },
     }
     assert result["calendars"] == {
-        ALEX: {"name": "Alex", "types": ["sleep"], "default_type": "sleep"},
-        SAM: {"name": "Sam", "types": [], "default_type": None},
+        ALEX: {
+            "name": "Alex",
+            "types": ["sleep"],
+            "default_type": "sleep",
+            "control": True,
+        },
+        SAM: {"name": "Sam", "types": [], "default_type": None, "control": True},
     }
 
 
@@ -133,6 +138,25 @@ async def test_config_leaves_out_calendars_the_user_may_not_read(
 
     assert list(result["calendars"]) == [SAM]
     assert set(result["types"]) == {"sleep", "school"}
+
+
+async def test_config_says_which_calendars_the_user_may_control(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy(
+        {"entities": {"entity_ids": {ALEX: {"read": True}, SAM: True}}}
+    )
+
+    result = await _config(hass, hass_ws_client)
+
+    assert result["calendars"][ALEX]["control"] is False
+    assert result["calendars"][SAM]["control"] is True
 
 
 async def test_config_without_a_loaded_entry_is_empty(

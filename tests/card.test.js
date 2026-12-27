@@ -32,6 +32,26 @@ import {
   timeWindow,
   typeInfo,
   typeOptions,
+  applyFormChange,
+  buildRrule,
+  canControl,
+  createData,
+  errorText,
+  fieldSchema,
+  formError,
+  formFromEvent,
+  formLabel,
+  formSchema,
+  lifecycleActions,
+  lifecycleCall,
+  newForm,
+  parseRrule,
+  repeatChoices,
+  scopeChoices,
+  serviceMessage,
+  updateChanges,
+  weekdayOf,
+  withScope,
 } from '../custom_components/typed_calendar/frontend/typed-calendar-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -543,5 +563,372 @@ describe('shouldReload', () => {
     expect(shouldReload(hass(1), hass(1, 'off'), [ALEX])).toBe(false);
     expect(shouldReload(hass(1), hass(2), [ALEX])).toBe(true);
     expect(shouldReload(hass(1), { states: {} }, [ALEX])).toBe(true);
+  });
+});
+
+// --- Editing -------------------------------------------------------------
+
+const EDIT_TYPES = {
+  ...TYPES,
+  nap: {
+    key: 'nap',
+    name: 'Nap',
+    icon: 'mdi:sleep',
+    color: null,
+    auto_done: false,
+    fields: [
+      { key: 'person', name: 'Person', kind: 'person', options: [] },
+      { key: 'mood', name: 'Mood', kind: 'text', options: [] },
+    ],
+  },
+};
+const CALENDARS = {
+  [ALEX]: { name: 'Alex', types: ['sleep', 'nap'], default_type: 'sleep', control: true },
+  'calendar.school': { name: 'School', types: ['school'], default_type: null, control: true },
+  'calendar.sam': { name: 'Sam', types: [], default_type: null, control: false },
+};
+const EDIT = { lang: 'en', locale: 'en-GB', timeZone: TZ, types: EDIT_TYPES, calendars: CALENDARS };
+const NOW = at('2027-01-12T08:20:00Z');
+
+describe('repetition rules', () => {
+  it('reads and builds the rules the form can show (round trip)', () => {
+    const rules = [
+      ['FREQ=DAILY', false, { repeat: 'daily', weekdays: [], until: '' }],
+      ['FREQ=DAILY;UNTIL=20270131T235959', false, { repeat: 'daily', weekdays: [], until: '2027-01-31' }],
+      ['FREQ=WEEKLY;BYDAY=MO,WE,FR', false, { repeat: 'weekly', weekdays: ['MO', 'WE', 'FR'], until: '' }],
+      ['FREQ=WEEKLY;BYDAY=SA;UNTIL=20270630', true, { repeat: 'weekly', weekdays: ['SA'], until: '2027-06-30' }],
+    ];
+    for (const [rule, allDay, form] of rules) {
+      expect(parseRrule(rule)).toEqual(form);
+      expect(buildRrule(form, allDay)).toBe(rule);
+      expect(parseRrule(buildRrule(form, allDay))).toEqual(form);
+    }
+    expect(parseRrule(null)).toEqual({ repeat: 'never', weekdays: [], until: '' });
+    expect(buildRrule({ repeat: 'never' }, false)).toBe('');
+  });
+
+  it('reads any key order, INTERVAL=1 and any weekday order', () => {
+    expect(parseRrule('FREQ=WEEKLY;INTERVAL=1;UNTIL=20270131T235959;BYDAY=FR,MO')).toEqual({
+      repeat: 'weekly',
+      weekdays: ['MO', 'FR'],
+      until: '2027-01-31',
+    });
+  });
+
+  it('keeps every other rule as custom', () => {
+    for (const rule of [
+      'FREQ=DAILY;COUNT=5',
+      'FREQ=DAILY;INTERVAL=2',
+      'FREQ=WEEKLY',
+      'FREQ=WEEKLY;BYDAY=1MO',
+      'FREQ=MONTHLY;BYMONTHDAY=1',
+      'FREQ=DAILY;UNTIL=20270131T235959Z',
+      'FREQ=DAILY;UNTIL=20270131T210000',
+      'FREQ=WEEKLY;BYDAY=MO;WKST=SU',
+      'FREQ=DAILY;FREQ=DAILY',
+      'garbage',
+    ]) {
+      expect(parseRrule(rule).repeat).toBe('custom');
+    }
+  });
+
+  it('knows the weekday of a day', () => {
+    expect(weekdayOf('2027-01-04')).toBe('MO');
+    expect(weekdayOf('2027-01-10')).toBe('SU');
+  });
+});
+
+describe('form', () => {
+  it('has the matching input for each field kind', () => {
+    const [person, room, quality] = EDIT_TYPES.sleep.fields;
+    expect(fieldSchema(person)).toEqual({
+      name: 'field_person',
+      selector: { entity: { filter: { domain: 'person' } } },
+    });
+    expect(fieldSchema(room)).toEqual({ name: 'field_room', selector: { area: {} } });
+    expect(fieldSchema(quality)).toEqual({
+      name: 'field_quality',
+      selector: {
+        select: {
+          mode: 'dropdown',
+          options: [
+            { value: 'good', label: 'good' },
+            { value: 'bad', label: 'bad' },
+          ],
+        },
+      },
+    });
+    expect(fieldSchema(EDIT_TYPES.nap.fields[1])).toEqual({ name: 'field_mood', selector: { text: {} } });
+    const kept = fieldSchema(quality, 'awful').selector.select.options.map((o) => o.value);
+    expect(kept).toEqual(['good', 'bad', 'awful']);
+  });
+
+  it('preselects the default type and starts at the next full hour', () => {
+    expect(newForm(ALEX, EDIT, NOW)).toMatchObject({
+      calendar: ALEX,
+      type: 'sleep',
+      all_day: false,
+      start: '2027-01-12 10:00:00',
+      end: '2027-01-12 11:00:00',
+      repeat: 'never',
+    });
+    expect(newForm('calendar.school', EDIT, NOW).type).toBe('school');
+    expect(newForm('calendar.sam', EDIT, NOW).type).toBeUndefined();
+  });
+
+  it('shows the type fields and hides the type when the calendar allows only one', () => {
+    const names = (form, opts) => schemaNames(formSchema(form, EDIT, opts));
+    const alex = newForm(ALEX, EDIT, NOW);
+    expect(names(alex)).toEqual([
+      'type',
+      'summary',
+      'field_person',
+      'field_room',
+      'field_quality',
+      'all_day',
+      'start',
+      'end',
+      'repeat',
+      'description',
+    ]);
+    const school = newForm('calendar.school', EDIT, NOW);
+    expect(names(school)).not.toContain('type');
+    expect(names(school, { calendars: [ALEX, 'calendar.school'] })[0]).toBe('calendar');
+    expect(names({ ...alex, all_day: true, repeat: 'weekly' })).toEqual(
+      expect.arrayContaining(['start_date', 'end_date', 'weekdays', 'until']),
+    );
+    expect(names({ ...alex, repeat: 'custom' })).not.toContain('repeat');
+  });
+
+  it('labels fields by their own name and the rest in the user language', () => {
+    const form = { type: 'sleep' };
+    expect(formLabel({ name: 'field_room' }, EDIT, form)).toBe('Room');
+    expect(formLabel({ name: 'start_date' }, { ...EDIT, lang: 'de' }, form)).toBe('Beginn');
+    expect(formLabel({ name: 'repeat' }, EDIT, form)).toBe('Repeat');
+  });
+
+  it('keeps the values of fields both types have when the type changes', () => {
+    const before = { ...newForm(ALEX, EDIT, NOW), field_person: 'person.alex', field_quality: 'good' };
+    const after = applyFormChange(before, { ...before, type: 'nap' }, EDIT);
+    expect(after.field_person).toBe('person.alex');
+    expect('field_quality' in after).toBe(false);
+  });
+
+  it('brings the default type of another calendar and the weekday of the start', () => {
+    const before = newForm(ALEX, EDIT, NOW);
+    expect(applyFormChange(before, { ...before, calendar: 'calendar.school' }, EDIT).type).toBe('school');
+    expect(applyFormChange(before, { ...before, repeat: 'weekly' }, EDIT).weekdays).toEqual(['TU']);
+  });
+
+  it('takes the days of the times when switching to all day', () => {
+    const before = { ...newForm(ALEX, EDIT, NOW), start: '2027-01-12 22:00:00', end: '2027-01-14 00:00:00' };
+    const after = applyFormChange(before, { ...before, all_day: true }, EDIT);
+    expect(after).toMatchObject({ start_date: '2027-01-12', end_date: '2027-01-13' });
+  });
+
+  it('refuses an end before the start', () => {
+    const form = newForm(ALEX, EDIT, NOW);
+    expect(formError(form)).toBeNull();
+    expect(formError({ ...form, end: '2027-01-12 09:00:00' })).toBe('error_end_before_start');
+    expect(formError({ ...form, end: form.start })).toBe('error_end_before_start');
+    expect(formError({ ...form, end: '' })).toBe('error_time_required');
+    const allDay = { ...form, all_day: true, start_date: '2027-01-12', end_date: '2027-01-12' };
+    expect(formError(allDay)).toBeNull();
+    expect(formError({ ...allDay, end_date: '2027-01-11' })).toBe('error_end_before_start');
+    expect(formError({ ...form, repeat: 'weekly', weekdays: [] })).toBe('error_weekdays');
+    expect(formError({ ...form, repeat: 'daily', until: '2027-01-11' })).toBe('error_until');
+  });
+});
+
+describe('data sent', () => {
+  const series = event({
+    uid: 'u1',
+    recurrence_id: '20270112T090000',
+    rrule: 'FREQ=DAILY',
+    fields: { person: 'person.alex', quality: 'good' },
+    description: 'Front lawn',
+  });
+
+  it('creates an event with type, fields, times and repetition', () => {
+    const form = {
+      ...newForm(ALEX, EDIT, NOW),
+      field_person: 'person.alex',
+      field_quality: '',
+      repeat: 'weekly',
+      weekdays: ['TU', 'TH'],
+      until: '2027-02-28',
+    };
+    expect(createData(form, EDIT)).toEqual({
+      start_date_time: '2027-01-12 10:00:00',
+      end_date_time: '2027-01-12 11:00:00',
+      rrule: 'FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270228T235959',
+      event_type: 'sleep',
+      fields: { person: 'person.alex' },
+    });
+    const allDay = {
+      ...form,
+      all_day: true,
+      start_date: '2027-01-12',
+      end_date: '2027-01-13',
+      repeat: 'never',
+      summary: ' Holiday ',
+    };
+    expect(createData(allDay, EDIT)).toMatchObject({
+      start_date: '2027-01-12',
+      end_date: '2027-01-14',
+      summary: 'Holiday',
+    });
+    expect(createData(allDay, EDIT)).not.toHaveProperty('rrule');
+  });
+
+  it('reads an event into the form in the server time zone', () => {
+    expect(formFromEvent(series, EDIT)).toMatchObject({
+      calendar: ALEX,
+      type: 'sleep',
+      start: '2027-01-12 09:00:00',
+      end: '2027-01-12 10:00:00',
+      repeat: 'daily',
+      description: 'Front lawn',
+      field_person: 'person.alex',
+      field_quality: 'good',
+    });
+    const allDay = event({ start: { date: '2027-01-12' }, end: { date: '2027-01-14' } });
+    expect(formFromEvent(allDay, EDIT)).toMatchObject({
+      all_day: true,
+      start_date: '2027-01-12',
+      end_date: '2027-01-13',
+    });
+  });
+
+  it('sends only what changed, and nothing when nothing did', () => {
+    const initial = formFromEvent(series, EDIT);
+    expect(updateChanges(initial, { ...initial }, series, EDIT)).toEqual({
+      data: {},
+      timesChanged: false,
+      repeatChanged: false,
+    });
+    const form = { ...initial, field_quality: undefined, summary: 'Night' };
+    expect(updateChanges(initial, form, series, EDIT).data).toEqual({
+      summary: 'Night',
+      fields: { quality: null },
+    });
+  });
+
+  it('removes the fields the new type does not have', () => {
+    const initial = formFromEvent(series, EDIT);
+    const form = applyFormChange(initial, { ...initial, type: 'nap', field_mood: 'calm' }, EDIT);
+    expect(updateChanges(initial, form, series, EDIT).data).toEqual({
+      event_type: 'nap',
+      fields: { person: 'person.alex', mood: 'calm', quality: null },
+    });
+  });
+
+  it('sends both times and a new rule when they change', () => {
+    const initial = formFromEvent(series, EDIT);
+    const form = { ...initial, end: '2027-01-12 11:00:00', repeat: 'weekly', weekdays: ['TU'] };
+    expect(updateChanges(initial, form, series, EDIT)).toEqual({
+      data: {
+        start_date_time: '2027-01-12 09:00:00',
+        end_date_time: '2027-01-12 11:00:00',
+        rrule: 'FREQ=WEEKLY;BYDAY=TU',
+      },
+      timesChanged: true,
+      repeatChanged: true,
+    });
+  });
+
+  it('never sends a rule it could not read', () => {
+    const custom = event({ uid: 'u2', recurrence_id: '20270112T090000', rrule: 'FREQ=MONTHLY;BYMONTHDAY=12' });
+    const initial = formFromEvent(custom, EDIT);
+    expect(initial.repeat).toBe('custom');
+    expect(repeatChoices(custom)).toEqual([]);
+    const form = { ...initial, end: '2027-01-12 11:00:00' };
+    expect(updateChanges(initial, form, custom, EDIT).data).not.toHaveProperty('rrule');
+  });
+
+  it('asks which occurrences of a series, and offers only what fits', () => {
+    expect(scopeChoices(event({ uid: 'single' }))).toEqual([]);
+    expect(scopeChoices(series)).toEqual(['this', 'future', 'all']);
+    expect(scopeChoices(series, { timesChanged: true })).toEqual(['this', 'future']);
+    expect(scopeChoices(series, { repeatChanged: true })).toEqual(['future', 'all']);
+    expect(repeatChoices(series)).toEqual(['daily', 'weekly']);
+    expect(repeatChoices(null)).toEqual(['never', 'daily', 'weekly']);
+  });
+
+  it('names the occurrences for each scope', () => {
+    const data = { summary: 'Night' };
+    expect(withScope(data, series, 'this')).toEqual({
+      uid: 'u1',
+      recurrence_id: '20270112T090000',
+      summary: 'Night',
+    });
+    expect(withScope(data, series, 'future')).toEqual({
+      uid: 'u1',
+      recurrence_id: '20270112T090000',
+      recurrence_range: 'THISANDFUTURE',
+      summary: 'Night',
+    });
+    expect(withScope(data, series, 'all')).toEqual({ uid: 'u1', summary: 'Night' });
+    expect(withScope({}, event({ uid: 'single' }), null)).toEqual({ uid: 'single' });
+  });
+
+  it('calls the integration action on the calendar', () => {
+    expect(serviceMessage('delete_event', ALEX, { uid: 'u1' })).toEqual({
+      type: 'call_service',
+      domain: 'typed_calendar',
+      service: 'delete_event',
+      service_data: { uid: 'u1' },
+      target: { entity_id: ALEX },
+    });
+  });
+
+  it('shows the error Home Assistant gave', () => {
+    const err = { code: 'service_validation_error', message: 'Quality must be good or bad' };
+    expect(errorText(err, 'en')).toBe('Quality must be good or bad');
+    expect(errorText({}, 'de')).toBe(TEXTS.de.error_unknown);
+  });
+});
+
+describe('progress buttons', () => {
+  it('offers start and skip for planned, finish for running, nothing else', () => {
+    const actions = (progress) => lifecycleActions(event({ uid: 'u1', progress }));
+    expect(actions('planned')).toEqual(['start', 'skip']);
+    expect(actions('running')).toEqual(['finish']);
+    expect(actions('done')).toEqual([]);
+    expect(actions('skipped')).toEqual([]);
+    expect(actions(null)).toEqual([]);
+    expect(lifecycleActions(event({ progress: 'planned' }))).toEqual([]);
+    expect(lifecycleActions(null)).toEqual([]);
+  });
+
+  it('reports exactly this occurrence, with the reason for skipping', () => {
+    const occurrence = event({ uid: 'u1', recurrence_id: '20270112T090000' });
+    expect(lifecycleCall(occurrence, 'start')).toEqual({
+      service: 'start_event',
+      data: { uid: 'u1', recurrence_id: '20270112T090000' },
+    });
+    expect(lifecycleCall(event({ uid: 'u1' }), 'finish', 'ignored')).toEqual({
+      service: 'finish_event',
+      data: { uid: 'u1' },
+    });
+    expect(lifecycleCall(event({ uid: 'u1' }), 'skip', ' Rain ')).toEqual({
+      service: 'skip_event',
+      data: { uid: 'u1', reason: 'Rain' },
+    });
+    expect(lifecycleCall(event({ uid: 'u1' }), 'skip', '').data).toEqual({ uid: 'u1' });
+  });
+});
+
+describe('permissions', () => {
+  it('lets only users who may control a calendar edit its events', () => {
+    expect(canControl(CALENDARS, ALEX)).toBe(true);
+    expect(canControl(CALENDARS, 'calendar.sam')).toBe(false);
+    expect(canControl(CALENDARS, 'calendar.unknown')).toBe(false);
+    const ctx = { ...EN, now: NOW, types: TYPES };
+    const editable = (entity, calendars) =>
+      eventView({ ...event({ uid: 'u1' }), entity, index: 0 }, { ...ctx, calendars }).editable;
+    expect(editable(ALEX, CALENDARS)).toBe(true);
+    expect(editable('calendar.sam', CALENDARS)).toBe(false);
+    expect(editable(ALEX, undefined)).toBe(false);
   });
 });
