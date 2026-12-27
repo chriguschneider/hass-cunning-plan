@@ -61,6 +61,17 @@ release notes.
   copied. The Local Calendar is only read and stays as it is. If its file is
   missing or broken, the form shows an error and nothing is created. Without
   any Local Calendar the choice is not offered. *Requires restart.*
+- The Typed Calendar card shows a timeline of one or more typed calendars,
+  grouped by day, with today marked and scrolled into view. Each event shows
+  its time, the type's icon in its color, the title and its fields, with
+  persons and areas by name. Progress is shown as text and icon: planned,
+  running, running past its end, done, skipped (with the reason) and "not
+  recorded" for a planned event that is over. A done event shows the plan
+  next to what happened when they differ by 5 minutes or more, e.g.
+  `21:25 – 06:50 (planned 21:00 – 07:00)`. Options: calendars, title, days
+  back (1) and ahead (7), and which event types to show, all in the visual
+  editor. The card updates when a calendar changes, after a reconnect and at
+  midnight, and speaks English and German. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 

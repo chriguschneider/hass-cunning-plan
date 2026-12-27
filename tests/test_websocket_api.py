@@ -1,0 +1,146 @@
+"""The card's read-only websocket command ``typed_calendar/config``."""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
+
+ALEX = "calendar.alex"
+SAM = "calendar.sam"
+
+
+def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
+    return ConfigSubentry(
+        data=MappingProxyType(data),
+        subentry_id=subentry_id,
+        subentry_type=subentry_type,
+        title=title,
+        unique_id=None,
+    )
+
+
+@pytest.fixture
+def config_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Two types and two calendars."""
+    entry = MockConfigEntry(domain="typed_calendar", title="Typed Calendar", data={})
+    entry.add_to_hass(hass)
+    for subentry in (
+        _subentry(
+            "type_sleep",
+            "event_type",
+            "Sleep",
+            key="sleep",
+            name="Sleep",
+            icon="mdi:sleep",
+            color="#3f51b5",
+            fields=[
+                {"key": "person", "name": "Person", "kind": "person", "options": []},
+                {
+                    "key": "quality",
+                    "name": "Quality",
+                    "kind": "choice",
+                    "options": ["good", "bad"],
+                },
+            ],
+        ),
+        _subentry(
+            "type_school",
+            "event_type",
+            "School",
+            key="school",
+            name="School",
+            auto_done=True,
+        ),
+        _subentry(
+            "subentry_alex",
+            "calendar",
+            "Alex",
+            name="Alex",
+            types=["sleep"],
+            default_type="sleep",
+        ),
+        _subentry("subentry_sam", "calendar", "Sam", name="Sam", types=[]),
+    ):
+        hass.config_entries.async_add_subentry(entry, subentry)
+    return entry
+
+
+async def _config(hass: HomeAssistant, hass_ws_client) -> dict[str, Any]:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "typed_calendar/config"})
+    response = await client.receive_json()
+    assert response["success"], response
+    return response["result"]
+
+
+async def test_config_returns_types_and_calendars(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await _config(hass, hass_ws_client)
+
+    assert result["types"] == {
+        "sleep": {
+            "key": "sleep",
+            "name": "Sleep",
+            "icon": "mdi:sleep",
+            "color": "#3f51b5",
+            "auto_done": False,
+            "fields": [
+                {"key": "person", "name": "Person", "kind": "person", "options": []},
+                {
+                    "key": "quality",
+                    "name": "Quality",
+                    "kind": "choice",
+                    "options": ["good", "bad"],
+                },
+            ],
+        },
+        "school": {
+            "key": "school",
+            "name": "School",
+            "icon": None,
+            "color": None,
+            "auto_done": True,
+            "fields": [],
+        },
+    }
+    assert result["calendars"] == {
+        ALEX: {"name": "Alex", "types": ["sleep"], "default_type": "sleep"},
+        SAM: {"name": "Sam", "types": [], "default_type": None},
+    }
+
+
+async def test_config_leaves_out_calendars_the_user_may_not_read(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_admin_user: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {SAM: True}}})
+
+    result = await _config(hass, hass_ws_client)
+
+    assert list(result["calendars"]) == [SAM]
+    assert set(result["types"]) == {"sleep", "school"}
+
+
+async def test_config_without_a_loaded_entry_is_empty(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert await _config(hass, hass_ws_client) == {"types": {}, "calendars": {}}
