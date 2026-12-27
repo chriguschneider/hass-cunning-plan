@@ -469,5 +469,61 @@
     "nothing_to_skip": {
       "message": "No planned event of the type \"{event_type}\" with these fields near the current time to skip."
     }
+  },
+  "triggers": {
+    "event_started": {
+      "name": "Typed event started",
+      "description": "Triggers when an event of a type starts: at its planned start, or earlier if it was started early. Skipped events never trigger.",
+      "fields": {
+        "event_type": {
+          "name": "Event type",
+          "description": "Only events of this type (its key). Events without a type never match."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Only events with all of these field values, by field key."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Shifts the moment: negative is before the start, positive after it."
+        }
+      }
+    },
+    "event_ended": {
+      "name": "Typed event ended",
+      "description": "Triggers when an event of a type ends: at its planned end, or earlier if it was finished early. Skipped events never trigger.",
+      "fields": {
+        "event_type": {
+          "name": "Event type",
+          "description": "Only events of this type (its key). Events without a type never match."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Only events with all of these field values, by field key."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Shifts the moment: negative is before the end, positive after it."
+        }
+      }
+    },
+    "progress_changed": {
+      "name": "Typed event progress changed",
+      "description": "Triggers when an event is started, finished, skipped or its progress is set. Not when a type that counts as done once over turns done by itself.",
+      "fields": {
+        "event_type": {
+          "name": "Event type",
+          "description": "Only events of this type (its key). Events without a type never match."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Only events with all of these field values, by field key."
+        },
+        "to": {
+          "name": "To",
+          "description": "Only when the progress becomes one of these. Empty means any."
+        }
+      }
+    }
   }
 }

@@ -21,5 +21,16 @@
     "skip_event": {
       "service": "mdi:skip-next"
     }
+  },
+  "triggers": {
+    "event_started": {
+      "trigger": "mdi:calendar-start"
+    },
+    "event_ended": {
+      "trigger": "mdi:calendar-end"
+    },
+    "progress_changed": {
+      "trigger": "mdi:progress-check"
+    }
   }
 }

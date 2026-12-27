@@ -40,6 +40,45 @@ class Change:
     reason: str | None
 
 
+@dataclass(frozen=True, kw_only=True)
+class ProgressChange:
+    """One occurrence whose stored progress was changed by a write.
+
+    ``event`` is the occurrence as the calendar shows it afterwards. Both
+    progresses are the stored ones, never the computed ``auto_done``; an
+    untyped event counts as ``planned`` and a newly added one has ``None``.
+    """
+
+    event: TypedCalendarEvent
+    from_progress: str | None
+    to_progress: str
+
+
+EDGE_START = "start"
+EDGE_END = "end"
+
+
+def edge_time(event: TypedCalendarEvent, edge: str) -> datetime | None:
+    """The moment the event starts or ends for the triggers (ADR-0005).
+
+    It is the earlier of the planned and the actual time, so an event that
+    is started or finished late keeps its planned edge, and one that is
+    started or finished early moves its edge forward. ``start``/``end`` are
+    the plan until something is recorded, so they cover both. A skipped
+    event has no edges; an all-day event's edge is local midnight.
+    """
+    if event.progress == PROGRESS_SKIPPED:
+        return None
+    if edge == EDGE_START:
+        shown, planned = event.start, event.planned_start
+    else:
+        shown, planned = event.end, event.planned_end
+    moment = as_datetime(shown)
+    if planned is not None:
+        moment = min(moment, as_datetime(planned))
+    return moment
+
+
 def matches(
     event: TypedCalendarEvent,
     event_type: str | None,
