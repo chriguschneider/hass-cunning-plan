@@ -6,11 +6,9 @@
       "Bash(git push --delete*)",
       "Bash(git push origin :*)",
       "Bash(gh api*)",
-      "Bash(gh secret*)",
       "Bash(gh workflow*)",
       "Bash(gh repo*)",
       "Bash(gh auth*)",
-      "Bash(curl*)",
       "Bash(wget*)",
       "Read(./.env*)"
     ]
