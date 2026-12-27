@@ -117,11 +117,11 @@ the issue's labels via `.github/scripts/pick-model.sh`. Unattended runs
 use a tool allowlist, cannot write to `.github/` or `.claude/` (path guard
 hook), and only act on issue text from people with write access.
 
----
-
 A PR that changes CI, agent config, ADRs, this file or dependencies is
 judged by a separate guard before it can merge. Change such files only
 when the issue asks for it, and say in the PR why.
+
+---
 
 ## Repo-Specific: Typed Calendar
 
