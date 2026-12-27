@@ -22,4 +22,4 @@ row here.
 
 | Fixture | Produced by | Date | What it covers |
 |---|---|---|---|
-| _none yet_ | | | |
+| `local_calendar_household.ics` | ical 15.0.0, the writer core's Local Calendar uses; `EXDATE` joined into one folded line as RFC 5545 folds it | 2026-12-27 | Weekly series with `UNTIL`, weekly series with 11 `EXDATE`s folded over three lines, one moved occurrence (`RECURRENCE-ID`), an all-day event, a single event, an emoji in a title, a foreign `X-` property. Invented content. |

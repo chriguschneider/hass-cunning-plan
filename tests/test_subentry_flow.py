@@ -45,7 +45,8 @@ async def _add(
         (entry.entry_id, kind), context={"source": SOURCE_USER}
     )
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    # A calendar flow without a Local Calendar to import goes straight to the form.
+    assert result["step_id"] == ("calendar" if kind == SUBENTRY_CALENDAR else "user")
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], user_input
     )

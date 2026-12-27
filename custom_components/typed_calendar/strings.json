@@ -67,6 +67,14 @@
       "step": {
         "user": {
           "title": "Add calendar",
+          "description": "Start with an empty calendar, or copy an existing Local Calendar. The original is only read.",
+          "menu_options": {
+            "calendar": "Empty calendar",
+            "from_local": "Import from a Local Calendar"
+          }
+        },
+        "calendar": {
+          "title": "Add calendar",
           "data": {
             "name": "Name",
             "types": "Allowed event types",
@@ -76,6 +84,22 @@
             "name": "Name of the calendar entity.",
             "types": "Leave empty to allow every event type.",
             "default_type": "Given to events you create in Home Assistant's calendar panel."
+          }
+        },
+        "from_local": {
+          "title": "Import from a Local Calendar",
+          "description": "Copies every event with its series, skipped dates and moved occurrences. The Local Calendar stays as it is.",
+          "data": {
+            "source": "Local Calendar",
+            "name": "Name",
+            "types": "Allowed event types",
+            "default_type": "Default type"
+          },
+          "data_description": {
+            "source": "The calendar to copy.",
+            "name": "Name of the new calendar entity.",
+            "types": "Leave empty to allow every event type.",
+            "default_type": "Given to every imported event. Leave empty to import them untyped."
           }
         },
         "reconfigure": {
@@ -94,7 +118,12 @@
         }
       },
       "error": {
-        "default_type_not_allowed": "The default type must be one of the allowed types."
+        "default_type_not_allowed": "The default type must be one of the allowed types.",
+        "cannot_read_source": "The Local Calendar's file is missing or cannot be read. Nothing was created.",
+        "source_not_found": "This Local Calendar is not loaded any more. Choose another one."
+      },
+      "abort": {
+        "imported": "Imported {count} events. The calendar is ready."
       }
     }
   },

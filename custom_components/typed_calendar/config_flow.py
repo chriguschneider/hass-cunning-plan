@@ -6,7 +6,9 @@ The entry itself holds nothing; event types and calendars are its subentries
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 import voluptuous as vol
@@ -14,6 +16,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
@@ -44,14 +47,23 @@ from .const import (
     CONF_KIND,
     CONF_NAME,
     CONF_OPTIONS,
+    CONF_STORAGE_KEY,
     CONF_TYPES,
     DOMAIN,
     FIELD_KINDS,
     KIND_CHOICE,
     KIND_TEXT,
+    LOCAL_CALENDAR_DOMAIN,
     SUBENTRY_CALENDAR,
     SUBENTRY_EVENT_TYPE,
 )
+from .importer import async_import, source_path
+from .store import CalendarFileError, calendar_path
+
+_LOGGER = logging.getLogger(__name__)
+
+# Form field of the import step; not stored.
+CONF_SOURCE = "source"
 
 
 def field_rows_selector(labels: Mapping[str, str]) -> ObjectSelector:
@@ -189,19 +201,108 @@ class CalendarSubentryFlow(ConfigSubentryFlow):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Add a calendar; the entity appears once the entry reloads."""
+        """Offer the import next to an empty calendar, if there is a source."""
+        if not self._local_calendars():
+            return await self.async_step_calendar()
+        return self.async_show_menu(
+            step_id="user", menu_options=["calendar", "from_local"]
+        )
+
+    async def async_step_calendar(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Add an empty calendar; the entity appears once the entry reloads."""
         errors: dict[str, str] = {}
         if user_input is not None:
             data, errors = _calendar_data(user_input)
             if not errors:
                 return self.async_create_entry(title=data[CONF_NAME], data=data)
         return self.async_show_form(
-            step_id="user",
+            step_id="calendar",
             data_schema=self.add_suggested_values_to_schema(
                 self._schema(()), user_input or {}
             ),
             errors=errors,
         )
+
+    async def async_step_from_local(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Copy a loaded Local Calendar into a new calendar.
+
+        The subentry is added here, not by ``async_create_entry``, because the
+        file is named after the subentry id and has to exist before the entry
+        reloads. Nothing is created if the source cannot be read.
+        """
+        sources = self._local_calendars()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            source = sources.get(user_input.get(CONF_SOURCE))
+            data, errors = _calendar_data(user_input)
+            if source is None:
+                errors[CONF_SOURCE] = "source_not_found"
+            if not errors:
+                assert source is not None
+                subentry = ConfigSubentry(
+                    data=MappingProxyType(data),
+                    subentry_type=SUBENTRY_CALENDAR,
+                    title=data[CONF_NAME],
+                    unique_id=None,
+                )
+                try:
+                    count = await async_import(
+                        self.hass,
+                        source_path(self.hass, source),
+                        calendar_path(self.hass, subentry.subentry_id),
+                        data.get(CONF_DEFAULT_TYPE),
+                    )
+                except (CalendarFileError, OSError) as err:
+                    _LOGGER.warning("Cannot import %s: %s", source.title, err)
+                    errors[CONF_SOURCE] = "cannot_read_source"
+                else:
+                    self.hass.config_entries.async_add_subentry(
+                        self._get_entry(), subentry
+                    )
+                    return self.async_abort(
+                        reason="imported",
+                        description_placeholders={"count": str(count)},
+                    )
+        options = [
+            SelectOptionDict(value=entry_id, label=entry.title)
+            for entry_id, entry in sources.items()
+        ]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_SOURCE): SelectSelector(
+                    SelectSelectorConfig(
+                        options=options, mode=SelectSelectorMode.DROPDOWN
+                    )
+                ),
+                **self._schema(()).schema,
+            }
+        )
+        suggested: dict[str, Any] = (
+            {CONF_SOURCE: options[0]["value"], CONF_NAME: options[0]["label"]}
+            if len(options) == 1
+            else {}
+        )
+        return self.async_show_form(
+            step_id="from_local",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or suggested
+            ),
+            errors=errors,
+        )
+
+    def _local_calendars(self) -> dict[str, ConfigEntry]:
+        """The loaded Local Calendar entries by entry id."""
+        return {
+            entry.entry_id: entry
+            for entry in self.hass.config_entries.async_loaded_entries(
+                LOCAL_CALENDAR_DOMAIN
+            )
+            if CONF_STORAGE_KEY in entry.data
+        }
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

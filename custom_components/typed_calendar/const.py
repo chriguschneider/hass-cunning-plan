@@ -36,6 +36,11 @@ STORAGE_DIR = ".storage"
 STORAGE_FILE = "typed_calendar.{subentry_id}.ics"
 STORAGE_GLOB = "typed_calendar.*.ics"
 
+# Core's Local Calendar, read-only source of an import (docs/upstream.md).
+LOCAL_CALENDAR_DOMAIN = "local_calendar"
+LOCAL_CALENDAR_FILE = "local_calendar.{storage_key}.ics"
+CONF_STORAGE_KEY = "storage_key"
+
 ATTR_REVISION = "revision"
 
 # hass.data key of the loaded calendar entities by entity id, for the actions.
