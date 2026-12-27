@@ -304,6 +304,96 @@
           "description": "Dieses und künftige: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
         }
       }
+    },
+    "start_event": {
+      "name": "Termin beginnen",
+      "description": "Hält fest, dass ein Termin begonnen hat. Der Plan bleibt neben dem tatsächlichen Beginn erhalten. Ohne geplanten Termin wird ein neuer, laufender angelegt.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Wählt diesen Termin; Terminart und Felder werden dann ignoriert."
+        },
+        "recurrence_id": {
+          "name": "Wiederholungs-ID",
+          "description": "Wählt ein Vorkommen einer Serie. Nötig mit der UID einer Serie."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Ohne UID: Schlüssel der gesuchten Terminart."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Ohne UID: nur Termine, deren Felder diese Werte haben."
+        },
+        "time": {
+          "name": "Zeitpunkt",
+          "description": "Wann er begonnen hat, falls nicht jetzt. Darf nicht in der Zukunft liegen."
+        },
+        "tolerance": {
+          "name": "Toleranz",
+          "description": "Wie weit der geplante Beginn vom Zeitpunkt entfernt sein darf. Ohne Angabe 3 Stunden."
+        },
+        "summary": {
+          "name": "Titel",
+          "description": "Titel eines neuen Termins, wenn nichts geplant war. Ohne Angabe der Name der Terminart."
+        }
+      }
+    },
+    "finish_event": {
+      "name": "Termin beenden",
+      "description": "Hält fest, dass ein Termin zu Ende ist: der zuletzt begonnene laufende oder der mit der angegebenen UID.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Wählt diesen Termin; Terminart und Felder werden dann ignoriert."
+        },
+        "recurrence_id": {
+          "name": "Wiederholungs-ID",
+          "description": "Wählt ein Vorkommen einer Serie. Nötig mit der UID einer Serie."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Ohne UID: Schlüssel der gesuchten Terminart."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Ohne UID: nur Termine, deren Felder diese Werte haben."
+        },
+        "time": {
+          "name": "Zeitpunkt",
+          "description": "Wann er geendet hat, falls nicht jetzt. Darf nicht in der Zukunft liegen."
+        }
+      }
+    },
+    "skip_event": {
+      "name": "Termin überspringen",
+      "description": "Hält fest, dass ein geplanter Termin nicht stattfand. Seine Zeiten bleiben wie geplant.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Wählt diesen Termin; Terminart und Felder werden dann ignoriert."
+        },
+        "recurrence_id": {
+          "name": "Wiederholungs-ID",
+          "description": "Wählt ein Vorkommen einer Serie. Nötig mit der UID einer Serie."
+        },
+        "event_type": {
+          "name": "Terminart",
+          "description": "Ohne UID: Schlüssel der gesuchten Terminart."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Ohne UID: nur Termine, deren Felder diese Werte haben."
+        },
+        "tolerance": {
+          "name": "Toleranz",
+          "description": "Wie weit der geplante Beginn von jetzt entfernt sein darf. Ohne Angabe 3 Stunden."
+        },
+        "reason": {
+          "name": "Grund",
+          "description": "Warum der Termin übersprungen wurde."
+        }
+      }
     }
   },
   "exceptions": {
@@ -360,6 +450,24 @@
     },
     "metadata_unreadable": {
       "message": "Der Termin {uid} enthält Angaben zur Terminart, die diese Version nicht lesen kann. Er blieb unverändert."
+    },
+    "occurrence_required": {
+      "message": "Der Termin {uid} ist eine Serie. Gib die recurrence_id eines Vorkommens an."
+    },
+    "recurrence_id_needs_uid": {
+      "message": "Eine Wiederholungs-ID braucht die UID ihrer Serie."
+    },
+    "uid_or_type_required": {
+      "message": "Gib die UID eines Termins oder eine gesuchte Terminart an."
+    },
+    "time_in_future": {
+      "message": "Der Zeitpunkt {time} liegt in der Zukunft. Festhalten lässt sich nur der aktuelle oder ein vergangener Zeitpunkt."
+    },
+    "nothing_to_finish": {
+      "message": "Kein laufender Termin der Terminart \"{event_type}\" mit diesen Feldern zum Beenden."
+    },
+    "nothing_to_skip": {
+      "message": "Kein geplanter Termin der Terminart \"{event_type}\" mit diesen Feldern um die aktuelle Zeit zum Überspringen."
     }
   }
 }

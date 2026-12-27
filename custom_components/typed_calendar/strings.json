@@ -304,6 +304,96 @@
           "description": "This and future: also change the following occurrences. Needs a recurrence ID."
         }
       }
+    },
+    "start_event": {
+      "name": "Start event",
+      "description": "Records that an event has started. The plan is kept next to the actual start. Without a planned event a new running one is created.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Picks this event; type and fields are ignored then."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Picks one occurrence of a series. Needed with the uid of a series."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Without a uid: key of the event type to look for."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Without a uid: only events whose fields have these values."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When it started, if not now. Must not lie ahead."
+        },
+        "tolerance": {
+          "name": "Tolerance",
+          "description": "How far the planned start may lie from the time. 3 hours if left out."
+        },
+        "summary": {
+          "name": "Title",
+          "description": "Title of a new event when nothing was planned. Defaults to the name of the event type."
+        }
+      }
+    },
+    "finish_event": {
+      "name": "Finish event",
+      "description": "Records that an event has ended: the most recently started running one, or the one given by uid.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Picks this event; type and fields are ignored then."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Picks one occurrence of a series. Needed with the uid of a series."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Without a uid: key of the event type to look for."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Without a uid: only events whose fields have these values."
+        },
+        "time": {
+          "name": "Time",
+          "description": "When it ended, if not now. Must not lie ahead."
+        }
+      }
+    },
+    "skip_event": {
+      "name": "Skip event",
+      "description": "Records that a planned event did not take place. Its times stay as planned.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Picks this event; type and fields are ignored then."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Picks one occurrence of a series. Needed with the uid of a series."
+        },
+        "event_type": {
+          "name": "Event type",
+          "description": "Without a uid: key of the event type to look for."
+        },
+        "fields": {
+          "name": "Fields",
+          "description": "Without a uid: only events whose fields have these values."
+        },
+        "tolerance": {
+          "name": "Tolerance",
+          "description": "How far the planned start may lie from now. 3 hours if left out."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Why the event was skipped."
+        }
+      }
     }
   },
   "exceptions": {
@@ -360,6 +450,24 @@
     },
     "metadata_unreadable": {
       "message": "The event {uid} carries type information this version cannot read. It was left as it is."
+    },
+    "occurrence_required": {
+      "message": "The event {uid} is a series. Give the recurrence_id of one occurrence."
+    },
+    "recurrence_id_needs_uid": {
+      "message": "A recurrence ID needs the uid of its series."
+    },
+    "uid_or_type_required": {
+      "message": "Give the uid of an event or an event type to look for."
+    },
+    "time_in_future": {
+      "message": "The time {time} lies ahead. Only the current time or one in the past can be recorded."
+    },
+    "nothing_to_finish": {
+      "message": "No running event of the type \"{event_type}\" with these fields to finish."
+    },
+    "nothing_to_skip": {
+      "message": "No planned event of the type \"{event_type}\" with these fields near the current time to skip."
     }
   }
 }

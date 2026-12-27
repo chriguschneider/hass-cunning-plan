@@ -29,6 +29,7 @@ from homeassistant.helpers.service import async_extract_entity_ids
 from homeassistant.util import dt as dt_util
 from ical.exceptions import EventStoreError
 
+from . import lifecycle
 from .const import (
     CONF_FIELDS,
     CONF_KEY,
@@ -42,15 +43,18 @@ from .const import (
     KIND_PERSON,
     KIND_TEXT,
 )
-from .model import PROGRESS_VALUES, Metadata, TypedCalendarEvent
+from .model import PROGRESS_RUNNING, PROGRESS_VALUES, Metadata, TypedCalendarEvent
 
 if TYPE_CHECKING:
-    from .calendar import TypedCalendarEntity
+    from .calendar import Occurrences, TypedCalendarEntity
 
 SERVICE_CREATE_EVENT = "create_event"
 SERVICE_GET_EVENTS = "get_events"
 SERVICE_UPDATE_EVENT = "update_event"
 SERVICE_DELETE_EVENT = "delete_event"
+SERVICE_START_EVENT = "start_event"
+SERVICE_FINISH_EVENT = "finish_event"
+SERVICE_SKIP_EVENT = "skip_event"
 
 ATTR_SUMMARY = "summary"
 ATTR_DESCRIPTION = "description"
@@ -68,6 +72,9 @@ ATTR_REASON = "reason"
 ATTR_UID = "uid"
 ATTR_RECURRENCE_ID = "recurrence_id"
 ATTR_RECURRENCE_RANGE = "recurrence_range"
+ATTR_TIME = "time"
+ATTR_TOLERANCE = "tolerance"
+ATTR_EVENT = "event"
 
 # Same value as ical's Range.THIS_AND_FUTURE; leaving the range out changes
 # only the occurrence named by ``recurrence_id``, or the whole series without
@@ -135,6 +142,32 @@ UPDATE_SCHEMA = cv.make_entity_service_schema(
 )
 DELETE_SCHEMA = cv.make_entity_service_schema(dict(_OCCURRENCE_SCHEMA))
 
+# start, finish and skip find one occurrence: by uid, or by type and fields.
+_FIND_SCHEMA = {
+    vol.Optional(ATTR_UID): cv.string,
+    vol.Optional(ATTR_RECURRENCE_ID): cv.string,
+    vol.Optional(ATTR_EVENT_TYPE): cv.string,
+    vol.Optional(ATTR_FIELDS): vol.Schema({cv.string: cv.string}),
+}
+START_SCHEMA = cv.make_entity_service_schema(
+    {
+        **_FIND_SCHEMA,
+        vol.Optional(ATTR_TIME): cv.datetime,
+        vol.Optional(ATTR_TOLERANCE): cv.positive_time_period,
+        vol.Optional(ATTR_SUMMARY): cv.string,
+    }
+)
+FINISH_SCHEMA = cv.make_entity_service_schema(
+    {**_FIND_SCHEMA, vol.Optional(ATTR_TIME): cv.datetime}
+)
+SKIP_SCHEMA = cv.make_entity_service_schema(
+    {
+        **_FIND_SCHEMA,
+        vol.Optional(ATTR_TOLERANCE): cv.positive_time_period,
+        vol.Optional(ATTR_REASON): cv.string,
+    }
+)
+
 
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions of the integration."""
@@ -157,6 +190,24 @@ def async_setup_services(hass: HomeAssistant) -> None:
             DELETE_SCHEMA,
             _async_delete_event,
             SupportsResponse.NONE,
+        ),
+        (
+            SERVICE_START_EVENT,
+            START_SCHEMA,
+            _async_start_event,
+            SupportsResponse.OPTIONAL,
+        ),
+        (
+            SERVICE_FINISH_EVENT,
+            FINISH_SCHEMA,
+            _async_finish_event,
+            SupportsResponse.OPTIONAL,
+        ),
+        (
+            SERVICE_SKIP_EVENT,
+            SKIP_SCHEMA,
+            _async_skip_event,
+            SupportsResponse.OPTIONAL,
         ),
     ):
         hass.services.async_register(
@@ -465,3 +516,141 @@ async def _async_delete_event(call: ServiceCall) -> None:
         data.get(ATTR_RECURRENCE_ID),
         data.get(ATTR_RECURRENCE_RANGE),
     )
+
+
+# --- start_event, finish_event, skip_event (ADR-0004) ----------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class _Selection:
+    """Which occurrence a call means: a uid, or a type and field values."""
+
+    uid: str | None
+    recurrence_id: str | None
+    event_type: str | None
+    fields: dict[str, str]
+    type_name: str | None
+
+    def matching(
+        self, events: list[TypedCalendarEvent]
+    ) -> list[TypedCalendarEvent]:
+        return [e for e in events if lifecycle.matches(e, self.event_type, self.fields)]
+
+
+def _selection(call: ServiceCall, entity: TypedCalendarEntity) -> _Selection:
+    """Read and check how the call names its occurrence.
+
+    With a ``uid`` the type and fields are ignored: the uid wins.
+    """
+    data = call.data
+    if ATTR_UID in data:
+        return _Selection(data[ATTR_UID], data.get(ATTR_RECURRENCE_ID), None, {}, None)
+    if ATTR_RECURRENCE_ID in data:
+        raise _error("recurrence_id_needs_uid")
+    if (type_key := data.get(ATTR_EVENT_TYPE)) is None:
+        raise _error("uid_or_type_required")
+    definition = _check_type(entity, type_key)
+    fields = dict(data.get(ATTR_FIELDS) or {})
+    _check_fields(call.hass, definition, type_key, fields)
+    return _Selection(None, None, type_key, fields, definition.get(CONF_NAME))
+
+
+def _when(data: Mapping[str, Any]) -> datetime:
+    """The reported time: ``time`` if given, which may not lie ahead."""
+    now = dt_util.now()
+    if ATTR_TIME not in data:
+        return now
+    if (at := _aware(data[ATTR_TIME])) > now:
+        raise _error("time_in_future", time=at.isoformat())
+    return at
+
+
+def _occurrence_response(event: TypedCalendarEvent) -> ServiceResponse:
+    return {
+        ATTR_UID: event.uid,
+        ATTR_RECURRENCE_ID: event.recurrence_id,
+        ATTR_EVENT: _event_to_dict(event),
+    }
+
+
+def _around(
+    occurrences: Occurrences, at: datetime, tolerance: timedelta
+) -> list[TypedCalendarEvent]:
+    """Occurrences that start within ``tolerance`` of ``at`` or cover it."""
+    # overlapping() excludes its end; an event starting exactly at
+    # at + tolerance is still within tolerance.
+    return occurrences.overlapping(
+        at - tolerance, at + tolerance + timedelta(seconds=1)
+    )
+
+
+async def _async_start_event(call: ServiceCall) -> ServiceResponse:
+    data = call.data
+    entity = await _async_single_target(call)
+    selection = _selection(call, entity)
+    at = _when(data)
+    tolerance = data.get(ATTR_TOLERANCE, lifecycle.DEFAULT_TOLERANCE)
+    summary = data.get(ATTR_SUMMARY) or selection.type_name or selection.event_type
+
+    def record(occurrences: Occurrences) -> tuple[str, str | None]:
+        if selection.uid is not None:
+            event = occurrences.get(selection.uid, selection.recurrence_id)
+        else:
+            candidates = selection.matching(_around(occurrences, at, tolerance))
+            event = lifecycle.pick_to_start(candidates, at, tolerance)
+        if event is None:
+            start, end = lifecycle.unplanned(at)
+            metadata = Metadata(
+                event_type=selection.event_type,
+                fields=dict(selection.fields),
+                progress=PROGRESS_RUNNING,
+            )
+            return occurrences.add(str(summary), start, end, metadata), None
+        if (change := lifecycle.start(event, at)) is not None:
+            occurrences.apply(event, change)
+        return str(event.uid), event.recurrence_id
+
+    return _occurrence_response(await entity.async_record(record))
+
+
+async def _async_finish_event(call: ServiceCall) -> ServiceResponse:
+    data = call.data
+    entity = await _async_single_target(call)
+    selection = _selection(call, entity)
+    at = _when(data)
+
+    def record(occurrences: Occurrences) -> tuple[str, str | None]:
+        if selection.uid is not None:
+            event = occurrences.get(selection.uid, selection.recurrence_id)
+        else:
+            started = occurrences.started_until(occurrences.now)
+            event = lifecycle.pick_to_finish(selection.matching(started))
+        if event is None:
+            raise _error("nothing_to_finish", event_type=selection.event_type)
+        if (change := lifecycle.finish(event, at)) is not None:
+            occurrences.apply(event, change)
+        return str(event.uid), event.recurrence_id
+
+    return _occurrence_response(await entity.async_record(record))
+
+
+async def _async_skip_event(call: ServiceCall) -> ServiceResponse:
+    data = call.data
+    entity = await _async_single_target(call)
+    selection = _selection(call, entity)
+    at = dt_util.now()
+    tolerance = data.get(ATTR_TOLERANCE, lifecycle.DEFAULT_TOLERANCE)
+
+    def record(occurrences: Occurrences) -> tuple[str, str | None]:
+        if selection.uid is not None:
+            event = occurrences.get(selection.uid, selection.recurrence_id)
+        else:
+            candidates = selection.matching(_around(occurrences, at, tolerance))
+            event = lifecycle.pick_to_start(candidates, at, tolerance)
+        if event is None:
+            raise _error("nothing_to_skip", event_type=selection.event_type)
+        if (change := lifecycle.skip(event, data.get(ATTR_REASON))) is not None:
+            occurrences.apply(event, change)
+        return str(event.uid), event.recurrence_id
+
+    return _occurrence_response(await entity.async_record(record))
