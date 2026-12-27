@@ -26,6 +26,14 @@ release notes.
   and fields are generated from the name and stay the same when you rename
   them, so automations keep working. A new calendar appears right away; a
   renamed one keeps its entity and events. *Requires restart.*
+- Actions `typed_calendar.create_event`, `get_events`, `update_event` and
+  `delete_event` let automations and scripts create, find, change and delete
+  typed events. `get_events` returns type, fields, progress and the ids of
+  each occurrence, filtered by type, field values or progress, for one or
+  several calendars. `update_event` changes only what you give, also for one
+  occurrence or "this and future" of a series; fields are merged and a field
+  set to `null` is removed. Values are checked against the event type, and
+  the error names the field and the allowed values. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 
