@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
@@ -53,6 +53,8 @@ def ws_config(
             "name": entity.name,
             "types": entity.allowed_types,
             "default_type": entity.default_type,
+            # The card offers no buttons to users who may only read.
+            "control": permissions.check_entity(entity_id, POLICY_CONTROL),
         }
 
     connection.send_result(msg["id"], {"types": types, "calendars": calendars})
