@@ -30,6 +30,10 @@ English only in code, comments, commit messages, and these repo docs.
 Non-English is fine in chat, but never gets persisted to a file or a
 commit.
 
+**Exception:** `docs/de/anleitung.md` is the German user guide and stays
+German. It mirrors the README; `tests/test_examples.py` checks that both
+name the same actions, triggers and card options.
+
 ### Comment discipline
 
 Inline comments earn their place by explaining the *why* (a hidden

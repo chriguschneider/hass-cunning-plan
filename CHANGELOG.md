@@ -85,6 +85,15 @@ release notes.
   optional reason) report what happened. Errors from Home Assistant appear
   in the form without losing the input, and deleting asks first. Users who
   may not control a calendar see no buttons. *Requires restart.*
+- A guide in the README and in German (`docs/de/anleitung.md`): setting up
+  types, fields and calendars, importing a Local Calendar, the card's
+  options, every action and trigger with an example, where the calendar
+  files are and how to back them up, what removing a calendar or the
+  integration does, and the limits. Two importable blueprints in
+  `examples/`: turn an `input_boolean` on while an event of a type and field
+  value runs, and record an event from a switch turning on and off. Used
+  together on one switch they do not loop or add a second event.
+  Documentation and examples only, nothing to restart or reload.
 
 ## [v0.0.1] — 2026-12-26
 
