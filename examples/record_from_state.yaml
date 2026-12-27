@@ -1,0 +1,99 @@
+blueprint:
+  name: Typed Calendar - record an event from a switch
+  description: >
+    Reports what really happened: when the chosen switch turns on, an event
+    of the chosen type is started, and when it turns off the running one is
+    finished. A planned event close to now is started; with none planned a
+    new running event is added. The plan stays as it was.
+    Safe to use together with "switch on during an event" on the same
+    switch: an event that is already running is not started a second time,
+    and finishing one that is done is ignored.
+  domain: automation
+  author: hass-typed-calendar
+  input:
+    calendar:
+      name: Calendar
+      description: The typed calendar to record in.
+      selector:
+        entity:
+          integration: typed_calendar
+          domain: calendar
+    event_type:
+      name: Event type key
+      description: The key of the event type, for example "mowing".
+      selector:
+        text:
+    fields:
+      name: Field values
+      description: >
+        Field values of the event, for example {"area": "front_lawn"}. They
+        pick the planned event to start and are set on a new one.
+      default: {}
+      selector:
+        object:
+    switch:
+      name: Switch
+      description: The entity whose on and off report the start and the end.
+      selector:
+        entity:
+
+mode: queued
+max_exceeded: silent
+
+variables:
+  calendar: !input calendar
+
+triggers:
+  - trigger: state
+    id: switched_on
+    entity_id: !input switch
+    from: "off"
+    to: "on"
+  - trigger: state
+    id: switched_off
+    entity_id: !input switch
+    from: "on"
+    to: "off"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: switched_on
+        sequence:
+          # The event may be running already, started in the card or by the
+          # other blueprint; starting again would add a second one.
+          - action: typed_calendar.get_events
+            target:
+              entity_id: !input calendar
+            data:
+              event_type: !input event_type
+              fields: !input fields
+              progress: running
+              start_date_time: "{{ (now() - timedelta(days=1)).isoformat() }}"
+              duration:
+                days: 2
+            response_variable: running
+          - if:
+              - condition: template
+                value_template: "{{ running[calendar].events | length == 0 }}"
+            then:
+              - action: typed_calendar.start_event
+                target:
+                  entity_id: !input calendar
+                data:
+                  event_type: !input event_type
+                  fields: !input fields
+      - conditions:
+          - condition: trigger
+            id: switched_off
+        sequence:
+          # Nothing running is not an error here: the event may be finished
+          # in the card already.
+          - action: typed_calendar.finish_event
+            target:
+              entity_id: !input calendar
+            data:
+              event_type: !input event_type
+              fields: !input fields
+            continue_on_error: true

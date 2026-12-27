@@ -59,9 +59,202 @@ drag and rename events as usual. Everything stays on your system.
 Copy `custom_components/typed_calendar/` into your Home Assistant
 `config/custom_components/` folder and restart.
 
+Deutsche Anleitung: [`docs/de/anleitung.md`](docs/de/anleitung.md).
+
 ## Configuration
 
-Written with the first release.
+Everything is set up on the integration page (Settings → Devices & services
+→ Typed Calendar), without YAML. There are two kinds of entries, both added
+with **Add** next to the integration: event types and calendars.
+
+### Event types
+
+An event type is shared by all calendars. Examples: *Sleep*, *School*,
+*Mowing*. It has:
+
+- a **name**, an **icon** and a **color**, shown in the card;
+- **Counts as done when it is over**: a planned event of this type reads as
+  done once its end has passed, which suits things nobody reports (school);
+- a list of **fields**. Each field has a name and a kind: *text*, *choice*
+  (with its options), *person* or *area*.
+
+The type and each field get a **key** generated from the name (`mowing`,
+`area`). Automations use the key, and it never changes when you rename
+the type or a field.
+
+Example: the type *Mowing* with the fields *Area* (choice: `front_lawn`,
+`back_lawn`) and *Note* (text).
+
+### Calendars
+
+A calendar has a name, the event types it allows (none selected means all)
+and a default type for events created without one, for example in Home
+Assistant's own calendar panel. Each calendar becomes a calendar entity,
+such as `calendar.alex`, and shows up in the calendar panel where you can
+drag and rename events as usual; type, fields and progress are kept.
+
+### Import a Local Calendar
+
+When adding a calendar choose **Import from a Local Calendar**, pick one of
+the loaded ones, then give a name, the allowed types and a default type.
+Every event is copied with its series, skipped dates, moved occurrences,
+description, location and extra properties. The Local Calendar is only read
+and stays as it is. Without a Local Calendar the choice is not offered.
+
+### Plan and progress
+
+An event is *planned*, *running*, *done* or *skipped*. What really happened
+is stored next to the plan, and the plan is never overwritten: a night
+planned 21:00 – 07:00 and recorded 21:25 – 06:50 keeps both.
+
+## The card
+
+Add the card to a dashboard from the card picker ("Typed Calendar"), or in
+YAML:
+
+```yaml
+type: custom:typed-calendar-card
+entities:
+  - calendar.alex
+title: Alex
+days_back: 1
+days_ahead: 7
+types:
+  - mowing
+```
+
+| Option | Meaning |
+|---|---|
+| `entities` | The typed calendars to show. Required. |
+| `title` | Header of the card. Optional. |
+| `days_back` | Days before today to show. Default 1. |
+| `days_ahead` | Days after today to show. Default 7. |
+| `types` | Keys of the event types to show. Empty shows all. |
+
+The card shows the timeline grouped by day and creates, edits and deletes
+events: "Add event", tapping an event, and "Start now", "Finish now" and
+"Skip" for what really happened. It is loaded by the integration, there is
+nothing to add as a dashboard resource.
+
+## Actions
+
+All actions take a typed calendar as target.
+
+| Action | What it does |
+|---|---|
+| `typed_calendar.create_event` | Adds an event; returns its `uid`. |
+| `typed_calendar.get_events` | Returns events with type, fields and progress, for one or more calendars. |
+| `typed_calendar.update_event` | Changes what is given; one occurrence or "this and future" of a series. |
+| `typed_calendar.delete_event` | Deletes an event, one occurrence or a series. |
+| `typed_calendar.start_event` | Records that an event started, now or at a past `time`. |
+| `typed_calendar.finish_event` | Records that an event ended. |
+| `typed_calendar.skip_event` | Marks an event as skipped, with an optional `reason`. |
+
+```yaml
+actions:
+  - action: typed_calendar.create_event
+    target:
+      entity_id: calendar.alex
+    data:
+      event_type: mowing
+      start_date_time: "2027-01-11 15:00:00"
+      end_date_time: "2027-01-11 16:00:00"
+      fields:
+        area: front_lawn
+    response_variable: mowing
+  - action: typed_calendar.start_event
+    target:
+      entity_id: calendar.alex
+    data:
+      event_type: mowing
+      fields:
+        area: front_lawn
+```
+
+`start_event`, `finish_event` and `skip_event` find the event by `uid`, or by
+type and field values: start and skip take the planned event closest to now
+(within 3 hours, or the `tolerance` you give), finish takes the most recently
+started one. Starting with nothing planned adds a new running event.
+
+## Triggers
+
+| Trigger | Fires |
+|---|---|
+| `typed_calendar.event_started` | When an event starts. |
+| `typed_calendar.event_ended` | When an event ends. |
+| `typed_calendar.progress_changed` | When an event is started, finished, skipped or its progress is set. |
+
+All three take a typed calendar as target and the options `event_type` and
+`fields` (only events with these field values). Start and end also take an
+`offset`; negative is before the moment. Progress changed takes `to`, a list of
+the new progress values to react to.
+
+Start and end fire at the planned time, or right away when an event is started
+or finished early, and never twice. Skipped events fire neither.
+
+```yaml
+triggers:
+  - trigger: typed_calendar.event_started
+    target:
+      entity_id: calendar.alex
+    options:
+      event_type: mowing
+      fields:
+        area: front_lawn
+      offset:
+        minutes: -5
+actions:
+  - action: notify.notify
+    data:
+      message: >
+        Mowing starts soon, event {{ trigger.calendar_event.uid }}
+```
+
+The event is `trigger.calendar_event`, with its `event_type`, `fields` and
+`progress`. Progress changed also has `trigger.from_progress` and
+`trigger.to_progress`.
+
+## Example blueprints
+
+Import them from [`examples/`](examples/):
+
+- [`set_switch_during_event.yaml`](examples/set_switch_during_event.yaml)
+  turns an `input_boolean` on when an event of a type (and field values)
+  starts and off when it ends.
+- [`record_from_state.yaml`](examples/record_from_state.yaml) starts and
+  finishes an event when an entity turns on and off, so a real mower run is
+  recorded next to the plan.
+
+Used together on the same switch they do not trigger each other in a loop: an
+event that is running already is not started again, and finishing one that is
+done does nothing.
+
+## Where the data is, backup and removal
+
+Each calendar is one standard iCalendar file,
+`.storage/typed_calendar.<id>.ics`, in your Home Assistant configuration
+folder. The type, fields and progress of an event are in one extra property
+`X-TYPED-CALENDAR`; other tools ignore it and keep it. Event types and the
+list of calendars are part of the integration's configuration entry.
+Home Assistant backups include both.
+
+- **Removing a calendar** on the integration page keeps its file, so nothing is
+  lost by mistake.
+- **Removing the integration** deletes all calendar files. Take a backup
+  first if you want to keep them.
+- A file that cannot be read makes only that calendar unavailable. It is
+  never overwritten.
+
+## Limits
+
+- Home Assistant's own event dialog shows title, time, description and
+  location, but not the fields. Edit them in the card, or with the actions.
+- It is a timeline for things you want to look up or plan: sleep, school,
+  mowing, heating. High-frequency data such as temperatures or power belongs
+  in Home Assistant's history.
+- It reports times and does not control devices; automations do that.
+- Everything stays local. There is no network access and no telemetry.
+- It does not sync with Google or CalDAV calendars.
 
 ## AI-assisted development
 
