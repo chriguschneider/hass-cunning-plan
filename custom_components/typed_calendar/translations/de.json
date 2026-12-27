@@ -67,6 +67,14 @@
       "step": {
         "user": {
           "title": "Kalender hinzufügen",
+          "description": "Starte mit einem leeren Kalender oder kopiere einen bestehenden lokalen Kalender. Das Original wird nur gelesen.",
+          "menu_options": {
+            "calendar": "Leerer Kalender",
+            "from_local": "Aus einem lokalen Kalender importieren"
+          }
+        },
+        "calendar": {
+          "title": "Kalender hinzufügen",
           "data": {
             "name": "Name",
             "types": "Erlaubte Terminarten",
@@ -76,6 +84,22 @@
             "name": "Name der Kalender-Entität.",
             "types": "Leer lassen, um alle Terminarten zu erlauben.",
             "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst."
+          }
+        },
+        "from_local": {
+          "title": "Aus einem lokalen Kalender importieren",
+          "description": "Kopiert jeden Termin mit Serien, ausgelassenen Terminen und verschobenen Einzelterminen. Der lokale Kalender bleibt unverändert.",
+          "data": {
+            "source": "Lokaler Kalender",
+            "name": "Name",
+            "types": "Erlaubte Terminarten",
+            "default_type": "Standard-Terminart"
+          },
+          "data_description": {
+            "source": "Der Kalender, der kopiert wird.",
+            "name": "Name der neuen Kalender-Entität.",
+            "types": "Leer lassen, um alle Terminarten zu erlauben.",
+            "default_type": "Bekommt jeder importierte Termin. Leer lassen, um sie ohne Terminart zu importieren."
           }
         },
         "reconfigure": {
@@ -94,7 +118,12 @@
         }
       },
       "error": {
-        "default_type_not_allowed": "Die Standard-Terminart muss eine der erlaubten sein."
+        "default_type_not_allowed": "Die Standard-Terminart muss eine der erlaubten sein.",
+        "cannot_read_source": "Die Datei des lokalen Kalenders fehlt oder lässt sich nicht lesen. Es wurde nichts angelegt.",
+        "source_not_found": "Dieser lokale Kalender ist nicht mehr geladen. Wähle einen anderen."
+      },
+      "abort": {
+        "imported": "{count} Termine importiert. Der Kalender ist bereit."
       }
     }
   },

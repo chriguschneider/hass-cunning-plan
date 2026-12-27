@@ -53,6 +53,14 @@ release notes.
   `trigger.from_progress` and `trigger.to_progress`, optionally only for
   certain new values. Changes to a calendar are picked up at once.
   *Requires restart.*
+- Import an existing Local Calendar: when adding a calendar, choose "Import
+  from a Local Calendar", pick a loaded one, then name, allowed types and a
+  default type. Every event is copied with its series, skipped dates, moved
+  occurrences, description, location and extra properties, and gets the
+  default type if you chose one. The result says how many events were
+  copied. The Local Calendar is only read and stays as it is. If its file is
+  missing or broken, the form shows an error and nothing is created. Without
+  any Local Calendar the choice is not offered. *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 
