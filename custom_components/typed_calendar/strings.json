@@ -134,11 +134,6 @@
         "done": "Done",
         "skipped": "Skipped"
       }
-    },
-    "recurrence_range": {
-      "options": {
-        "THISANDFUTURE": "This and future"
-      }
     }
   },
   "services": {
