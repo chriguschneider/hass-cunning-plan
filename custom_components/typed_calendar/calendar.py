@@ -39,8 +39,9 @@ from .const import (
     DOMAIN,
     SUBENTRY_CALENDAR,
     signal_calendar_changed,
+    signal_progress_changed,
 )
-from .lifecycle import Change, as_datetime
+from .lifecycle import Change, ProgressChange, as_datetime
 from .model import (
     Metadata,
     TypedCalendarEvent,
@@ -211,10 +212,13 @@ class TypedCalendarEntity(CalendarEntity):
         """Make the entity findable by the actions."""
         await super().async_added_to_hass()
         self.hass.data.setdefault(DATA_ENTITIES, {})[self.entity_id] = self
+        # Triggers attached before this entity existed read its events now.
+        async_dispatcher_send(self.hass, signal_calendar_changed(self._subentry_id))
 
     async def async_will_remove_from_hass(self) -> None:
-        """Stop answering the actions."""
+        """Stop answering the actions and the triggers."""
         self.hass.data.get(DATA_ENTITIES, {}).pop(self.entity_id, None)
+        async_dispatcher_send(self.hass, signal_calendar_changed(self._subentry_id))
         await super().async_will_remove_from_hass()
 
     @property
@@ -271,9 +275,11 @@ class TypedCalendarEntity(CalendarEntity):
         the other occurrences of a series.
         """
         _parse_event(event)  # reject invalid input before touching the file
+        progress: list[ProgressChange] = []
 
         def change(calendar: Calendar) -> None:
             extras = None
+            before = after = None
             if change_metadata is not None:
                 current = _stored_event(calendar, uid, recurrence_id)
                 metadata = read_metadata(current.extras)
@@ -281,7 +287,9 @@ class TypedCalendarEntity(CalendarEntity):
                     if find_metadata_property(current.extras):
                         raise UnreadableMetadataError(uid)
                     metadata = Metadata()
+                before = metadata.progress
                 change_metadata(metadata)
+                after = metadata.progress
                 extras = replace_metadata(current.extras, metadata)
             EventStore(calendar).edit(
                 uid,
@@ -289,8 +297,22 @@ class TypedCalendarEntity(CalendarEntity):
                 recurrence_id=recurrence_id,
                 recurrence_range=_range(recurrence_range),
             )
+            # A change to a whole series or "this and future" names no single
+            # occurrence, so progress_changed only covers single ones.
+            if after is None or after == before or recurrence_range:
+                return
+            try:
+                changed = Occurrences(calendar, self._typed_event).get(
+                    uid, recurrence_id
+                )
+            except EventStoreError, OccurrenceRequiredError:
+                return
+            progress.append(
+                ProgressChange(event=changed, from_progress=before, to_progress=after)
+            )
 
         await self._async_change(change)
+        self._send_progress(progress)
 
     async def async_set_metadata(
         self, uid: str, metadata: Metadata, recurrence_id: str | None = None
@@ -326,12 +348,28 @@ class TypedCalendarEntity(CalendarEntity):
         as the calendar now shows it.
         """
 
+        progress: list[ProgressChange] = []
+
         def change(calendar: Calendar) -> TypedCalendarEvent:
             occurrences = Occurrences(calendar, self._typed_event)
             uid, recurrence_id = record(occurrences)
-            return occurrences.get(uid, recurrence_id)
+            event = occurrences.get(uid, recurrence_id)
+            progress.extend(
+                ProgressChange(event=event, from_progress=before, to_progress=after)
+                for before, after in occurrences.progress_changes
+            )
+            return event
 
-        return await self._async_change(change)
+        event = await self._async_change(change)
+        self._send_progress(progress)
+        return event
+
+    def _send_progress(self, progress: list[ProgressChange]) -> None:
+        """Tell the progress_changed triggers, after the file is written."""
+        if progress:
+            async_dispatcher_send(
+                self.hass, signal_progress_changed(self._subentry_id), progress
+            )
 
     async def _async_change[T](self, change: Callable[[Calendar], T]) -> T:
         """Apply a change, write the file and tell everyone who listens."""
@@ -397,6 +435,8 @@ class Occurrences:
         self._calendar = calendar
         self._typed_event = typed_event
         self.now = dt_util.now()
+        # (from, to) of every stored progress that apply() or add() changed.
+        self.progress_changes: list[tuple[str | None, str]] = []
 
     def overlapping(self, start: datetime, end: datetime) -> list[TypedCalendarEvent]:
         """Return the occurrences active in ``[start, end)``."""
@@ -456,6 +496,9 @@ class Occurrences:
             if find_metadata_property(current.extras):
                 raise UnreadableMetadataError(uid)
             metadata = Metadata()
+        before = metadata.progress
+        if change.progress != before:
+            self.progress_changes.append((before, change.progress))
         metadata.progress = change.progress
         metadata.reason = change.reason
         metadata.planned_start = change.planned_start
@@ -478,6 +521,7 @@ class Occurrences:
             extras=replace_metadata([], metadata),
         )
         EventStore(self._calendar).add(event)
+        self.progress_changes.append((None, metadata.progress))
         return event.uid
 
 

@@ -42,6 +42,17 @@ release notes.
   adds a new running event. Start and finish accept a time in the past, and
   only the one occurrence of a series changes. Each action returns the event
   as it is now. *Requires restart.*
+- Triggers "Typed event started", "Typed event ended" and "Typed event
+  progress changed" (`typed_calendar.event_started`, `event_ended`,
+  `progress_changed`) start automations for events of a type, optionally
+  only with certain field values, without looking at the title. Start and
+  end fire at the planned time, or right away when an event is started or
+  finished early, and never twice; skipped events fire neither. An offset
+  moves the moment before (negative) or after it. Progress changed fires
+  when an event is started, finished, skipped or its progress is set, with
+  `trigger.from_progress` and `trigger.to_progress`, optionally only for
+  certain new values. Changes to a calendar are picked up at once.
+  *Requires restart.*
 
 ## [v0.0.1] — 2026-12-26
 

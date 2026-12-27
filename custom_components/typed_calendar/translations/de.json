@@ -469,5 +469,61 @@
     "nothing_to_skip": {
       "message": "Kein geplanter Termin der Terminart \"{event_type}\" mit diesen Feldern um die aktuelle Zeit zum Überspringen."
     }
+  },
+  "triggers": {
+    "event_started": {
+      "name": "Typisierter Termin beginnt",
+      "description": "Löst aus, wenn ein Termin eines Typs beginnt: zum geplanten Beginn, oder früher, wenn er früher gestartet wurde. Übersprungene Termine lösen nie aus.",
+      "fields": {
+        "event_type": {
+          "name": "Termintyp",
+          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Nur Termine mit all diesen Feldwerten, nach Feldschlüssel."
+        },
+        "offset": {
+          "name": "Versatz",
+          "description": "Verschiebt den Zeitpunkt: negativ ist vor dem Beginn, positiv danach."
+        }
+      }
+    },
+    "event_ended": {
+      "name": "Typisierter Termin endet",
+      "description": "Löst aus, wenn ein Termin eines Typs endet: zum geplanten Ende, oder früher, wenn er früher beendet wurde. Übersprungene Termine lösen nie aus.",
+      "fields": {
+        "event_type": {
+          "name": "Termintyp",
+          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Nur Termine mit all diesen Feldwerten, nach Feldschlüssel."
+        },
+        "offset": {
+          "name": "Versatz",
+          "description": "Verschiebt den Zeitpunkt: negativ ist vor dem Ende, positiv danach."
+        }
+      }
+    },
+    "progress_changed": {
+      "name": "Fortschritt eines typisierten Termins geändert",
+      "description": "Löst aus, wenn ein Termin gestartet, beendet oder übersprungen wird oder sein Fortschritt gesetzt wird. Nicht, wenn ein Typ, der nach dem Ende als erledigt gilt, von selbst erledigt wird.",
+      "fields": {
+        "event_type": {
+          "name": "Termintyp",
+          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+        },
+        "fields": {
+          "name": "Felder",
+          "description": "Nur Termine mit all diesen Feldwerten, nach Feldschlüssel."
+        },
+        "to": {
+          "name": "Zu",
+          "description": "Nur wenn der Fortschritt zu einem dieser Werte wird. Leer heisst jeder."
+        }
+      }
+    }
   }
 }

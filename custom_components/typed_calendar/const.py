@@ -44,6 +44,18 @@ DATA_ENTITIES = f"{DOMAIN}_entities"
 _SIGNAL_CALENDAR_CHANGED = f"{DOMAIN}_calendar_changed_{{}}"
 
 
+_SIGNAL_PROGRESS_CHANGED = f"{DOMAIN}_progress_changed_{{}}"
+
+
 def signal_calendar_changed(subentry_id: str) -> str:
-    """Dispatcher signal sent after every change to one calendar."""
+    """Dispatcher signal sent after every change to one calendar.
+
+    Also sent when the calendar's entity is added or removed, so triggers
+    pick up or drop its events right away.
+    """
     return _SIGNAL_CALENDAR_CHANGED.format(subentry_id)
+
+
+def signal_progress_changed(subentry_id: str) -> str:
+    """Dispatcher signal with the ``ProgressChange`` list of one write."""
+    return _SIGNAL_PROGRESS_CHANGED.format(subentry_id)

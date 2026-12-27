@@ -1,0 +1,50 @@
+.edge_trigger: &edge_trigger
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    event_type: &event_type
+      required: false
+      example: "sleep"
+      selector:
+        text:
+    fields: &fields
+      required: false
+      example: '{"person": "person.alex"}'
+      selector:
+        object:
+    offset:
+      required: false
+      default:
+        days: 0
+        hours: 0
+        minutes: 0
+        seconds: 0
+      selector:
+        duration:
+          enable_day: true
+          allow_negative: true
+
+event_started: *edge_trigger
+event_ended: *edge_trigger
+
+progress_changed:
+  target:
+    entity:
+      integration: typed_calendar
+      domain: calendar
+  fields:
+    event_type: *event_type
+    fields: *fields
+    to:
+      required: false
+      selector:
+        select:
+          translation_key: progress
+          multiple: true
+          options:
+            - planned
+            - running
+            - done
+            - skipped
