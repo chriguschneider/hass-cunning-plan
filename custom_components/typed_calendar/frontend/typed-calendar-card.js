@@ -1065,7 +1065,6 @@ export function serviceMessage(service, entity, data) {
   return { type: 'call_service', domain: DOMAIN, service, service_data: data, target: { entity_id: entity } };
 }
 
-/** The message of a failed call, as Home Assistant phrased it. */
 // ha-dialog of 2026.12 titles itself from `headerTitle`; older versions read
 // `heading`. Each ignores the other's name.
 export function dialogTitle(title) {
@@ -1092,6 +1091,7 @@ export function buttonAttributes({ primary = false, danger = false, plain = fals
   return attrs;
 }
 
+/** The message of a failed call, as Home Assistant phrased it. */
 export function errorText(err, lang) {
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
   return message || t(lang, 'error_unknown');
