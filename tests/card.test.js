@@ -772,6 +772,58 @@ describe('time grid', () => {
     expect(late).toMatchObject({ top: 24 * 60 - BLOCK_MIN_MINUTES, bottom: 24 * 60 });
   });
 
+  const byTitle = (blocks) => Object.fromEntries(blocks.map((x) => [x.event.summary, x]));
+
+  it('keeps a short event directly before a long one at full width', () => {
+    // 07:50 - 08:20 followed by 08:20 - 11:50 (issue #36).
+    const short = timed('2027-01-12T07:50', '2027-01-12T08:20', { summary: 'Short' });
+    const long = timed('2027-01-12T08:20', '2027-01-12T11:50', { summary: 'Long' });
+    const blocks = byTitle(layoutDay([long, short], '2027-01-12', TZ));
+    expect(blocks.Short).toMatchObject({ top: 470, bottom: 500, column: 0, columns: 1 });
+    expect(blocks.Long).toMatchObject({ top: 500, bottom: 710, column: 0, columns: 1 });
+    const brief = timed('2027-01-12T08:00', '2027-01-12T08:20', { summary: 'Brief' });
+    const both = byTitle(layoutDay([long, brief], '2027-01-12', TZ));
+    expect(both.Brief).toMatchObject({ top: 480, bottom: 500, column: 0, columns: 1 });
+    expect(both.Long).toMatchObject({ column: 0, columns: 1 });
+  });
+
+  it('grows a short event into free space, up to the next one', () => {
+    const free = layoutDay([timed('2027-01-12T09:00', '2027-01-12T09:20')], '2027-01-12', TZ);
+    expect(free[0]).toMatchObject({ top: 540, bottom: 540 + BLOCK_MIN_MINUTES });
+    const short = timed('2027-01-12T09:00', '2027-01-12T09:20', { summary: 'Short' });
+    // A gap of 15 minutes to the next event: the block fills it and stops.
+    const next = timed('2027-01-12T09:35', '2027-01-12T10:45', { summary: 'Next' });
+    const blocks = byTitle(layoutDay([short, next], '2027-01-12', TZ));
+    expect(blocks.Short).toMatchObject({ top: 540, bottom: 575, columns: 1 });
+    expect(blocks.Next).toMatchObject({ top: 575, bottom: 645, columns: 1 });
+  });
+
+  it('still puts events that really overlap side by side', () => {
+    const a = timed('2027-01-12T09:00', '2027-01-12T09:20', { summary: 'A' });
+    const b = timed('2027-01-12T09:10', '2027-01-12T11:00', { summary: 'B' });
+    const blocks = byTitle(layoutDay([a, b], '2027-01-12', TZ));
+    expect(blocks.A).toMatchObject({ column: 0, columns: 2, top: 540, bottom: 600 });
+    expect(blocks.B).toMatchObject({ column: 1, columns: 2, top: 550, bottom: 660 });
+  });
+
+  it('keeps a short event that ends at midnight inside the day', () => {
+    const late = timed('2027-01-12T23:40', '2027-01-13T00:00', { summary: 'Late' });
+    expect(layoutDay([late], '2027-01-12', TZ)[0]).toMatchObject({ top: 23 * 60, bottom: 24 * 60 });
+    // It grows upwards only as far as the event before it.
+    const before = timed('2027-01-12T22:00', '2027-01-12T23:10', { summary: 'Before' });
+    const blocks = byTitle(layoutDay([before, late], '2027-01-12', TZ));
+    expect(blocks.Before).toMatchObject({ top: 22 * 60, bottom: 23 * 60 + 10, columns: 1 });
+    expect(blocks.Late).toMatchObject({ top: 23 * 60 + 10, bottom: 24 * 60, columns: 1 });
+  });
+
+  it('puts two events without length at the same time side by side', () => {
+    const a = timed('2027-01-12T09:00', '2027-01-12T09:00', { summary: 'A' });
+    const b = timed('2027-01-12T09:00', '2027-01-12T09:00', { summary: 'B' });
+    const blocks = byTitle(layoutDay([b, a], '2027-01-12', TZ));
+    expect(blocks.A).toMatchObject({ column: 0, columns: 2, top: 540, bottom: 540 + BLOCK_MIN_MINUTES });
+    expect(blocks.B).toMatchObject({ column: 1, columns: 2, top: 540, bottom: 540 + BLOCK_MIN_MINUTES });
+  });
+
   it('splits an event at midnight into evening and morning', () => {
     const night = timed('2027-01-11T21:00', '2027-01-12T07:00');
     expect(daySegment(night, '2027-01-11', TZ)).toEqual({
@@ -957,6 +1009,22 @@ describe('view rendering', () => {
     // The week's day heads open the day view.
     expect(nodes.filter((n) => n.attributes['data-day'] && n.attributes.role === 'button')).toHaveLength(7);
     expect(nodes.filter((n) => n.className === 'hour').map((n) => n.text)[0]).toBe('03');
+  });
+
+  it('draws a short block before a long one at full width, only in color', () => {
+    const period = viewPeriod('day', '2027-01-12');
+    const events = indexed([
+      timed('2027-01-12T07:50', '2027-01-12T08:20', { summary: 'Short' }),
+      timed('2027-01-12T08:20', '2027-01-12T11:50', { summary: 'Long' }),
+    ]);
+    const blocks = walk(renderTimeGrid(fakeDocument(), period, events, ctx)).filter((n) => n.className === 'block');
+    expect(blocks.map((b) => b.style.width)).toEqual(['calc(100% - 2px)', 'calc(100% - 2px)']);
+    expect(blocks[0].style.height).toBe(`${(30 / 1440) * 100}%`);
+    expect(blocks[0].attributes).toHaveProperty('data-compact');
+    expect(blocks[0].attributes.title).toContain('Short');
+    expect(blocks[0].attributes['aria-label']).toContain('Short');
+    expect(blocks[0].attributes).toHaveProperty('data-index');
+    expect(blocks[1].attributes).not.toHaveProperty('data-compact');
   });
 
   it('draws a day as one column without an all-day row when there is none', () => {
