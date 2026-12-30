@@ -126,6 +126,7 @@ views:
   - month
   - list
 default_view: week
+days_count: 3
 ```
 
 | Option | Meaning |
@@ -135,10 +136,11 @@ default_view: week
 | `days_back` | Days before today the list shows. Default 1. |
 | `days_ahead` | Days after today the list shows. Default 7. |
 | `types` | Keys of the event types to show. Empty shows all. |
-| `views` | The views offered, in this order: `month`, `week`, `day`, `list`. Default: all four. |
+| `views` | The views offered, in this order: `month`, `week`, `days`, `day`, `list`. Default: all five. |
 | `default_view` | The view shown first. Default: `list`, or the first of `views` without it. |
+| `days_count` | How many days the `days` view shows, 2 to 7. Default 3. |
 
-The card has four views, switched with the buttons above the events
+The card has five views, switched with the buttons above the events
 (hidden when only one view is offered):
 
 - **Month**: whole weeks, each day with its events as short lines (color,
@@ -149,17 +151,23 @@ The card has four views, switched with the buttons above the events
   the column, a night is drawn in both days, all-day events sit in a row
   above, and a line marks the current time. Tapping a day's header opens
   the day view.
+- **Next days** (button "3"): the same grid for `days_count` days starting
+  today, not on the first weekday, so on a Friday it shows Friday to
+  Sunday. Easier to read on a phone than seven columns. At midnight it moves
+  on with today, unless you navigated elsewhere.
 - **Day**: the same grid for one day.
 - **List**: the timeline grouped by day, `days_back` before and
   `days_ahead` after the shown day.
 
 The week starts on the first weekday of your Home Assistant profile.
-"Previous", "Today" and "Next" move by a month, week, day or the length of
-the list. The view and day you chose stay when the calendar changes.
+"Previous", "Today" and "Next" move by a month, week, `days_count` days, a
+day or the length of the list. Switching to the next days starts at today
+if the period shown before contains it, otherwise at its first day (the 1st
+for a month). The view and day you chose stay when the calendar changes.
 
 The card creates, edits and deletes events: "Add event", tapping an event,
 and "Start now", "Finish now" and "Skip" for what really happened. In the
-month, week and day view a new event starts on the shown day. The card is
+month, week, next days and day view a new event starts on the shown day. The card is
 loaded by the integration, there is nothing to add as a dashboard resource.
 
 ## Actions

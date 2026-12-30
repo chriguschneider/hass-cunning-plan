@@ -1,4 +1,4 @@
-# ADR-0007: The card has month, week, day and list views
+# ADR-0007: The card has month, week, days, day and list views
 
 - **Status:** Accepted
 - **Date:** 2026-12-30
@@ -12,14 +12,21 @@ dashboards (#32). The card is often used in pop-ups about 320 px wide.
 
 ## Decision
 
-- `custom:typed-calendar-card` offers four views: `month`, `week`, `day`
-  and `list`. Two new public options choose them: `views` (which, in which
-  order; default all four) and `default_view` (default `list`, or the first
+- `custom:typed-calendar-card` offers five views: `month`, `week`, `days`,
+  `day` and `list`. Two new public options choose them: `views` (which, in which
+  order; default all five) and `default_view` (default `list`, or the first
   of `views` without it). An unknown view, an empty `views` or a
   `default_view` outside `views` is a config error.
 - `list` is the timeline of ADR-0006, unchanged; `days_back` and
   `days_ahead` apply to it only.
-- Week and day are a time grid with one hour axis 0 to 24 and no scrolling
+- `days` (amendment, #33) is the time grid for `days_count` days, a public
+  option from 2 to 7 (default 3; anything else is a config error), starting
+  at the anchor, not at the first weekday. Around today the first column is
+  today and moves on at midnight; previous and next move by `days_count`.
+  Switching to `days` starts at today if the period shown before contains
+  it, else at that period's first day (a month's 1st). Its toolbar button
+  shows the number, with "3 days" as `aria-label` and `title`.
+- Week, days and day are a time grid with one hour axis 0 to 24 and no scrolling
   inside the card. Positions are **wall-clock minutes** of the day, so on a
   day with a clock change an event sits at the time printed on it. A timed
   event is drawn in every day it touches; an end at exactly 00:00 draws

@@ -85,6 +85,7 @@ views:
   - month
   - list
 default_view: week
+days_count: 3
 ```
 
 | Option | Bedeutung |
@@ -94,10 +95,11 @@ default_view: week
 | `days_back` | Tage vor heute in der Liste. Standard 1. |
 | `days_ahead` | Tage nach heute in der Liste. Standard 7. |
 | `types` | Schlüssel der anzuzeigenden Typen. Leer zeigt alle. |
-| `views` | Die angebotenen Ansichten, in dieser Reihenfolge: `month`, `week`, `day`, `list`. Standard: alle vier. |
+| `views` | Die angebotenen Ansichten, in dieser Reihenfolge: `month`, `week`, `days`, `day`, `list`. Standard: alle fünf. |
 | `default_view` | Die zuerst gezeigte Ansicht. Standard: `list`, oder die erste aus `views`, wenn `list` fehlt. |
+| `days_count` | Wie viele Tage die Ansicht `days` zeigt, 2 bis 7. Standard 3. |
 
-Die Karte hat vier Ansichten, umgeschaltet mit den Knöpfen über den
+Die Karte hat fünf Ansichten, umgeschaltet mit den Knöpfen über den
 Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
 
 - **Monat**: ganze Wochen, jeder Tag mit seinen Terminen als kurze Zeilen
@@ -110,19 +112,25 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   beiden Tagen, ganztägige Termine stehen in einer Zeile darüber, und eine
   Linie zeigt die aktuelle Zeit. Antippen eines Tageskopfs öffnet die
   Tagesansicht.
+- **Nächste Tage** (Knopf "3"): dasselbe Raster über `days_count` Tage ab
+  heute, nicht ab dem ersten Wochentag; an einem Freitag also Freitag bis
+  Sonntag. Auf dem Handy besser lesbar als sieben Spalten. Um Mitternacht
+  rückt sie mit heute weiter, ausser du hast woandershin geblättert.
 - **Tag**: dasselbe Raster für einen Tag.
 - **Liste**: der Verlauf nach Tagen, `days_back` vor und `days_ahead` nach
   dem gezeigten Tag.
 
 Die Woche beginnt mit dem ersten Wochentag aus deinem Home-Assistant-Profil.
-"Zurück", "Heute" und "Weiter" springen um einen Monat, eine Woche, einen
-Tag oder die Länge der Liste. Die gewählte Ansicht und der Tag bleiben,
+"Zurück", "Heute" und "Weiter" springen um einen Monat, eine Woche,
+`days_count` Tage, einen Tag oder die Länge der Liste. Beim Wechsel zu den
+nächsten Tagen beginnt die Ansicht heute, wenn der vorher gezeigte Zeitraum
+heute enthält, sonst an seinem ersten Tag (dem 1. bei einem Monat). Die gewählte Ansicht und der Tag bleiben,
 wenn sich der Kalender ändert.
 
 Die Karte legt Termine an, bearbeitet und löscht sie: "Termin hinzufügen",
 Antippen eines Termins sowie "Jetzt starten", "Jetzt beenden" und
-"Überspringen" für das, was wirklich geschah. In der Monats-, Wochen- und
-Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
+"Überspringen" für das, was wirklich geschah. In der Monats-, Wochen-,
+Mehrtages- und Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
 lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 ## Aktionen
