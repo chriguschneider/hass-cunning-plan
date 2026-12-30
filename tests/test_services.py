@@ -388,6 +388,85 @@ async def test_update_changes_time_of_one_occurrence(
     assert moved["fields"]["mood"] == "good"
 
 
+def _occurrence(events: list[dict[str, Any]], recurrence_id: str) -> dict[str, Any]:
+    [event] = [e for e in events if e["recurrence_id"] == recurrence_id]
+    return event
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"fields": {"mood": "tired"}},
+        {"summary": "Mow the back"},
+        {"description": "Bring the rake"},
+        {"location": "Front lawn"},
+        {"progress": "skipped"},
+    ],
+)
+async def test_update_one_occurrence_without_times_keeps_its_times(
+    hass: HomeAssistant, loaded: None, change: dict[str, Any]
+) -> None:
+    """ical 14.x would copy the series' first start into the override."""
+    await _call(
+        hass, "update_event", uid=SERIES_UID, recurrence_id="20270113T090000", **change
+    )
+    events = (await _events(hass))[ALEX]["events"]
+    assert len(events) == 5
+    third = _occurrence(events, "20270113T090000")
+    assert third["start"] == "2027-01-13T09:00:00+00:00"
+    assert third["end"] == "2027-01-13T10:00:00+00:00"
+    first = _occurrence(events, "20270111T090000")
+    assert first["start"] == "2027-01-11T09:00:00+00:00"
+    assert first["fields"] == {"note": "front", "mood": "good"}
+    assert first["summary"] == "Mow"
+
+
+async def test_update_fields_of_a_moved_occurrence_keeps_its_moved_times(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """An occurrence moved earlier stays where it was moved to."""
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id="20270113T090000",
+        start_date_time="2027-01-12 15:00:00",
+        end_date_time="2027-01-12 16:30:00",
+    )
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id="20270113T090000",
+        fields={"mood": "tired"},
+    )
+    events = (await _events(hass))[ALEX]["events"]
+    assert len(events) == 5
+    moved = _occurrence(events, "20270113T090000")
+    assert moved["start"] == "2027-01-12T15:00:00+00:00"
+    assert moved["end"] == "2027-01-12T16:30:00+00:00"
+    assert moved["fields"]["mood"] == "tired"
+    assert {e["start"][:10] for e in events} == {
+        "2027-01-11",
+        "2027-01-12",
+        "2027-01-14",
+        "2027-01-15",
+    }
+
+
+async def test_skip_one_occurrence_keeps_its_times(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """Skipping by uid and recurrence id, as the card does."""
+    await _call(hass, "skip_event", uid=SERIES_UID, recurrence_id="20270114T090000")
+    events = (await _events(hass))[ALEX]["events"]
+    skipped = _occurrence(events, "20270114T090000")
+    assert skipped["progress"] == "skipped"
+    assert skipped["start"] == "2027-01-14T09:00:00+00:00"
+    assert skipped["end"] == "2027-01-14T10:00:00+00:00"
+    assert _occurrence(events, "20270111T090000")["progress"] == "planned"
+
+
 async def test_update_changes_type(hass: HomeAssistant, loaded: None) -> None:
     """A new type is checked like on create."""
     await _call(hass, "update_event", uid=SERIES_UID, event_type="sleep")

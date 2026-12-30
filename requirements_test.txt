@@ -10,5 +10,8 @@ pytest-cov
 aioresponses
 # The card is registered through the real frontend component in tests.
 home-assistant-frontend
-# Same library Home Assistant's local_calendar uses (ADR-0002).
-ical>=14.0.0
+# Same library Home Assistant's local_calendar uses (ADR-0002). Pinned to the
+# version core's local_calendar/manifest.json pins in the current Home
+# Assistant release (2026.12), which is what users run -- not the newest on
+# PyPI. Behaviour differs between versions (docs/upstream.md).
+ical==14.3.1

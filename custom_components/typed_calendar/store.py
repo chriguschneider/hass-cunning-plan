@@ -77,6 +77,10 @@ class CalendarStore:
             content = ""
         except (OSError, UnicodeDecodeError) as err:
             raise CalendarFileError(f"Cannot read {self.path.name}: {err}") from err
+        if content.strip() and not components_closed(content):
+            # ical 14.x parses a cut-off file to an empty calendar; the next
+            # write would then replace it (docs/upstream.md).
+            raise CalendarFileError(f"Cannot parse {self.path.name}: cut off")
         try:
             calendar = IcsCalendarStream.calendar_from_ics(content)
         except (CalendarParseError, ValueError) as err:
@@ -91,6 +95,26 @@ class CalendarStore:
 
     def _write(self, content: str) -> None:
         write_file(self.path, content)
+
+
+def components_closed(content: str) -> bool:
+    """Return whether every ``BEGIN:`` line has its matching ``END:`` line.
+
+    Folded continuation lines start with whitespace, so a property value
+    that contains ``BEGIN:`` never starts a line.
+    """
+    open_components: list[str] = []
+    for line in content.splitlines():
+        name, sep, value = line.partition(":")
+        if not sep:
+            continue
+        name = name.upper()
+        if name == "BEGIN":
+            open_components.append(value.strip().upper())
+        elif name == "END":
+            if not open_components or open_components.pop() != value.strip().upper():
+                return False
+    return not open_components
 
 
 def write_file(path: Path, content: str) -> None:

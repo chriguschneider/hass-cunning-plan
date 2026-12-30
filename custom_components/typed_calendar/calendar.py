@@ -27,7 +27,7 @@ from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.store import EventStore, EventStoreError
 from ical.timeline import Timeline, materialize_timeline
-from ical.types import Range, Recur
+from ical.types import Range, Recur, RecurrenceId
 
 from . import TypedCalendarConfigEntry
 from .const import (
@@ -291,9 +291,12 @@ class TypedCalendarEntity(CalendarEntity):
                 change_metadata(metadata)
                 after = metadata.progress
                 extras = replace_metadata(current.extras, metadata)
+            times = {}
+            if _range(recurrence_range) is Range.NONE:
+                times = _occurrence_times(calendar, uid, recurrence_id)
             EventStore(calendar).edit(
                 uid,
-                _parse_event(event, extras=extras),
+                _parse_event(event, extras=extras, times=times),
                 recurrence_id=recurrence_id,
                 recurrence_range=_range(recurrence_range),
             )
@@ -325,8 +328,9 @@ class TypedCalendarEntity(CalendarEntity):
         def change(calendar: Calendar) -> None:
             current = _stored_event(calendar, uid, recurrence_id)
             extras = replace_metadata(current.extras, metadata)
+            times = _occurrence_times(calendar, uid, recurrence_id)
             EventStore(calendar).edit(
-                uid, Event(extras=extras), recurrence_id=recurrence_id
+                uid, Event(extras=extras, **times), recurrence_id=recurrence_id
             )
 
         await self._async_change(change)
@@ -503,12 +507,16 @@ class Occurrences:
         metadata.reason = change.reason
         metadata.planned_start = change.planned_start
         metadata.planned_end = change.planned_end
-        times: dict[str, Any] = {}
+        new_times: dict[str, Any] = {}
         if (change.start, change.end) != (event.start, event.end):
-            times = {EVENT_START: change.start, EVENT_END: change.end}
+            new_times = {EVENT_START: change.start, EVENT_END: change.end}
         EventStore(self._calendar).edit(
             uid,
-            _parse_event(times, extras=replace_metadata(current.extras, metadata)),
+            _parse_event(
+                new_times,
+                extras=replace_metadata(current.extras, metadata),
+                times=_occurrence_times(self._calendar, uid, event.recurrence_id),
+            ),
             recurrence_id=event.recurrence_id,
         )
 
@@ -572,12 +580,54 @@ def _stored_event(calendar: Calendar, uid: str, recurrence_id: str | None) -> Ev
     return series
 
 
-def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Event:
+def _occurrence_times(
+    calendar: Calendar, uid: str, recurrence_id: str | None
+) -> dict[str, Any]:
+    """Return the stored start and end an edit of one occurrence must carry.
+
+    ``EventStore.edit`` of ical 14.x copies the series' own ``DTSTART`` and
+    ``DTEND`` into a new override when the edit names no times, so the
+    occurrence would jump to the first day of the series (docs/upstream.md).
+    Empty when there is nothing to fork: no occurrence named, not a series,
+    or an occurrence that already is its own component (which keeps its,
+    possibly moved, times).
+    """
+    if recurrence_id is None:
+        return {}
+    stored = _stored_event(calendar, uid, recurrence_id)
+    if stored.recurrence_id == recurrence_id or stored.rrule is None:
+        return {}
+    try:
+        start = RecurrenceId.to_value(recurrence_id)
+    except CalendarParseError, ValueError:
+        return {}  # ical's edit reports the invalid id
+    series_start = stored.dtstart
+    if isinstance(start, datetime) and isinstance(series_start, datetime):
+        # Aligned like ical matches a recurrence id against the series.
+        if start.tzinfo is None and series_start.tzinfo is not None:
+            start = start.replace(tzinfo=series_start.tzinfo)
+        elif start.tzinfo is not None and series_start.tzinfo is not None:
+            start = start.astimezone(series_start.tzinfo)
+    if stored.dtend is None:
+        # A DURATION is copied into the override and keeps the end right;
+        # setting DTEND as well would be rejected.
+        return {EVENT_START: start}
+    return {EVENT_START: start, EVENT_END: start + stored.computed_duration}
+
+
+def _parse_event(
+    event: dict[str, Any],
+    extras: list[Any] | None = None,
+    times: Mapping[str, Any] | None = None,
+) -> Event:
     """Turn the panel's event into an ical event, as core's local_calendar does.
 
     Times are stored as floating local times: ical does not return proper
     recurrence ids for start times with a time zone
     (home-assistant/core#87759, docs/upstream.md).
+
+    ``times`` are stored times (``_occurrence_times``), used as they are and
+    only if ``event`` names neither start nor end.
     """
     event = dict(event)
     if rrule := event.get(EVENT_RRULE):
@@ -592,6 +642,8 @@ def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Even
     if (rrule_obj := event.get(EVENT_RRULE)) and isinstance(rrule_obj, Recur):
         if isinstance(rrule_obj.until, datetime) and rrule_obj.until.tzinfo is not None:
             rrule_obj.until = dt_util.as_local(rrule_obj.until).replace(tzinfo=None)
+    if times and EVENT_START not in event and EVENT_END not in event:
+        event.update(times)
     if extras:
         event["extras"] = extras
     try:
