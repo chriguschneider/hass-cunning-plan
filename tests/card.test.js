@@ -79,6 +79,13 @@ import {
   stepAnchor,
   textColorOn,
   viewPeriod,
+  DAYS_COUNT_MAX,
+  DAYS_COUNT_MIN,
+  STYLES,
+  TOOLBAR_BUTTON_PX,
+  TOOLBAR_GAP_PX,
+  switchAnchor,
+  viewLabel,
 } from '../custom_components/typed_calendar/frontend/typed-calendar-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -524,8 +531,9 @@ describe('config', () => {
       title: '',
       days_back: 1,
       days_ahead: 7,
+      days_count: 3,
       types: [],
-      views: ['month', 'week', 'day', 'list'],
+      views: ['month', 'week', 'days', 'day', 'list'],
       default_view: 'list',
     });
     expect(normalizeConfig({ entity: ALEX }).entities).toEqual([ALEX]);
@@ -990,9 +998,144 @@ describe('view rendering', () => {
   });
 });
 
+describe('days view', () => {
+  // 2027-01-15 is a Friday: a week from Monday would mostly show the past.
+  const FRIDAY = '2027-01-15';
+  const gridCtx = (today, now) => ({
+    ...EN,
+    now: at(now),
+    today,
+    types: TYPES,
+    hass: HASS,
+    calendars: {},
+    views: [...VIEWS],
+  });
+  const columnsOf = (nodes) => nodes.filter((n) => n.className.split(' ')[0] === 'col');
+
+  it('shows days_count days from today, 2, 3 and 7', () => {
+    expect(viewPeriod('days', FRIDAY, { daysCount: 2 }).days).toEqual(['2027-01-15', '2027-01-16']);
+    expect(viewPeriod('days', FRIDAY).days).toEqual(['2027-01-15', '2027-01-16', '2027-01-17']);
+    const seven = viewPeriod('days', FRIDAY, { daysCount: 7, firstWeekday: MONDAY });
+    expect(seven).toMatchObject({ view: 'days', firstDay: '2027-01-15', lastDay: '2027-01-21' });
+    expect(seven.days).toHaveLength(7);
+  });
+
+  it('moves by days_count across a month end and a change of year', () => {
+    expect(stepAnchor('days', '2027-01-30', 1, { daysCount: 3 })).toBe('2027-02-02');
+    expect(stepAnchor('days', '2027-02-02', -1, { daysCount: 3 })).toBe('2027-01-30');
+    expect(stepAnchor('days', '2026-12-30', 1, { daysCount: 2 })).toBe('2027-01-01');
+    expect(stepAnchor('days', '2027-01-01', -1, { daysCount: 7 })).toBe('2026-12-25');
+    expect(stepAnchor('days', '2026-12-30', 1)).toBe('2027-01-02');
+    const turn = viewPeriod('days', '2026-12-30', { daysCount: 3 });
+    expect(turn.days).toEqual(['2026-12-30', '2026-12-31', '2027-01-01']);
+    const title = periodTitle(turn, EN);
+    expect(title).toContain('2026');
+    expect(title).toContain('2027');
+  });
+
+  it('keeps its days and wall-clock times over a clock change', () => {
+    const spring = viewPeriod('days', '2027-03-27', { daysCount: 3 });
+    expect(spring.days).toEqual(['2027-03-27', '2027-03-28', '2027-03-29']);
+    const span = periodSpan(spring, TZ);
+    expect(span.start.toISOString()).toBe('2027-03-26T23:00:00.000Z');
+    expect(span.end - span.start).toBe((3 * 24 - 1) * 3600 * 1000);
+    const autumn = periodSpan(viewPeriod('days', '2027-10-30', { daysCount: 2 }), TZ);
+    expect(autumn.end - autumn.start).toBe((2 * 24 + 1) * 3600 * 1000);
+    // 09:00 local on the spring Sunday is 07:00 UTC: drawn at 09:00.
+    const morning = event({
+      start: { dateTime: '2027-03-28T07:00:00Z' },
+      end: { dateTime: '2027-03-28T08:00:00Z' },
+    });
+    const grid = renderTimeGrid(fakeDocument(), spring, [morning], gridCtx('2027-03-27', '2027-03-27T08:00:00Z'));
+    const columns = columnsOf(walk(grid));
+    expect(columns.map((c) => c.attributes['data-date'])).toEqual(spring.days);
+    const block = walk(columns[1]).find((n) => n.className === 'block');
+    expect(block.style.top).toBe(`${(9 / 24) * 100}%`);
+  });
+
+  it('draws days_count columns, today first, heads that open the day', () => {
+    const period = viewPeriod('days', '2027-01-12', { daysCount: 3 });
+    const ctx = gridCtx('2027-01-12', '2027-01-12T08:30:00Z');
+    const nodes = walk(renderTimeGrid(fakeDocument(), period, [], ctx));
+    expect(columnsOf(nodes).map((c) => c.className.includes('today'))).toEqual([true, false, false]);
+    expect(nodes.filter((n) => n.attributes['data-day'] && n.attributes.role === 'button')).toHaveLength(3);
+    const noDay = walk(renderTimeGrid(fakeDocument(), period, [], { ...ctx, views: ['days', 'list'] }));
+    expect(noDay.some((n) => 'data-day' in n.attributes)).toBe(false);
+  });
+
+  it('keeps the date the user looks at when switching views', () => {
+    const today = '2027-01-15';
+    const opts = { firstWeekday: MONDAY, daysBack: 1, daysAhead: 7, daysCount: 3 };
+    const shown = (view, anchor) => viewPeriod(view, anchor ?? today, opts);
+    // Around today: stays around today, so midnight moves it on.
+    expect(switchAnchor(shown('week', null), 'days', today, null)).toBeNull();
+    // A period the user navigated to that contains today: today first.
+    expect(switchAnchor(shown('week', '2027-01-12'), 'days', today, '2027-01-12')).toBeNull();
+    expect(switchAnchor(shown('month', '2027-01-03'), 'days', today, '2027-01-03')).toBeNull();
+    expect(switchAnchor(shown('list', '2027-01-10'), 'days', today, '2027-01-10')).toBeNull();
+    // Elsewhere: the first day shown before.
+    expect(switchAnchor(shown('week', '2027-01-20'), 'days', today, '2027-01-20')).toBe('2027-01-18');
+    expect(switchAnchor(shown('day', '2027-01-20'), 'days', today, '2027-01-20')).toBe('2027-01-20');
+    expect(switchAnchor(shown('list', '2027-02-10'), 'days', today, '2027-02-10')).toBe('2027-02-09');
+    // A month starts at its 1st, not at a day of the month before.
+    expect(switchAnchor(shown('month', '2027-03-15'), 'days', today, '2027-03-15')).toBe('2027-03-01');
+    // From the days view the first column stays the day looked at.
+    const days = shown('days', '2027-01-20');
+    expect(switchAnchor(days, 'week', today, '2027-01-20')).toBe('2027-01-20');
+    expect(viewPeriod('week', '2027-01-20', opts).firstDay).toBe('2027-01-18');
+    expect(switchAnchor(days, 'day', today, '2027-01-20')).toBe('2027-01-20');
+    expect(switchAnchor(days, 'month', today, '2027-01-20')).toBe('2027-01-20');
+    expect(switchAnchor(shown('days', null), 'week', today, null)).toBeNull();
+    // Other switches are unchanged.
+    expect(switchAnchor(shown('week', '2027-01-20'), 'month', today, '2027-01-20')).toBe('2027-01-20');
+  });
+
+  it('checks days_count', () => {
+    expect(normalizeConfig({ entities: [ALEX] }).days_count).toBe(3);
+    expect(normalizeConfig({ entities: [ALEX], days_count: 2 }).days_count).toBe(2);
+    expect(normalizeConfig({ entities: [ALEX], days_count: 7 }).days_count).toBe(7);
+    for (const bad of [1, 8, 0, -3, 2.5, '3', null]) {
+      expect(() => normalizeConfig({ entities: [ALEX], days_count: bad })).toThrow(
+        /"days_count" must be a whole number from 2 to 7/,
+      );
+    }
+    expect([DAYS_COUNT_MIN, DAYS_COUNT_MAX]).toEqual([2, 7]);
+    expect(normalizeConfig({ entities: [ALEX], views: ['days'] }).default_view).toBe('days');
+    expect(normalizeConfig({ entities: [ALEX], default_view: 'days' }).default_view).toBe('days');
+  });
+
+  it('names the view by its number, in English and German', () => {
+    expect(viewLabel('en', 'days', 3)).toBe('3 days');
+    expect(viewLabel('de', 'days', 3)).toBe('3 Tage');
+    expect(viewLabel('en', 'days', 7)).toBe('7 days');
+    expect(viewLabel('de', 'week', 5)).toBe('Woche');
+    expect(t('de', 'editor_days_count')).not.toBe(t('en', 'editor_days_count'));
+  });
+
+  it('has days_count in the editor, labels following it', () => {
+    const schema = editorSchema([], { lang: 'en', daysCount: 4 });
+    const field = schema.find((item) => item.name === 'days_count');
+    expect(field.selector.number).toMatchObject({ min: 2, max: 7, mode: 'box' });
+    const views = schema.find((item) => item.name === 'views').selector.select.options;
+    expect(views.find((o) => o.value === 'days').label).toBe('4 days');
+    expect(editorData({ entities: [] }).days_count).toBe(3);
+  });
+
+  it('fits every toolbar button into a 320 px card', () => {
+    // 320 px less 16 px padding on each side; the toolbar wraps between the
+    // view buttons and the navigation, never inside a group.
+    const inner = 320 - 2 * 16;
+    const viewButtons = VIEWS.length * TOOLBAR_BUTTON_PX + (VIEWS.length - 1) * TOOLBAR_GAP_PX;
+    expect(viewButtons).toBeLessThanOrEqual(inner);
+    expect(STYLES).toMatch(/\.toolbar \{ display: flex; flex-wrap: wrap;/);
+    expect(STYLES).toContain(`min-width: ${TOOLBAR_BUTTON_PX}px`);
+    expect(STYLES).toContain(`.view-buttons, .nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; }`);
+  });
+});
+
 describe('view config', () => {
-  it('offers all four views, the list first shown', () => {
-    expect(VIEWS).toEqual(['month', 'week', 'day', 'list']);
+  it('offers all five views, the list first shown', () => {
+    expect(VIEWS).toEqual(['month', 'week', 'days', 'day', 'list']);
     expect(normalizeConfig({ entities: [ALEX] })).toMatchObject({ views: VIEWS, default_view: 'list' });
     expect(normalizeConfig({ entities: [ALEX], views: ['week', 'month'] })).toMatchObject({
       views: ['week', 'month'],
@@ -1016,7 +1159,7 @@ describe('view config', () => {
     const schema = editorSchema([], { lang: 'de', views: ['week', 'day'] });
     expect(schemaNames(schema)).toEqual(expect.arrayContaining(['views', 'default_view']));
     const views = schema.find((item) => item.name === 'views').selector.select.options;
-    expect(views.map((o) => o.label)).toEqual(['Monat', 'Woche', 'Tag', 'Liste']);
+    expect(views.map((o) => o.label)).toEqual(['Monat', 'Woche', '3 Tage', 'Tag', 'Liste']);
     const first = schema.find((item) => item.name === 'default_view').selector.select.options;
     expect(first.map((o) => o.value)).toEqual(['week', 'day']);
     expect(editorData({ entities: [] })).toMatchObject({ views: VIEWS, default_view: 'list' });

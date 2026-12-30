@@ -16,7 +16,11 @@ export const EDITOR_TAG = 'typed-calendar-card-editor';
 const DOMAIN = 'typed_calendar';
 
 // The one place for defaults: the card and the editor both read them.
-export const CARD_DEFAULTS = Object.freeze({ days_back: 1, days_ahead: 7 });
+export const CARD_DEFAULTS = Object.freeze({ days_back: 1, days_ahead: 7, days_count: 3 });
+
+// How many days the `days` view may show (issue #33).
+export const DAYS_COUNT_MIN = 2;
+export const DAYS_COUNT_MAX = 7;
 
 // The plan is shown next to a done event once it differs by this much
 // (issue #10).
@@ -24,14 +28,20 @@ export const PLAN_DIFFERENCE_MS = 5 * 60 * 1000;
 
 const MINUTE_MS = 60 * 1000;
 
-// The views the card offers, in their default order (issue #32, ADR-0007).
-export const VIEWS = Object.freeze(['month', 'week', 'day', 'list']);
+// The views the card offers, in their default order (issues #32 and #33,
+// ADR-0007).
+export const VIEWS = Object.freeze(['month', 'week', 'days', 'day', 'list']);
+// `days` has no icon: its button shows the number of days.
 const VIEW_ICONS = {
   month: 'mdi:calendar-month',
   week: 'mdi:calendar-week',
   day: 'mdi:calendar-today',
   list: 'mdi:format-list-bulleted',
 };
+// Toolbar buttons are at least this wide, this far apart. A card in a
+// 320 px pop-up has 288 px inside its padding (tests/card.test.js).
+export const TOOLBAR_BUTTON_PX = 32;
+export const TOOLBAR_GAP_PX = 2;
 const DAY_MINUTES = 24 * 60;
 // The time grid is 480 px for 24 h, so 20 px an hour: a block is at least
 // one hour high, enough to tap.
@@ -99,6 +109,7 @@ export const TEXTS = {
     error_unknown: 'Home Assistant could not save the change.',
     view_month: 'Month',
     view_week: 'Week',
+    view_days: '{count} days',
     view_day: 'Day',
     view_list: 'List',
     previous: 'Previous',
@@ -107,6 +118,7 @@ export const TEXTS = {
     show_day: 'Show {day}',
     editor_views: 'Views',
     editor_default_view: 'View shown first',
+    editor_days_count: 'Days in the days view',
   },
   de: {
     planned: 'Geplant',
@@ -167,6 +179,7 @@ export const TEXTS = {
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
     view_month: 'Monat',
     view_week: 'Woche',
+    view_days: '{count} Tage',
     view_day: 'Tag',
     view_list: 'Liste',
     previous: 'Zurück',
@@ -175,6 +188,7 @@ export const TEXTS = {
     show_day: '{day} anzeigen',
     editor_views: 'Ansichten',
     editor_default_view: 'Zuerst gezeigte Ansicht',
+    editor_days_count: 'Tage in der Mehrtagesansicht',
   },
 };
 
@@ -347,9 +361,14 @@ function dayRange(firstDay, lastDay) {
 /**
  * The days a view shows around the day the user looks at (`anchor`). A
  * month is whole weeks, so it starts and ends with days of the neighbouring
- * months; the list is `daysBack` before and `daysAhead` after the anchor.
+ * months; `days` is `daysCount` days from the anchor on; the list is
+ * `daysBack` before and `daysAhead` after the anchor.
  */
-export function viewPeriod(view, anchor, { firstWeekday: first = 1, daysBack = 1, daysAhead = 7 } = {}) {
+export function viewPeriod(
+  view,
+  anchor,
+  { firstWeekday: first = 1, daysBack = 1, daysAhead = 7, daysCount = CARD_DEFAULTS.days_count } = {},
+) {
   let firstDay;
   let lastDay;
   let month = null;
@@ -365,6 +384,10 @@ export function viewPeriod(view, anchor, { firstWeekday: first = 1, daysBack = 1
       firstDay = startOfWeek(anchor, first);
       lastDay = addDays(firstDay, 6);
       break;
+    case 'days':
+      firstDay = anchor;
+      lastDay = addDays(anchor, daysCount - 1);
+      break;
     case 'day':
       firstDay = anchor;
       lastDay = anchor;
@@ -376,18 +399,38 @@ export function viewPeriod(view, anchor, { firstWeekday: first = 1, daysBack = 1
   return { view, anchor, month, firstDay, lastDay, days: dayRange(firstDay, lastDay) };
 }
 
-/** The anchor one step back (-1) or ahead (+1): a month, week, day or list length. */
-export function stepAnchor(view, anchor, direction, { daysBack = 1, daysAhead = 7 } = {}) {
+/** The anchor one step back (-1) or ahead (+1): a month, week, `daysCount` days, a day or a list length. */
+export function stepAnchor(
+  view,
+  anchor,
+  direction,
+  { daysBack = 1, daysAhead = 7, daysCount = CARD_DEFAULTS.days_count } = {},
+) {
   switch (view) {
     case 'month':
       return addMonths(anchor, direction);
     case 'week':
       return addDays(anchor, 7 * direction);
+    case 'days':
+      return addDays(anchor, daysCount * direction);
     case 'day':
       return addDays(anchor, direction);
     default:
       return addDays(anchor, direction * (daysBack + daysAhead + 1));
   }
+}
+
+/**
+ * The anchor after switching from the shown `period` to `view`; null means
+ * "around today", which moves on at midnight. Switching to `days` from a
+ * period that contains today starts at today, otherwise at the first day the
+ * user looked at (the 1st for a month, not a day of the month before). Every
+ * other switch keeps the anchor.
+ */
+export function switchAnchor(period, view, today, anchor) {
+  if (view !== 'days' || period.view === 'days' || anchor == null) return anchor;
+  if (period.firstDay <= today && today <= period.lastDay) return null;
+  return period.month ? `${period.month}-01` : period.firstDay;
 }
 
 /** The instants a period starts and ends in a time zone, for the calendar query. */
@@ -880,7 +923,7 @@ function dayHead(doc, day, ctx, period) {
   head.appendChild(el(doc, 'span', 'weekday', dayFormat(ctx, { weekday: 'short' }).format(date)));
   head.appendChild(el(doc, 'span', 'date', dayFormat(ctx, { day: 'numeric' }).format(date)));
   head.setAttribute('aria-label', dayTitle(day, day === ctx.today, ctx));
-  if (period.view === 'week' && ctx.views?.includes('day')) {
+  if ((period.view === 'week' || period.view === 'days') && ctx.views?.includes('day')) {
     head.setAttribute('data-day', day);
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
@@ -1023,10 +1066,16 @@ export function normalizeConfig(config) {
     throw new Error('typed-calendar-card: "entities" must be a list of calendar entity ids');
   }
   const merged = { ...CARD_DEFAULTS, ...config };
-  for (const key of Object.keys(CARD_DEFAULTS)) {
+  for (const key of ['days_back', 'days_ahead']) {
     if (!isDayCount(merged[key])) {
       throw new Error(`typed-calendar-card: "${key}" must be a whole number of days, 0 or more`);
     }
+  }
+  const count = merged.days_count;
+  if (!Number.isInteger(count) || count < DAYS_COUNT_MIN || count > DAYS_COUNT_MAX) {
+    throw new Error(
+      `typed-calendar-card: "days_count" must be a whole number from ${DAYS_COUNT_MIN} to ${DAYS_COUNT_MAX}`,
+    );
   }
   const types = config.types ?? [];
   if (!Array.isArray(types) || types.some((key) => typeof key !== 'string')) {
@@ -1049,6 +1098,7 @@ export function normalizeConfig(config) {
     title: typeof config.title === 'string' ? config.title : '',
     days_back: merged.days_back,
     days_ahead: merged.days_ahead,
+    days_count: count,
     types,
     views: [...new Set(views)],
     default_view: defaultView,
@@ -1088,8 +1138,16 @@ export function editorConfig(value) {
   return config;
 }
 
-export function editorSchema(typeOptions = [], { lang = 'en', views = VIEWS } = {}) {
-  const viewOption = (value) => ({ value, label: t(lang, `view_${value}`) });
+/** A view's name, e.g. "Week" or "3 days". */
+export function viewLabel(lang, view, daysCount = CARD_DEFAULTS.days_count) {
+  return t(lang, `view_${view}`, { count: daysCount });
+}
+
+export function editorSchema(
+  typeOptions = [],
+  { lang = 'en', views = VIEWS, daysCount = CARD_DEFAULTS.days_count } = {},
+) {
+  const viewOption = (value) => ({ value, label: viewLabel(lang, value, daysCount) });
   const offered = views.filter((view) => VIEWS.includes(view));
   return [
     {
@@ -1111,6 +1169,10 @@ export function editorSchema(typeOptions = [], { lang = 'en', views = VIEWS } = 
     {
       name: 'default_view',
       selector: { select: { mode: 'dropdown', options: (offered.length ? offered : VIEWS).map(viewOption) } },
+    },
+    {
+      name: 'days_count',
+      selector: { number: { min: DAYS_COUNT_MIN, max: DAYS_COUNT_MAX, step: 1, mode: 'box' } },
     },
   ];
 }
@@ -1615,7 +1677,7 @@ async function ensureFormElements() {
 
 // --- Elements ------------------------------------------------------------
 
-const STYLES = `
+export const STYLES = `
   ha-card { overflow: hidden; }
   .card-content { padding: 0 16px 8px; }
   ha-card:not([header]) .card-content { padding-top: 8px; }
@@ -1660,11 +1722,11 @@ const STYLES = `
 
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0 8px; }
   .period { flex: 1 1 100%; font-weight: 500; color: var(--primary-text-color); }
-  .view-buttons, .nav { display: flex; align-items: center; gap: 2px; }
+  .view-buttons, .nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; }
   .nav { margin-left: auto; }
   .toolbar button {
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    min-width: 32px; height: 32px; padding: 0 6px; border-radius: 16px; cursor: pointer;
+    min-width: ${TOOLBAR_BUTTON_PX}px; height: 32px; padding: 0 6px; border-radius: 16px; cursor: pointer;
     border: 1px solid var(--divider-color); background: none; font: inherit; font-size: 0.875em;
     color: var(--primary-text-color); --mdc-icon-size: 18px;
   }
@@ -1804,6 +1866,7 @@ export class TypedCalendarCard extends Base {
       firstWeekday: firstWeekday(this._hass),
       daysBack: this._config.days_back,
       daysAhead: this._config.days_ahead,
+      daysCount: this._config.days_count,
     });
   }
 
@@ -1822,6 +1885,7 @@ export class TypedCalendarCard extends Base {
       stepAnchor(this._view, this._anchor ?? today, direction, {
         daysBack: this._config.days_back,
         daysAhead: this._config.days_ahead,
+        daysCount: this._config.days_count,
       }),
     );
   }
@@ -2154,9 +2218,19 @@ export class TypedCalendarCard extends Base {
     const nav = el(document, 'div', 'nav');
     nav.append(this._previous, this._todayButton, this._next);
     this._viewButtonFor = {};
+    // Switching keeps the day the user looks at.
+    const switchTo = (view) => () =>
+      this._navigate(view, switchAnchor(this._period(), view, this._today(), this._anchor ?? null));
     for (const view of VIEWS) {
-      // Switching keeps the day the user looks at.
-      this._viewButtonFor[view] = iconButton(VIEW_ICONS[view], () => this._navigate(view, this._anchor));
+      if (VIEW_ICONS[view]) {
+        this._viewButtonFor[view] = iconButton(VIEW_ICONS[view], switchTo(view));
+      } else {
+        // The number of days is the button's visible label; "3 days" is its name.
+        const button = el(document, 'button', 'count');
+        button.type = 'button';
+        button.addEventListener('click', switchTo(view));
+        this._viewButtonFor[view] = button;
+      }
     }
     toolbar.append(this._periodTitle, this._viewButtons, nav);
     return toolbar;
@@ -2175,7 +2249,8 @@ export class TypedCalendarCard extends Base {
     this._viewButtons.hidden = views.length < 2;
     for (const view of views) {
       const button = this._viewButtonFor[view];
-      label(button, t(ctx.lang, `view_${view}`));
+      label(button, viewLabel(ctx.lang, view, this._config.days_count));
+      if (view === 'days') button.textContent = String(this._config.days_count);
       button.setAttribute('aria-pressed', String(view === this._view));
     }
     // Re-inserting a focused button would drop the keyboard focus.
@@ -2344,7 +2419,11 @@ export class TypedCalendarCardEditor extends Base {
     this._form.hass = this._hass;
     const data = editorData(this._config);
     this._form.data = data;
-    this._form.schema = editorSchema(typeOptions(this._types, this._config.types), { lang, views: data.views });
+    this._form.schema = editorSchema(typeOptions(this._types, this._config.types), {
+      lang,
+      views: data.views,
+      daysCount: Number.isInteger(data.days_count) ? data.days_count : CARD_DEFAULTS.days_count,
+    });
     this._form.computeLabel = (item) => t(lang, `editor_${item.name}`);
   }
 }
@@ -2360,7 +2439,7 @@ if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
   globalThis.customCards.push({
     type: CARD_TAG,
     name: 'Typed Calendar',
-    description: 'Month, week, day and list views of typed calendars: plan and actual times, type, icon and fields.',
+    description: 'Month, week, next days, day and list views of typed calendars: plan and actual times, type, icon and fields.',
     preview: true,
   });
   console.info(`%c${CARD_TAG} ${CARD_VERSION}`, 'font-weight: bold');
