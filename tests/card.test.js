@@ -33,6 +33,9 @@ import {
   typeInfo,
   typeOptions,
   applyFormChange,
+  buttonAttributes,
+  dialogTitle,
+  dialogTitleAttributes,
   buildRrule,
   canControl,
   createData,
@@ -930,5 +933,30 @@ describe('permissions', () => {
     expect(editable(ALEX, CALENDARS)).toBe(true);
     expect(editable('calendar.sam', CALENDARS)).toBe(false);
     expect(editable(ALEX, undefined)).toBe(false);
+  });
+});
+
+describe('dialog title and buttons', () => {
+  it('sets the title for the new and the old ha-dialog', () => {
+    expect(dialogTitle('New event')).toEqual({ headerTitle: 'New event', heading: 'New event' });
+    expect(dialogTitleAttributes('New event')).toEqual({ 'header-title': 'New event', heading: 'New event' });
+  });
+
+  it('keeps the primary button strong (no appearance)', () => {
+    const attrs = buttonAttributes({ primary: true });
+    expect(attrs).not.toHaveProperty('appearance');
+    expect(attrs).toHaveProperty('raised');
+  });
+
+  it('makes Cancel and Back plain', () => {
+    expect(buttonAttributes({ plain: true })).toEqual({ appearance: 'plain' });
+  });
+
+  it('makes other actions weaker than the primary button', () => {
+    expect(buttonAttributes()).toEqual({ appearance: 'filled' });
+  });
+
+  it('keeps Delete red but weaker than Save', () => {
+    expect(buttonAttributes({ danger: true })).toEqual({ variant: 'danger', appearance: 'filled' });
   });
 });
