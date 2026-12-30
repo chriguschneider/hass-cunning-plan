@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-typed-calendar/master/docs/images/icon.svg" alt="Typed Calendar icon: a calendar sheet with one typed event" width="120" />
+</p>
+
 <h1 align="center">Typed Calendar</h1>
 
 <p align="center"><strong>Home Assistant calendars whose events have a type, custom fields, and both planned and actual times.</strong></p>
