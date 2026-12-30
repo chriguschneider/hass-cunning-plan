@@ -1065,6 +1065,32 @@ export function serviceMessage(service, entity, data) {
   return { type: 'call_service', domain: DOMAIN, service, service_data: data, target: { entity_id: entity } };
 }
 
+// ha-dialog of 2026.12 titles itself from `headerTitle`; older versions read
+// `heading`. Each ignores the other's name.
+export function dialogTitle(title) {
+  return { headerTitle: title, heading: title };
+}
+
+export function dialogTitleAttributes(title) {
+  return { 'header-title': title, heading: title };
+}
+
+// ha-button: an unset `appearance` is the strong style (accent), `filled` is
+// weaker. Save stays strong, Cancel/Back are plain, other actions are filled.
+// `raised` is the older ha-button's strong style.
+export function buttonAttributes({ primary = false, danger = false, plain = false } = {}) {
+  const attrs = {};
+  if (danger) {
+    attrs.variant = 'danger';
+    attrs.appearance = primary ? 'accent' : 'filled';
+  } else if (primary) {
+    attrs.raised = '';
+  } else {
+    attrs.appearance = plain ? 'plain' : 'filled';
+  }
+  return attrs;
+}
+
 /** The message of a failed call, as Home Assistant phrased it. */
 export function errorText(err, lang) {
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
@@ -1287,14 +1313,11 @@ export class TypedCalendarCard extends Base {
     this._edit = null;
   }
 
-  _button(label, onClick, { primary = false, danger = false } = {}) {
+  _button(label, onClick, { primary = false, danger = false, plain = false } = {}) {
     const button = el(document, 'ha-button', danger ? 'danger' : '', label);
-    // Attributes of both the older and the newer ha-button; each ignores the other's.
-    if (primary) {
-      button.setAttribute('raised', '');
-      button.setAttribute('appearance', 'filled');
+    for (const [name, value] of Object.entries(buttonAttributes({ primary, danger, plain }))) {
+      button.setAttribute(name, value);
     }
-    if (danger) button.setAttribute('variant', 'danger');
     if (this._edit?.busy) button.setAttribute('disabled', '');
     button.addEventListener('click', () => {
       if (!this._edit?.busy) onClick();
@@ -1333,8 +1356,10 @@ export class TypedCalendarCard extends Base {
       dialog.open = true;
     }
     const heading = t(lang, edit.event ? 'edit_event' : 'new_event');
-    this._dialog.heading = heading;
-    this._dialog.setAttribute('heading', heading);
+    for (const [name, value] of Object.entries(dialogTitle(heading))) this._dialog[name] = value;
+    for (const [name, value] of Object.entries(dialogTitleAttributes(heading))) {
+      this._dialog.setAttribute(name, value);
+    }
 
     this._dialogError.textContent = edit.error;
     this._dialogError.hidden = !edit.error;
@@ -1367,7 +1392,7 @@ export class TypedCalendarCard extends Base {
         }
       }
       right.append(
-        this._button(t(lang, 'cancel'), () => this._closeDialog()),
+        this._button(t(lang, 'cancel'), () => this._closeDialog(), { plain: true }),
         this._button(t(lang, 'save'), () => this._save(), { primary: true }),
       );
     } else if (edit.mode === 'skip') {
@@ -1383,7 +1408,7 @@ export class TypedCalendarCard extends Base {
       });
       extra.push(reason);
       right.append(
-        this._button(t(lang, 'back'), () => this._setMode('edit')),
+        this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }),
         this._button(t(lang, 'skip_confirm'), () => this._lifecycle('skip', true), { primary: true }),
       );
     } else if (edit.mode === 'scope') {
@@ -1398,11 +1423,11 @@ export class TypedCalendarCard extends Base {
         );
       }
       extra.push(choices);
-      right.appendChild(this._button(t(lang, 'back'), () => this._setMode('edit')));
+      right.appendChild(this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }));
     } else if (edit.mode === 'confirm') {
       extra.push(el(document, 'div', 'message', t(lang, 'confirm_delete')));
       right.append(
-        this._button(t(lang, 'back'), () => this._setMode('edit')),
+        this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }),
         this._button(t(lang, 'delete'), () => this._call('delete_event', withScope({}, edit.event, null)), {
           danger: true,
         }),
