@@ -80,21 +80,50 @@ days_back: 1
 days_ahead: 7
 types:
   - mowing
+views:
+  - week
+  - month
+  - list
+default_view: week
 ```
 
 | Option | Bedeutung |
 |---|---|
 | `entities` | Die anzuzeigenden Kalender. Pflicht. |
 | `title` | Titel der Karte. Optional. |
-| `days_back` | Tage vor heute. Standard 1. |
-| `days_ahead` | Tage nach heute. Standard 7. |
+| `days_back` | Tage vor heute in der Liste. Standard 1. |
+| `days_ahead` | Tage nach heute in der Liste. Standard 7. |
 | `types` | Schlüssel der anzuzeigenden Typen. Leer zeigt alle. |
+| `views` | Die angebotenen Ansichten, in dieser Reihenfolge: `month`, `week`, `day`, `list`. Standard: alle vier. |
+| `default_view` | Die zuerst gezeigte Ansicht. Standard: `list`, oder die erste aus `views`, wenn `list` fehlt. |
 
-Die Karte zeigt den Verlauf nach Tagen und legt Termine an, bearbeitet und
-löscht sie: "Termin hinzufügen", Antippen eines Termins sowie "Jetzt
-starten", "Jetzt beenden" und "Überspringen" für das, was wirklich geschah.
-Die Integration lädt die Karte selbst, du musst keine Dashboard-Ressource
-eintragen.
+Die Karte hat vier Ansichten, umgeschaltet mit den Knöpfen über den
+Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
+
+- **Monat**: ganze Wochen, jeder Tag mit seinen Terminen als kurze Zeilen
+  (Farbe, Beginn, Titel) und "+2" für das, was nicht Platz hat. Auf einer
+  schmalen Karte werden die Zeilen zu farbigen Balken. Antippen eines Tages
+  öffnet ihn in der Tagesansicht.
+- **Woche**: ein Zeitraster über sieben Tage von 0 bis 24 Uhr, der ganze
+  Tag auf einmal. Jeder Termin ist ein Block in der Farbe seines Typs;
+  überlappende Termine teilen sich die Spalte, eine Nacht erscheint in
+  beiden Tagen, ganztägige Termine stehen in einer Zeile darüber, und eine
+  Linie zeigt die aktuelle Zeit. Antippen eines Tageskopfs öffnet die
+  Tagesansicht.
+- **Tag**: dasselbe Raster für einen Tag.
+- **Liste**: der Verlauf nach Tagen, `days_back` vor und `days_ahead` nach
+  dem gezeigten Tag.
+
+Die Woche beginnt mit dem ersten Wochentag aus deinem Home-Assistant-Profil.
+"Zurück", "Heute" und "Weiter" springen um einen Monat, eine Woche, einen
+Tag oder die Länge der Liste. Die gewählte Ansicht und der Tag bleiben,
+wenn sich der Kalender ändert.
+
+Die Karte legt Termine an, bearbeitet und löscht sie: "Termin hinzufügen",
+Antippen eines Termins sowie "Jetzt starten", "Jetzt beenden" und
+"Überspringen" für das, was wirklich geschah. In der Monats-, Wochen- und
+Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
+lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 ## Aktionen
 

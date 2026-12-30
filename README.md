@@ -121,20 +121,46 @@ days_back: 1
 days_ahead: 7
 types:
   - mowing
+views:
+  - week
+  - month
+  - list
+default_view: week
 ```
 
 | Option | Meaning |
 |---|---|
 | `entities` | The typed calendars to show. Required. |
 | `title` | Header of the card. Optional. |
-| `days_back` | Days before today to show. Default 1. |
-| `days_ahead` | Days after today to show. Default 7. |
+| `days_back` | Days before today the list shows. Default 1. |
+| `days_ahead` | Days after today the list shows. Default 7. |
 | `types` | Keys of the event types to show. Empty shows all. |
+| `views` | The views offered, in this order: `month`, `week`, `day`, `list`. Default: all four. |
+| `default_view` | The view shown first. Default: `list`, or the first of `views` without it. |
 
-The card shows the timeline grouped by day and creates, edits and deletes
-events: "Add event", tapping an event, and "Start now", "Finish now" and
-"Skip" for what really happened. It is loaded by the integration, there is
-nothing to add as a dashboard resource.
+The card has four views, switched with the buttons above the events
+(hidden when only one view is offered):
+
+- **Month**: whole weeks, each day with its events as short lines (color,
+  start time, title) and "+2" for what does not fit. On a narrow card the
+  lines become colored bars. Tapping a day opens it in the day view.
+- **Week**: a time grid of seven days from 0 to 24 h, the whole day at
+  once. Each event is a block in its type's color; overlapping events share
+  the column, a night is drawn in both days, all-day events sit in a row
+  above, and a line marks the current time. Tapping a day's header opens
+  the day view.
+- **Day**: the same grid for one day.
+- **List**: the timeline grouped by day, `days_back` before and
+  `days_ahead` after the shown day.
+
+The week starts on the first weekday of your Home Assistant profile.
+"Previous", "Today" and "Next" move by a month, week, day or the length of
+the list. The view and day you chose stay when the calendar changes.
+
+The card creates, edits and deletes events: "Add event", tapping an event,
+and "Start now", "Finish now" and "Skip" for what really happened. In the
+month, week and day view a new event starts on the shown day. The card is
+loaded by the integration, there is nothing to add as a dashboard resource.
 
 ## Actions
 

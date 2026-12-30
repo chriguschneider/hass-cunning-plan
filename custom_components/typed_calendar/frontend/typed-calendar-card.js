@@ -1677,7 +1677,7 @@ const STYLES = `
     outline: 2px solid var(--primary-color); outline-offset: 1px;
   }
 
-  .grid { --axis-width: 28px; font-size: 0.75em; }
+  .grid { --axis-width: 32px; font-size: 0.75em; }
   .grid-row { display: grid; }
   .col-head { display: flex; flex-direction: column; align-items: center; padding: 2px 0;
     color: var(--secondary-text-color); min-width: 0; overflow: hidden; }

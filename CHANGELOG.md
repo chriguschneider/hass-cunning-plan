@@ -85,6 +85,17 @@ release notes.
   optional reason) report what happened. Errors from Home Assistant appear
   in the form without losing the input, and deleting asks first. Users who
   may not control a calendar see no buttons. *Requires restart.*
+- The card has a month, week, day and list view, switched with buttons
+  above the events, with "Previous", "Today" and "Next" and the shown period
+  as text. The week and day view are a time grid from 0 to 24 h with each
+  event as a block in its type's color: overlapping events side by side, a
+  night in both days, all-day events in a row above and a line at the
+  current time. The month shows short event lines per day and "+2" for the
+  rest; tapping a day opens it in the day view. The week starts on the first
+  weekday of your profile, and a new event starts on the shown day. New
+  options `views` and `default_view`, also in the visual editor; `days_back`
+  and `days_ahead` now apply to the list only. Fits a 320 px wide card and
+  works with the keyboard. *Frontend only (browser reload).*
 - A guide in the README and in German (`docs/de/anleitung.md`): setting up
   types, fields and calendars, importing a Local Calendar, the card's
   options, every action and trigger with an example, where the calendar
