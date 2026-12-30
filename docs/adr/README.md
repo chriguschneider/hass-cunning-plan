@@ -47,3 +47,4 @@ becomes `Superseded by ADR-NNNN`.
 - [0004 — One event holds the plan and what happened](0004-planned-and-actual-times.md)
 - [0005 — Own triggers, filtered by type and field](0005-triggers-by-type-and-field.md)
 - [0006 — One bundled card shows the timeline and edits events](0006-one-card-for-timeline-and-editing.md)
+- [0007 — The card has month, week, day and list views](0007-card-views.md)

@@ -55,6 +55,30 @@ import {
   updateChanges,
   weekdayOf,
   withScope,
+  BLOCK_MIN_MINUTES,
+  MONTH_MAX_LINES,
+  VIEWS,
+  addMonths,
+  allDayOn,
+  daySegment,
+  editorConfig,
+  eventLabel,
+  firstView,
+  firstWeekday,
+  fitLines,
+  layoutDay,
+  monthDayEvents,
+  monthWeeks,
+  nowMinutes,
+  periodSpan,
+  periodTitle,
+  renderBlock,
+  renderMonth,
+  renderTimeGrid,
+  startOfWeek,
+  stepAnchor,
+  textColorOn,
+  viewPeriod,
 } from '../custom_components/typed_calendar/frontend/typed-calendar-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -501,6 +525,8 @@ describe('config', () => {
       days_back: 1,
       days_ahead: 7,
       types: [],
+      views: ['month', 'week', 'day', 'list'],
+      default_view: 'list',
     });
     expect(normalizeConfig({ entity: ALEX }).entities).toEqual([ALEX]);
     expect(normalizeConfig({ entities: ALEX, days_back: 0, types: ['sleep'] })).toMatchObject({
@@ -566,6 +592,457 @@ describe('shouldReload', () => {
     expect(shouldReload(hass(1), hass(1, 'off'), [ALEX])).toBe(false);
     expect(shouldReload(hass(1), hass(2), [ALEX])).toBe(true);
     expect(shouldReload(hass(1), { states: {} }, [ALEX])).toBe(true);
+  });
+});
+
+// --- Views ---------------------------------------------------------------
+
+const MONDAY = 1;
+const SUNDAY = 7;
+
+/** A timed event from local wall-clock times in Zurich, e.g. "2027-01-12T09:00". */
+function timed(start, end, raw = {}) {
+  const zurich = (local) => startOfDay(local.slice(0, 10), TZ).getTime() + minutesOf(local) * 60 * 1000;
+  return event({
+    start: { dateTime: new Date(zurich(start)).toISOString() },
+    end: { dateTime: new Date(zurich(end)).toISOString() },
+    ...raw,
+  });
+}
+
+// Minutes after local midnight; only for days without a clock change.
+function minutesOf(local) {
+  const [h, m] = local.slice(11).split(':').map(Number);
+  return h * 60 + m;
+}
+
+describe('first weekday', () => {
+  it('follows the profile, or the language with "language"', () => {
+    expect(firstWeekday({ locale: { language: 'en', first_weekday: 'monday' } })).toBe(MONDAY);
+    expect(firstWeekday({ locale: { language: 'de', first_weekday: 'sunday' } })).toBe(SUNDAY);
+    expect(firstWeekday({ locale: { language: 'en', first_weekday: 'saturday' } })).toBe(6);
+    expect(firstWeekday({ locale: { language: 'de-CH', first_weekday: 'language' } })).toBe(MONDAY);
+    expect(firstWeekday({ locale: { language: 'de' } })).toBe(MONDAY);
+    expect(firstWeekday({ locale: { language: 'not a tag!' } })).toBe(MONDAY);
+  });
+
+  it('takes the locale first day where the browser knows it', () => {
+    const locale = new Intl.Locale('en-US');
+    const known = (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay;
+    expect(firstWeekday({ locale: { language: 'en-US', first_weekday: 'language' } })).toBe(known ?? MONDAY);
+  });
+
+  it('finds the start of a week for Monday and Sunday', () => {
+    // 2027-01-12 is a Tuesday, 2027-01-10 a Sunday.
+    expect(startOfWeek('2027-01-12', MONDAY)).toBe('2027-01-11');
+    expect(startOfWeek('2027-01-12', SUNDAY)).toBe('2027-01-10');
+    expect(startOfWeek('2027-01-10', MONDAY)).toBe('2027-01-04');
+    expect(startOfWeek('2027-01-10', SUNDAY)).toBe('2027-01-10');
+    expect(startOfWeek('2027-01-01', MONDAY)).toBe('2026-12-28');
+  });
+});
+
+describe('periods', () => {
+  it('shows a week from the first weekday, seven days', () => {
+    const monday = viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY });
+    expect(monday).toMatchObject({ firstDay: '2027-01-11', lastDay: '2027-01-17' });
+    expect(monday.days).toHaveLength(7);
+    const sunday = viewPeriod('week', '2027-01-13', { firstWeekday: SUNDAY });
+    expect(sunday).toMatchObject({ firstDay: '2027-01-10', lastDay: '2027-01-16' });
+  });
+
+  it('shows a month as whole weeks, across the change of year', () => {
+    const january = viewPeriod('month', '2027-01-31', { firstWeekday: MONDAY });
+    expect(january).toMatchObject({ month: '2027-01', firstDay: '2026-12-28', lastDay: '2027-01-31' });
+    expect(january.days).toHaveLength(35);
+    const sunday = viewPeriod('month', '2027-01-31', { firstWeekday: SUNDAY });
+    expect(sunday).toMatchObject({ firstDay: '2026-12-27', lastDay: '2027-02-06' });
+    expect(sunday.days.length % 7).toBe(0);
+    // February 2027 starts on a Monday and has four whole weeks.
+    expect(viewPeriod('month', '2027-02-10', { firstWeekday: MONDAY }).days).toHaveLength(28);
+  });
+
+  it('shows one day, and the list around its day', () => {
+    expect(viewPeriod('day', '2027-01-12')).toMatchObject({ firstDay: '2027-01-12', lastDay: '2027-01-12' });
+    expect(viewPeriod('list', '2027-01-12', { daysBack: 1, daysAhead: 7 })).toMatchObject({
+      firstDay: '2027-01-11',
+      lastDay: '2027-01-19',
+    });
+  });
+
+  it('moves by one month, week, day or list length', () => {
+    expect(stepAnchor('month', '2027-01-31', 1)).toBe('2027-02-28');
+    expect(stepAnchor('month', '2028-03-31', -1)).toBe('2028-02-29');
+    expect(stepAnchor('month', '2027-01-15', -1)).toBe('2026-12-15');
+    expect(stepAnchor('month', '2026-12-15', 1)).toBe('2027-01-15');
+    expect(stepAnchor('week', '2026-12-30', 1)).toBe('2027-01-06');
+    expect(stepAnchor('day', '2026-12-31', 1)).toBe('2027-01-01');
+    expect(stepAnchor('day', '2027-01-01', -1)).toBe('2026-12-31');
+    expect(stepAnchor('list', '2027-01-12', 1, { daysBack: 1, daysAhead: 7 })).toBe('2027-01-21');
+    expect(stepAnchor('list', '2027-01-12', -1, { daysBack: 0, daysAhead: 0 })).toBe('2027-01-11');
+    expect(addMonths('2027-12-31', 2)).toBe('2028-02-29');
+  });
+
+  it('asks the calendar for exactly the shown days', () => {
+    const span = periodSpan(viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }), TZ);
+    expect(span.start.toISOString()).toBe('2027-01-10T23:00:00.000Z');
+    expect(span.end.toISOString()).toBe('2027-01-17T23:00:00.000Z');
+  });
+
+  it('names the period in the user’s locale', () => {
+    const week = periodTitle(viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }), EN);
+    expect(week).toMatch(/^11\s*[–-]\s*17 Jan 2027$/);
+    expect(periodTitle(viewPeriod('month', '2027-01-13'), EN)).toBe('January 2027');
+    expect(periodTitle(viewPeriod('month', '2027-01-13'), DE)).toBe('Januar 2027');
+    expect(periodTitle(viewPeriod('day', '2027-01-11'), EN)).toMatch(/^Mon,? 11 January$/);
+    expect(periodTitle(viewPeriod('day', '2027-01-11'), DE)).toMatch(/^Mo\.?,? 11\. Januar$/);
+    const turn = periodTitle(viewPeriod('week', '2026-12-30', { firstWeekday: MONDAY }), EN);
+    expect(turn).toContain('2026');
+    expect(turn).toContain('2027');
+  });
+});
+
+describe('week a clock change', () => {
+  const spring = viewPeriod('week', '2027-03-28', { firstWeekday: MONDAY });
+  const autumn = viewPeriod('week', '2027-10-31', { firstWeekday: MONDAY });
+
+  it('still has seven days, with 23 and 25 hours on the Sunday', () => {
+    expect(spring.days).toEqual([
+      '2027-03-22',
+      '2027-03-23',
+      '2027-03-24',
+      '2027-03-25',
+      '2027-03-26',
+      '2027-03-27',
+      '2027-03-28',
+    ]);
+    const springSpan = periodSpan(spring, TZ);
+    expect(springSpan.end - springSpan.start).toBe((7 * 24 - 1) * 3600 * 1000);
+    expect(autumn.days).toHaveLength(7);
+    const autumnSpan = periodSpan(autumn, TZ);
+    expect(autumnSpan.end - autumnSpan.start).toBe((7 * 24 + 1) * 3600 * 1000);
+  });
+
+  it('puts blocks at their wall-clock time', () => {
+    // 09:00 local on the spring Sunday is 07:00 UTC (summer time).
+    const morning = event({
+      start: { dateTime: '2027-03-28T07:00:00Z' },
+      end: { dateTime: '2027-03-28T08:00:00Z' },
+    });
+    // 01:00 to 04:00 local: two real hours, drawn from 01:00 to 04:00.
+    const night = event({
+      start: { dateTime: '2027-03-28T00:00:00Z' },
+      end: { dateTime: '2027-03-28T02:00:00Z' },
+    });
+    const [n, m] = layoutDay([morning, night], '2027-03-28', TZ);
+    expect([n.top, n.bottom]).toEqual([60, 240]);
+    expect([m.top, m.bottom]).toEqual([540, 600]);
+    // 09:00 local on the autumn Sunday is 08:00 UTC (winter time again).
+    const autumnMorning = event({
+      start: { dateTime: '2027-10-31T08:00:00Z' },
+      end: { dateTime: '2027-10-31T09:00:00Z' },
+    });
+    expect(daySegment(autumnMorning, '2027-10-31', TZ)).toMatchObject({ from: 540, to: 600 });
+    // The repeated hour: 02:30 summer time to 02:10 winter time still has a block.
+    const repeated = event({
+      start: { dateTime: '2027-10-31T00:30:00Z' },
+      end: { dateTime: '2027-10-31T01:10:00Z' },
+    });
+    const [r] = layoutDay([repeated], '2027-10-31', TZ);
+    expect(r.top).toBe(150);
+    expect(r.bottom - r.top).toBe(BLOCK_MIN_MINUTES);
+  });
+});
+
+describe('time grid', () => {
+  it('places a block by its minutes, at least BLOCK_MIN_MINUTES high', () => {
+    const [block] = layoutDay([timed('2027-01-12T09:30', '2027-01-12T12:00')], '2027-01-12', TZ);
+    expect(block).toMatchObject({ top: 570, bottom: 720, column: 0, columns: 1 });
+    const [short] = layoutDay([timed('2027-01-12T09:00', '2027-01-12T09:10')], '2027-01-12', TZ);
+    expect(short.bottom - short.top).toBe(BLOCK_MIN_MINUTES);
+    const [late] = layoutDay([timed('2027-01-12T23:50', '2027-01-12T23:55')], '2027-01-12', TZ);
+    expect(late).toMatchObject({ top: 24 * 60 - BLOCK_MIN_MINUTES, bottom: 24 * 60 });
+  });
+
+  it('splits an event at midnight into evening and morning', () => {
+    const night = timed('2027-01-11T21:00', '2027-01-12T07:00');
+    expect(daySegment(night, '2027-01-11', TZ)).toEqual({
+      from: 21 * 60,
+      to: 24 * 60,
+      continuesBefore: false,
+      continuesAfter: true,
+    });
+    expect(daySegment(night, '2027-01-12', TZ)).toEqual({
+      from: 0,
+      to: 7 * 60,
+      continuesBefore: true,
+      continuesAfter: false,
+    });
+    expect(daySegment(night, '2027-01-13', TZ)).toBeNull();
+    expect(daySegment(night, '2027-01-10', TZ)).toBeNull();
+  });
+
+  it('draws nothing in the next day for an end at exactly 00:00', () => {
+    const evening = timed('2027-01-11T22:00', '2027-01-12T00:00');
+    expect(daySegment(evening, '2027-01-11', TZ)).toMatchObject({ from: 22 * 60, to: 24 * 60, continuesAfter: false });
+    expect(daySegment(evening, '2027-01-12', TZ)).toBeNull();
+    expect(layoutDay([evening], '2027-01-12', TZ)).toEqual([]);
+  });
+
+  it('draws an event over three days in each of them', () => {
+    const long = timed('2027-01-11T18:00', '2027-01-13T06:00');
+    expect(daySegment(long, '2027-01-11', TZ)).toMatchObject({ from: 18 * 60, to: 24 * 60 });
+    expect(daySegment(long, '2027-01-12', TZ)).toMatchObject({
+      from: 0,
+      to: 24 * 60,
+      continuesBefore: true,
+      continuesAfter: true,
+    });
+    expect(daySegment(long, '2027-01-13', TZ)).toMatchObject({ from: 0, to: 6 * 60 });
+  });
+
+  it('keeps an event without duration on its day', () => {
+    const point = timed('2027-01-12T09:00', '2027-01-12T09:00');
+    expect(daySegment(point, '2027-01-12', TZ)).toMatchObject({ from: 540, to: 540 });
+    expect(daySegment(point, '2027-01-11', TZ)).toBeNull();
+  });
+
+  it('shares the column between two overlapping events', () => {
+    const a = timed('2027-01-12T09:00', '2027-01-12T11:00', { summary: 'A' });
+    const b = timed('2027-01-12T10:00', '2027-01-12T12:00', { summary: 'B' });
+    const c = timed('2027-01-12T14:00', '2027-01-12T15:00', { summary: 'C' });
+    const blocks = Object.fromEntries(layoutDay([b, c, a], '2027-01-12', TZ).map((x) => [x.event.summary, x]));
+    expect(blocks.A).toMatchObject({ column: 0, columns: 2 });
+    expect(blocks.B).toMatchObject({ column: 1, columns: 2 });
+    expect(blocks.C).toMatchObject({ column: 0, columns: 1 });
+  });
+
+  it('shares the column between three overlapping events and reuses a free one', () => {
+    const a = timed('2027-01-12T09:00', '2027-01-12T12:00', { summary: 'A' });
+    const b = timed('2027-01-12T09:30', '2027-01-12T10:30', { summary: 'B' });
+    const c = timed('2027-01-12T10:00', '2027-01-12T11:30', { summary: 'C' });
+    const d = timed('2027-01-12T10:45', '2027-01-12T11:45', { summary: 'D' });
+    const blocks = Object.fromEntries(layoutDay([a, b, c, d], '2027-01-12', TZ).map((x) => [x.event.summary, x]));
+    expect(blocks.A).toMatchObject({ column: 0, columns: 3 });
+    expect(blocks.B).toMatchObject({ column: 1, columns: 3 });
+    expect(blocks.C).toMatchObject({ column: 2, columns: 3 });
+    // B is over at 10:30 and leaves its column to D.
+    expect(blocks.D).toMatchObject({ column: 1, columns: 3 });
+  });
+
+  it('lists all-day events on every day they cover, not in the grid', () => {
+    const trip = event({ start: { date: '2027-01-11' }, end: { date: '2027-01-14' }, summary: 'Trip' });
+    const days = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY }).days;
+    expect(days.map((day) => allDayOn([trip], day).length)).toEqual([1, 1, 1, 0, 0, 0, 0]);
+    expect(layoutDay([trip], '2027-01-12', TZ)).toEqual([]);
+  });
+
+  it('marks the current time in today only', () => {
+    const now = at('2027-01-12T08:30:00Z');
+    expect(nowMinutes(now, '2027-01-12', TZ)).toBe(9 * 60 + 30);
+    expect(nowMinutes(now, '2027-01-13', TZ)).toBeNull();
+  });
+});
+
+describe('month', () => {
+  it('has whole weeks, marks other months and today', () => {
+    const period = viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY });
+    const weeks = monthWeeks(period, '2027-01-12');
+    expect(weeks).toHaveLength(5);
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+    expect(weeks[0][0]).toEqual({ day: '2026-12-28', inMonth: false, isToday: false });
+    expect(weeks[0][4]).toEqual({ day: '2027-01-01', inMonth: true, isToday: false });
+    expect(weeks[2][1]).toEqual({ day: '2027-01-12', inMonth: true, isToday: true });
+  });
+
+  it('lists a night on the day it starts and all-day events on each day', () => {
+    const night = timed('2027-01-11T21:00', '2027-01-12T07:00', { summary: 'Night' });
+    const trip = event({ start: { date: '2027-01-11' }, end: { date: '2027-01-13' }, summary: 'Trip' });
+    expect(monthDayEvents([night, trip], '2027-01-11').map((e) => e.summary)).toEqual(['Trip', 'Night']);
+    expect(monthDayEvents([night, trip], '2027-01-12').map((e) => e.summary)).toEqual(['Trip']);
+    expect(monthDayEvents([night, trip], '2027-01-13')).toEqual([]);
+  });
+
+  it('turns what does not fit into "+n"', () => {
+    expect(fitLines([1, 2, 3], 3)).toEqual({ shown: [1, 2, 3], more: 0 });
+    expect(fitLines([1, 2, 3, 4], 3)).toEqual({ shown: [1, 2], more: 2 });
+    expect(fitLines([1, 2, 3, 4, 5, 6], 3)).toEqual({ shown: [1, 2], more: 4 });
+    expect(fitLines([]).more).toBe(0);
+    expect(MONTH_MAX_LINES).toBe(3);
+  });
+});
+
+describe('view rendering', () => {
+  const now = at('2027-01-12T08:30:00Z');
+  const ctx = {
+    ...EN,
+    now,
+    today: '2027-01-12',
+    types: TYPES,
+    hass: HASS,
+    calendars: { [ALEX]: { control: true } },
+    views: [...VIEWS],
+  };
+  const indexed = (events) => events.map((e, index) => Object.assign(e, { index, uid: `uid-${index}` }));
+
+  it('picks black or white text for the type color', () => {
+    expect(textColorOn('#3f51b5')).toBe('#ffffff');
+    expect(textColorOn('#ffeb3b')).toBe('#000000');
+    expect(textColorOn('#000000')).toBe('#ffffff');
+    expect(textColorOn('#FFFFFF')).toBe('#000000');
+    expect(textColorOn(null)).toBeNull();
+    expect(textColorOn('red')).toBeNull();
+  });
+
+  it('gives a block its full text, color and progress, through textContent only', () => {
+    const html = '<img src=x onerror="alert(1)">';
+    const [e] = indexed([timed('2027-01-12T09:00', '2027-01-12T10:00', { summary: html, progress: 'skipped' })]);
+    const view = eventView(e, ctx);
+    const block = renderBlock(fakeDocument(), view);
+    expect(block.attributes.title).toBe(eventLabel(view));
+    expect(block.attributes['aria-label']).toBe(`09:00 – 10:00 · ${html} · Sleep · Skipped`);
+    expect(block.attributes['data-progress']).toBe('skipped');
+    expect(block.attributes['data-index']).toBe('0');
+    expect(block.attributes.tabindex).toBe('0');
+    expect(block.style.backgroundColor).toBe('#3f51b5');
+    expect(block.style.color).toBe('#ffffff');
+    const nodes = walk(block);
+    expect(nodes.some((n) => n.className === 'block-title' && n.text === html)).toBe(true);
+    // Skipped is marked by an icon too, not by color alone.
+    expect(nodes.some((n) => n.className === 'block-state' && n.attributes.icon === 'mdi:cancel')).toBe(true);
+    expect(nodes.every((n) => ['div', 'span', 'ha-icon'].includes(n.tagName))).toBe(true);
+  });
+
+  it('uses theme colors for a type without color and no tab stop when read-only', () => {
+    const e = timed('2027-01-12T09:00', '2027-01-12T10:00', { event_type: 'school', summary: 'School' });
+    const block = renderBlock(fakeDocument(), eventView(e, { ...ctx, calendars: {} }));
+    expect(block.style.backgroundColor).toBe('var(--primary-color)');
+    expect(block.style.color).toContain('--text-primary-color');
+    expect(block.attributes).not.toHaveProperty('tabindex');
+    expect(block.attributes['aria-label']).toBe('09:00 – 10:00 · School · Planned');
+  });
+
+  it('draws a week: seven columns, the night in two, all-day above, the time line today', () => {
+    const period = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const events = indexed([
+      timed('2027-01-11T21:00', '2027-01-12T07:00', { summary: 'Night' }),
+      event({ start: { date: '2027-01-13' }, end: { date: '2027-01-14' }, summary: 'Trip' }),
+    ]);
+    const grid = renderTimeGrid(fakeDocument(), period, events, ctx);
+    const nodes = walk(grid);
+    const columns = nodes.filter((n) => n.className.split(' ')[0] === 'col');
+    expect(columns).toHaveLength(7);
+    expect(columns.map((c) => c.className.includes('today'))).toEqual([false, true, false, false, false, false, false]);
+    const blocks = nodes.filter((n) => n.className === 'block');
+    expect(blocks.map((b) => b.attributes.title)).toEqual([
+      expect.stringContaining('Night'),
+      expect.stringContaining('Night'),
+    ]);
+    expect(blocks[0].style.top).toBe(`${(21 / 24) * 100}%`);
+    expect(blocks[0].attributes).toHaveProperty('data-continues-after');
+    expect(blocks[1].style.top).toBe('0%');
+    expect(blocks[1].attributes).toHaveProperty('data-continues-before');
+    const chips = nodes.filter((n) => n.className === 'chip');
+    expect(chips.map((c) => c.textContent)).toEqual(['Trip']);
+    const lines = columns.map((c) => c.children.filter((n) => n.className === 'now-line').length);
+    expect(lines).toEqual([0, 1, 0, 0, 0, 0, 0]);
+    // The week's day heads open the day view.
+    expect(nodes.filter((n) => n.attributes['data-day'] && n.attributes.role === 'button')).toHaveLength(7);
+    expect(nodes.filter((n) => n.className === 'hour').map((n) => n.text)[0]).toBe('03');
+  });
+
+  it('draws a day as one column without an all-day row when there is none', () => {
+    const period = viewPeriod('day', '2027-01-13');
+    const grid = renderTimeGrid(fakeDocument(), period, [], ctx);
+    const nodes = walk(grid);
+    expect(nodes.filter((n) => n.className.split(' ')[0] === 'col')).toHaveLength(1);
+    expect(nodes.some((n) => n.className.includes('grid-allday'))).toBe(false);
+    expect(nodes.some((n) => n.className === 'now-line')).toBe(false);
+  });
+
+  it('draws a month with "+n", faded neighbours and days that open the day view', () => {
+    const period = viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY });
+    const busy = indexed(
+      ['07:00', '09:00', '11:00', '13:00', '15:00'].map((time) =>
+        timed(`2027-01-12T${time}`, `2027-01-12T${time.slice(0, 2)}:30`, { summary: time }),
+      ),
+    );
+    const month = renderMonth(fakeDocument(), period, busy, ctx);
+    const nodes = walk(month);
+    const cells = nodes.filter((n) => n.className.startsWith('month-day'));
+    expect(cells).toHaveLength(35);
+    expect(cells[0].className).toBe('month-day other');
+    const today = cells.find((c) => c.className.includes('today'));
+    expect(today.attributes['data-day']).toBe('2027-01-12');
+    const lines = walk(today).filter((n) => n.className === 'month-event');
+    expect(lines).toHaveLength(MONTH_MAX_LINES - 1);
+    expect(lines[0].textContent).toBe('07:0007:00');
+    expect(walk(today).find((n) => n.className === 'more').text).toBe('+3');
+    const number = walk(today).find((n) => n.className === 'day-number');
+    expect(number.attributes).toMatchObject({ role: 'button', tabindex: '0', 'data-day': '2027-01-12' });
+    expect(number.attributes['aria-label']).toBe('Show Today · Tuesday 12 January');
+  });
+
+  it('does not offer the day view in the month when it is not configured', () => {
+    const period = viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY });
+    const nodes = walk(renderMonth(fakeDocument(), period, [], { ...ctx, views: ['month', 'list'] }));
+    expect(nodes.some((n) => 'data-day' in n.attributes)).toBe(false);
+  });
+});
+
+describe('view config', () => {
+  it('offers all four views, the list first shown', () => {
+    expect(VIEWS).toEqual(['month', 'week', 'day', 'list']);
+    expect(normalizeConfig({ entities: [ALEX] })).toMatchObject({ views: VIEWS, default_view: 'list' });
+    expect(normalizeConfig({ entities: [ALEX], views: ['week', 'month'] })).toMatchObject({
+      views: ['week', 'month'],
+      default_view: 'week',
+    });
+    expect(normalizeConfig({ entities: [ALEX], views: ['day', 'list'], default_view: 'day' }).default_view).toBe('day');
+    expect(firstView(['month', 'list'])).toBe('list');
+  });
+
+  it('rejects an unknown view, an empty list and a first view not offered', () => {
+    expect(() => normalizeConfig({ entities: [ALEX], views: ['year'] })).toThrow(/unknown view "year"/);
+    expect(() => normalizeConfig({ entities: [ALEX], views: [] })).toThrow(/"views" must be a list/);
+    expect(() => normalizeConfig({ entities: [ALEX], views: 'week' })).toThrow(/"views" must be a list/);
+    expect(() => normalizeConfig({ entities: [ALEX], views: ['week'], default_view: 'list' })).toThrow(
+      /"default_view" must be one of the views: week/,
+    );
+    expect(() => normalizeConfig({ entities: [ALEX], default_view: 'year' })).toThrow(/default_view/);
+  });
+
+  it('has both options in the editor, the first view chosen from the views', () => {
+    const schema = editorSchema([], { lang: 'de', views: ['week', 'day'] });
+    expect(schemaNames(schema)).toEqual(expect.arrayContaining(['views', 'default_view']));
+    const views = schema.find((item) => item.name === 'views').selector.select.options;
+    expect(views.map((o) => o.label)).toEqual(['Monat', 'Woche', 'Tag', 'Liste']);
+    const first = schema.find((item) => item.name === 'default_view').selector.select.options;
+    expect(first.map((o) => o.value)).toEqual(['week', 'day']);
+    expect(editorData({ entities: [] })).toMatchObject({ views: VIEWS, default_view: 'list' });
+    expect(editorData({ views: ['month', 'week'] }).default_view).toBe('month');
+  });
+
+  it('presets a new event to the shown day', () => {
+    const ctx = { lang: 'en', locale: 'en-GB', timeZone: TZ, types: TYPES, calendars: {} };
+    const now = at('2027-01-12T08:20:00Z');
+    expect(newForm(ALEX, ctx, now, '2027-01-20')).toMatchObject({
+      start: '2027-01-20 10:00:00',
+      end: '2027-01-20 11:00:00',
+      start_date: '2027-01-20',
+    });
+    expect(newForm(ALEX, ctx, now, null).start).toBe('2027-01-12 10:00:00');
+    const late = at('2027-01-12T21:20:00Z');
+    expect(newForm(ALEX, ctx, late, '2027-01-20')).toMatchObject({
+      start: '2027-01-20 23:00:00',
+      end: '2027-01-21 00:00:00',
+    });
+  });
+
+  it('drops a first view the user takes out of the views', () => {
+    expect(editorConfig({ views: ['week'], default_view: 'list' })).toEqual({ views: ['week'] });
+    expect(editorConfig({ views: ['week', 'list'], default_view: 'list' }).default_view).toBe('list');
+    expect(editorConfig({ views: [], default_view: 'list' })).toEqual({ views: [], default_view: 'list' });
   });
 });
 
