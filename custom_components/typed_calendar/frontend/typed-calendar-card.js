@@ -24,6 +24,21 @@ export const PLAN_DIFFERENCE_MS = 5 * 60 * 1000;
 
 const MINUTE_MS = 60 * 1000;
 
+// The views the card offers, in their default order (issue #32, ADR-0007).
+export const VIEWS = Object.freeze(['month', 'week', 'day', 'list']);
+const VIEW_ICONS = {
+  month: 'mdi:calendar-month',
+  week: 'mdi:calendar-week',
+  day: 'mdi:calendar-today',
+  list: 'mdi:format-list-bulleted',
+};
+const DAY_MINUTES = 24 * 60;
+// The time grid is 480 px for 24 h, so 20 px an hour: a block is at least
+// one hour high, enough to tap.
+export const BLOCK_MIN_MINUTES = 60;
+// Event lines in a month cell before the rest becomes "+n".
+export const MONTH_MAX_LINES = 3;
+
 export const TEXTS = {
   en: {
     planned: 'Planned',
@@ -82,6 +97,16 @@ export const TEXTS = {
     error_weekdays: 'Choose at least one day.',
     error_until: 'The repetition cannot end before the start.',
     error_unknown: 'Home Assistant could not save the change.',
+    view_month: 'Month',
+    view_week: 'Week',
+    view_day: 'Day',
+    view_list: 'List',
+    previous: 'Previous',
+    next: 'Next',
+    more_events: '{count} more',
+    show_day: 'Show {day}',
+    editor_views: 'Views',
+    editor_default_view: 'View shown first',
   },
   de: {
     planned: 'Geplant',
@@ -140,6 +165,16 @@ export const TEXTS = {
     error_weekdays: 'Wähle mindestens einen Tag.',
     error_until: 'Die Wiederholung kann nicht vor dem Beginn enden.',
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
+    view_month: 'Monat',
+    view_week: 'Woche',
+    view_day: 'Tag',
+    view_list: 'Liste',
+    previous: 'Zurück',
+    next: 'Weiter',
+    more_events: '{count} weitere',
+    show_day: '{day} anzeigen',
+    editor_views: 'Ansichten',
+    editor_default_view: 'Zuerst gezeigte Ansicht',
   },
 };
 
@@ -190,6 +225,28 @@ function safeLocale(language) {
   } catch {
     return 'en';
   }
+}
+
+// hass.locale.first_weekday is "language" or a weekday name: the frontend's
+// FirstWeekday enum (home-assistant/frontend, src/data/translation.ts).
+const WEEKDAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+/**
+ * The first day of the week from the user's profile, 1 = Monday … 7 = Sunday
+ * like Intl's weekInfo. "language" takes the locale's own first day; a
+ * browser that cannot tell starts on Monday.
+ */
+export function firstWeekday(hass) {
+  const index = WEEKDAY_NAMES.indexOf(hass?.locale?.first_weekday);
+  if (index >= 0) return index + 1;
+  try {
+    const locale = new Intl.Locale(hassLanguage(hass));
+    const info = locale.getWeekInfo?.() ?? locale.weekInfo;
+    if (Number.isInteger(info?.firstDay) && info.firstDay >= 1 && info.firstDay <= 7) return info.firstDay;
+  } catch {
+    // An unknown language tag: fall through to Monday.
+  }
+  return 1;
 }
 
 // --- Days and time zones -------------------------------------------------
@@ -255,6 +312,106 @@ export function timeWindow(now, timeZone, daysBack, daysAhead) {
     start: startOfDay(firstDay, timeZone),
     end: startOfDay(addDays(lastDay, 1), timeZone),
   };
+}
+
+function utcDate(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+/** 1 = Monday … 7 = Sunday. */
+function isoWeekday(day) {
+  return ((utcDate(day).getUTCDay() + 6) % 7) + 1;
+}
+
+/** The first day of the week a day is in, for a first weekday 1 … 7. */
+export function startOfWeek(day, first = 1) {
+  return addDays(day, -((isoWeekday(day) - first + 7) % 7));
+}
+
+/** The same day some months later; the 31st becomes the month's last day. */
+export function addMonths(day, months) {
+  const [y, m, d] = day.split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const length = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, length));
+  return target.toISOString().slice(0, 10);
+}
+
+function dayRange(firstDay, lastDay) {
+  const days = [];
+  for (let day = firstDay; day <= lastDay; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+/**
+ * The days a view shows around the day the user looks at (`anchor`). A
+ * month is whole weeks, so it starts and ends with days of the neighbouring
+ * months; the list is `daysBack` before and `daysAhead` after the anchor.
+ */
+export function viewPeriod(view, anchor, { firstWeekday: first = 1, daysBack = 1, daysAhead = 7 } = {}) {
+  let firstDay;
+  let lastDay;
+  let month = null;
+  switch (view) {
+    case 'month': {
+      month = anchor.slice(0, 7);
+      const monthStart = `${month}-01`;
+      firstDay = startOfWeek(monthStart, first);
+      lastDay = addDays(startOfWeek(addDays(addMonths(monthStart, 1), -1), first), 6);
+      break;
+    }
+    case 'week':
+      firstDay = startOfWeek(anchor, first);
+      lastDay = addDays(firstDay, 6);
+      break;
+    case 'day':
+      firstDay = anchor;
+      lastDay = anchor;
+      break;
+    default:
+      firstDay = addDays(anchor, -daysBack);
+      lastDay = addDays(anchor, daysAhead);
+  }
+  return { view, anchor, month, firstDay, lastDay, days: dayRange(firstDay, lastDay) };
+}
+
+/** The anchor one step back (-1) or ahead (+1): a month, week, day or list length. */
+export function stepAnchor(view, anchor, direction, { daysBack = 1, daysAhead = 7 } = {}) {
+  switch (view) {
+    case 'month':
+      return addMonths(anchor, direction);
+    case 'week':
+      return addDays(anchor, 7 * direction);
+    case 'day':
+      return addDays(anchor, direction);
+    default:
+      return addDays(anchor, direction * (daysBack + daysAhead + 1));
+  }
+}
+
+/** The instants a period starts and ends in a time zone, for the calendar query. */
+export function periodSpan(period, timeZone) {
+  return { start: startOfDay(period.firstDay, timeZone), end: startOfDay(addDays(period.lastDay, 1), timeZone) };
+}
+
+function dayFormat(ctx, options) {
+  return new Intl.DateTimeFormat(ctx.locale, { timeZone: 'UTC', ...options });
+}
+
+/** "11–17 Jan 2027", "January 2027" or "Mon 11 January", in the user's locale. */
+export function periodTitle(period, ctx) {
+  switch (period.view) {
+    case 'month':
+      return dayFormat(ctx, { month: 'long', year: 'numeric' }).format(utcDate(period.anchor));
+    case 'day':
+      return dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'long' }).format(utcDate(period.anchor));
+    default:
+      return dayFormat(ctx, { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(
+        utcDate(period.firstDay),
+        utcDate(period.lastDay),
+      );
+  }
 }
 
 // --- Events --------------------------------------------------------------
@@ -366,6 +523,127 @@ export function groupByDay(events, { firstDay, lastDay, today }) {
 function compareEvents(a, b) {
   if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
   return a.start - b.start || a.end - b.end || a.summary.localeCompare(b.summary);
+}
+
+// --- Time grid and month -------------------------------------------------
+// Positions are wall-clock minutes of the day, 0 … 1440: on a day with a
+// clock change an event still sits at the time printed on it.
+
+function wallMinutes(date, timeZone) {
+  const p = zonedParts(date, timeZone);
+  return (Number(p.hour) % 24) * 60 + Number(p.minute);
+}
+
+/**
+ * The part of a timed event inside one day, or null if it has none. An
+ * event across midnight has a part in each day it touches; one that ends at
+ * exactly 00:00 has none in the day that midnight starts.
+ */
+export function daySegment(event, day, timeZone) {
+  const dayStart = startOfDay(day, timeZone);
+  const dayEnd = startOfDay(addDays(day, 1), timeZone);
+  const instant = +event.start === +event.end;
+  if (instant ? event.start < dayStart || event.start >= dayEnd : event.end <= dayStart || event.start >= dayEnd) {
+    return null;
+  }
+  const continuesBefore = event.start < dayStart;
+  const continuesAfter = event.end > dayEnd;
+  const from = continuesBefore ? 0 : wallMinutes(event.start, timeZone);
+  const to = event.end >= dayEnd ? DAY_MINUTES : wallMinutes(event.end, timeZone);
+  // The repeated hour of an autumn night can end "before" it starts.
+  return { from, to: Math.max(from, to), continuesBefore, continuesAfter };
+}
+
+/**
+ * The blocks of one day's column: `top` and `bottom` in minutes (at least
+ * BLOCK_MIN_MINUTES apart, kept inside the day), and `column` of `columns`
+ * for events that overlap and share the width side by side.
+ */
+export function layoutDay(events, day, timeZone) {
+  const items = [];
+  for (const event of events) {
+    if (event.allDay) continue;
+    const segment = daySegment(event, day, timeZone);
+    if (!segment) continue;
+    const top = Math.min(segment.from, DAY_MINUTES - BLOCK_MIN_MINUTES);
+    const bottom = Math.max(segment.to, top + BLOCK_MIN_MINUTES);
+    items.push({ event, ...segment, top, bottom, column: 0, columns: 1 });
+  }
+  items.sort((a, b) => a.top - b.top || b.bottom - a.bottom || compareEvents(a.event, b.event));
+  // Greedy columns per cluster of overlapping blocks; a cluster ends where
+  // no block reaches over.
+  let cluster = [];
+  let columnEnds = [];
+  let clusterEnd = -Infinity;
+  const close = () => {
+    for (const item of cluster) item.columns = columnEnds.length;
+    cluster = [];
+    columnEnds = [];
+  };
+  for (const item of items) {
+    if (item.top >= clusterEnd) close();
+    let column = columnEnds.findIndex((end) => end <= item.top);
+    if (column < 0) column = columnEnds.length;
+    columnEnds[column] = item.bottom;
+    item.column = column;
+    cluster.push(item);
+    clusterEnd = cluster.length === 1 ? item.bottom : Math.max(clusterEnd, item.bottom);
+  }
+  close();
+  return items;
+}
+
+/** The all-day events that cover a day. */
+export function allDayOn(events, day) {
+  return events.filter((e) => e.allDay && e.startDay <= day && day < e.endDay).sort(compareEvents);
+}
+
+/** Where the current-time line goes in a day's column, or null on another day. */
+export function nowMinutes(now, day, timeZone) {
+  return dayKey(now, timeZone) === day ? wallMinutes(now, timeZone) : null;
+}
+
+/** The month as weeks of seven days, each knowing whether it is in the month and today. */
+export function monthWeeks(period, today) {
+  const weeks = [];
+  for (let i = 0; i < period.days.length; i += 7) {
+    weeks.push(
+      period.days.slice(i, i + 7).map((day) => ({
+        day,
+        inMonth: day.startsWith(period.month),
+        isToday: day === today,
+      })),
+    );
+  }
+  return weeks;
+}
+
+/** A month cell's events: all-day ones it covers, timed ones starting on it. */
+export function monthDayEvents(events, day) {
+  return events.filter((e) => (e.allDay ? e.startDay <= day && day < e.endDay : e.startDay === day)).sort(compareEvents);
+}
+
+/** The lines a month cell shows and how many become "+n". */
+export function fitLines(items, max = MONTH_MAX_LINES) {
+  if (items.length <= max) return { shown: items, more: 0 };
+  return { shown: items.slice(0, max - 1), more: items.length - max + 1 };
+}
+
+/**
+ * Black or white, whichever contrasts more with a "#rrggbb" type color, by
+ * the relative luminance of WCAG 2.1
+ * (https://www.w3.org/TR/WCAG21/#dfn-relative-luminance). Null for anything
+ * else; the card then uses the theme's colors.
+ */
+export function textColorOn(color) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color ?? '');
+  if (!match) return null;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(match[1].slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000000' : '#ffffff';
 }
 
 /** Name, icon and color of an event's type; an unknown type shows its key. */
@@ -553,6 +831,181 @@ export function renderDays(doc, groups, ctx) {
   return sections;
 }
 
+/** The full text of an event for `title` and `aria-label`: time, title, type, progress. */
+export function eventLabel(view) {
+  const type = view.typeName && view.typeName !== view.title ? view.typeName : '';
+  return [view.time, view.title, type, view.stateText].filter(Boolean).join(' · ');
+}
+
+// Progress is shown by an icon, not by color alone; planned and done need none.
+const BLOCK_STATE_ICONS = new Set(['running', 'overrun', 'not_recorded', 'skipped']);
+
+function markEvent(node, view) {
+  if (view.state) node.setAttribute('data-progress', view.state);
+  const label = eventLabel(view);
+  node.setAttribute('title', label);
+  node.setAttribute('aria-label', label);
+  if (view.editable && view.index != null) {
+    node.setAttribute('data-index', String(view.index));
+    node.setAttribute('role', 'button');
+    node.setAttribute('tabindex', '0');
+  } else {
+    node.setAttribute('role', 'img');
+  }
+}
+
+/** A block or chip in the type's color, with icon and title. */
+export function renderBlock(doc, view, className = 'block') {
+  const node = el(doc, 'div', className);
+  markEvent(node, view);
+  node.style.backgroundColor = view.color || 'var(--primary-color)';
+  node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
+  if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
+    const state = el(doc, 'ha-icon', 'block-state');
+    state.setAttribute('icon', view.stateIcon);
+    node.appendChild(state);
+  }
+  const icon = el(doc, 'ha-icon', 'block-icon');
+  icon.setAttribute('icon', view.icon);
+  node.appendChild(icon);
+  node.appendChild(el(doc, 'span', 'block-title', view.title));
+  return node;
+}
+
+const percent = (minutes) => `${(minutes / DAY_MINUTES) * 100}%`;
+
+function dayHead(doc, day, ctx, period) {
+  const head = el(doc, 'div', day === ctx.today ? 'col-head today' : 'col-head');
+  const date = utcDate(day);
+  head.appendChild(el(doc, 'span', 'weekday', dayFormat(ctx, { weekday: 'short' }).format(date)));
+  head.appendChild(el(doc, 'span', 'date', dayFormat(ctx, { day: 'numeric' }).format(date)));
+  head.setAttribute('aria-label', dayTitle(day, day === ctx.today, ctx));
+  if (period.view === 'week' && ctx.views?.includes('day')) {
+    head.setAttribute('data-day', day);
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+  }
+  return head;
+}
+
+/**
+ * Week and day: an hour axis 0 … 24 and a column per day, all-day events
+ * in a row above. `ctx` carries `today`, `now`, `timeZone` and what
+ * eventView needs.
+ */
+export function renderTimeGrid(doc, period, events, ctx) {
+  const columns = `var(--axis-width) repeat(${period.days.length}, minmax(0, 1fr))`;
+  const grid = el(doc, 'div', 'grid');
+  const head = el(doc, 'div', 'grid-row grid-head');
+  head.style.gridTemplateColumns = columns;
+  head.appendChild(el(doc, 'div', 'axis-head'));
+  for (const day of period.days) head.appendChild(dayHead(doc, day, ctx, period));
+  grid.appendChild(head);
+
+  const allDay = period.days.map((day) => allDayOn(events, day));
+  if (allDay.some((list) => list.length)) {
+    const row = el(doc, 'div', 'grid-row grid-allday');
+    row.style.gridTemplateColumns = columns;
+    const label = el(doc, 'ha-icon', 'axis-head allday-icon');
+    label.setAttribute('icon', 'mdi:calendar-blank');
+    label.setAttribute('title', t(ctx.lang, 'all_day'));
+    row.appendChild(label);
+    for (const list of allDay) {
+      const cell = el(doc, 'div', 'allday-cell');
+      for (const event of list) cell.appendChild(renderBlock(doc, eventView(event, ctx), 'chip'));
+      row.appendChild(cell);
+    }
+    grid.appendChild(row);
+  }
+
+  const body = el(doc, 'div', 'grid-row grid-body');
+  body.style.gridTemplateColumns = columns;
+  const axis = el(doc, 'div', 'axis');
+  // The axis is wall-clock time: any day formatted in UTC gives its labels.
+  const hourFormat = timeFormat({ ...ctx, timeZone: 'UTC' }, { hour: 'numeric' });
+  for (let hour = 3; hour < 24; hour += 3) {
+    const label = el(doc, 'span', 'hour', hourFormat.format(new Date(Date.UTC(2027, 0, 4, hour))));
+    label.style.top = percent(hour * 60);
+    axis.appendChild(label);
+  }
+  body.appendChild(axis);
+  for (const day of period.days) {
+    const column = el(doc, 'div', day === ctx.today ? 'col today' : 'col');
+    column.setAttribute('data-date', day);
+    for (const item of layoutDay(events, day, ctx.timeZone)) {
+      const block = renderBlock(doc, eventView(item.event, ctx));
+      if (item.continuesBefore) block.setAttribute('data-continues-before', '');
+      if (item.continuesAfter) block.setAttribute('data-continues-after', '');
+      block.style.top = percent(item.top);
+      block.style.height = percent(item.bottom - item.top);
+      block.style.left = `${(item.column / item.columns) * 100}%`;
+      block.style.width = `calc(${100 / item.columns}% - 2px)`;
+      column.appendChild(block);
+    }
+    const now = nowMinutes(ctx.now, day, ctx.timeZone);
+    if (now != null) {
+      const line = el(doc, 'div', 'now-line');
+      line.style.top = percent(now);
+      column.appendChild(line);
+    }
+    body.appendChild(column);
+  }
+  grid.appendChild(body);
+  return grid;
+}
+
+/** Month: weeks as rows, short event lines per day, "+n" for the rest. */
+export function renderMonth(doc, period, events, ctx) {
+  const month = el(doc, 'div', 'month');
+  const head = el(doc, 'div', 'month-row month-head');
+  const weekday = dayFormat(ctx, { weekday: 'short' });
+  for (const day of period.days.slice(0, 7)) head.appendChild(el(doc, 'div', 'month-weekday', weekday.format(utcDate(day))));
+  month.appendChild(head);
+  const time = timeFormat(ctx, { hour: '2-digit', minute: '2-digit' });
+  const canOpenDay = Boolean(ctx.views?.includes('day'));
+  for (const week of monthWeeks(period, ctx.today)) {
+    const row = el(doc, 'div', 'month-row');
+    for (const cell of week) {
+      let className = 'month-day';
+      if (!cell.inMonth) className += ' other';
+      if (cell.isToday) className += ' today';
+      const node = el(doc, 'div', className);
+      const number = el(doc, 'div', 'day-number', dayFormat(ctx, { day: 'numeric' }).format(utcDate(cell.day)));
+      const title = dayTitle(cell.day, cell.isToday, ctx);
+      if (canOpenDay) {
+        node.setAttribute('data-day', cell.day);
+        number.setAttribute('data-day', cell.day);
+        number.setAttribute('role', 'button');
+        number.setAttribute('tabindex', '0');
+        number.setAttribute('aria-label', t(ctx.lang, 'show_day', { day: title }));
+      } else {
+        number.setAttribute('aria-label', title);
+      }
+      node.appendChild(number);
+      const { shown, more } = fitLines(monthDayEvents(events, cell.day));
+      for (const event of shown) {
+        const view = eventView(event, ctx);
+        const line = el(doc, 'div', 'month-event');
+        markEvent(line, view);
+        const bar = el(doc, 'span', 'bar');
+        bar.style.backgroundColor = view.color || 'var(--primary-color)';
+        line.appendChild(bar);
+        if (!event.allDay) line.appendChild(el(doc, 'span', 'line-time', time.format(event.start)));
+        line.appendChild(el(doc, 'span', 'line-title', view.title));
+        node.appendChild(line);
+      }
+      if (more) {
+        const rest = el(doc, 'div', 'more', `+${more}`);
+        rest.setAttribute('title', t(ctx.lang, 'more_events', { count: more }));
+        node.appendChild(rest);
+      }
+      row.appendChild(node);
+    }
+    month.appendChild(row);
+  }
+  return month;
+}
+
 // --- Config --------------------------------------------------------------
 
 function isDayCount(value) {
@@ -579,13 +1032,32 @@ export function normalizeConfig(config) {
   if (!Array.isArray(types) || types.some((key) => typeof key !== 'string')) {
     throw new Error('typed-calendar-card: "types" must be a list of event type keys');
   }
+  const views = config.views ?? [...VIEWS];
+  if (!Array.isArray(views) || !views.length) {
+    throw new Error(`typed-calendar-card: "views" must be a list of one or more of ${VIEWS.join(', ')}`);
+  }
+  const unknown = views.find((view) => !VIEWS.includes(view));
+  if (unknown !== undefined) {
+    throw new Error(`typed-calendar-card: unknown view "${unknown}" in "views"; use ${VIEWS.join(', ')}`);
+  }
+  const defaultView = config.default_view ?? firstView(views);
+  if (!views.includes(defaultView)) {
+    throw new Error(`typed-calendar-card: "default_view" must be one of the views: ${views.join(', ')}`);
+  }
   return {
     entities,
     title: typeof config.title === 'string' ? config.title : '',
     days_back: merged.days_back,
     days_ahead: merged.days_ahead,
     types,
+    views: [...new Set(views)],
+    default_view: defaultView,
   };
+}
+
+/** The view shown first when none is set: the list, or the first of `views`. */
+export function firstView(views) {
+  return views.includes('list') ? 'list' : views[0];
 }
 
 /** The card picker's config: the first typed calendar, if there is one. */
@@ -599,10 +1071,26 @@ export function stubConfig(hass) {
 
 /** What the editor's form shows: the config with the defaults filled in. */
 export function editorData(config) {
-  return { ...CARD_DEFAULTS, ...config };
+  const views = Array.isArray(config.views) && config.views.length ? config.views : [...VIEWS];
+  return { ...CARD_DEFAULTS, ...config, views, default_view: config.default_view ?? firstView(views) };
 }
 
-export function editorSchema(typeOptions = []) {
+/**
+ * The config after an edit in the editor. A first view the user took out of
+ * `views` is dropped, so the card falls back to its default instead of
+ * failing; an empty `views` is left for normalizeConfig to report.
+ */
+export function editorConfig(value) {
+  const config = { ...value };
+  if (Array.isArray(config.views) && config.views.length && !config.views.includes(config.default_view)) {
+    delete config.default_view;
+  }
+  return config;
+}
+
+export function editorSchema(typeOptions = [], { lang = 'en', views = VIEWS } = {}) {
+  const viewOption = (value) => ({ value, label: t(lang, `view_${value}`) });
+  const offered = views.filter((view) => VIEWS.includes(view));
   return [
     {
       name: 'entities',
@@ -619,6 +1107,11 @@ export function editorSchema(typeOptions = []) {
       ],
     },
     { name: 'types', selector: { select: { multiple: true, mode: 'dropdown', options: typeOptions } } },
+    { name: 'views', selector: { select: { multiple: true, mode: 'list', options: VIEWS.map(viewOption) } } },
+    {
+      name: 'default_view',
+      selector: { select: { mode: 'dropdown', options: (offered.length ? offered : VIEWS).map(viewOption) } },
+    },
   ];
 }
 
@@ -754,11 +1247,20 @@ export function canControl(calendars, entity) {
   return calendars?.[entity]?.control === true;
 }
 
-/** The form for a new event: the next full hour, one hour long, default type. */
-export function newForm(calendarId, ctx, now) {
+/**
+ * The form for a new event: the next full hour, one hour long, default type.
+ * With `day` (the day a view shows, when that is not today) the same hour on
+ * that day.
+ */
+export function newForm(calendarId, ctx, now, day = null) {
   const hour = new Date(Math.ceil(now.getTime() / HOUR_MS) * HOUR_MS);
-  const start = localDateTime(hour, ctx.timeZone);
-  const end = localDateTime(new Date(hour.getTime() + HOUR_MS), ctx.timeZone);
+  let start = localDateTime(hour, ctx.timeZone);
+  let end = localDateTime(new Date(hour.getTime() + HOUR_MS), ctx.timeZone);
+  if (day && day !== start.slice(0, 10)) {
+    const nextDay = end.slice(0, 10) > start.slice(0, 10) ? 1 : 0;
+    end = `${addDays(day, nextDay)}${end.slice(10)}`;
+    start = `${day}${start.slice(10)}`;
+  }
   return {
     calendar: calendarId,
     type: presetType(calendarId, ctx),
@@ -1155,6 +1657,80 @@ const STYLES = `
   .dialog-buttons .right { margin-left: auto; }
   .scopes { flex-direction: column; align-items: stretch; }
   ha-button.danger { --mdc-theme-primary: var(--error-color); }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0 8px; }
+  .period { flex: 1 1 100%; font-weight: 500; color: var(--primary-text-color); }
+  .view-buttons, .nav { display: flex; align-items: center; gap: 2px; }
+  .nav { margin-left: auto; }
+  .toolbar button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    min-width: 32px; height: 32px; padding: 0 6px; border-radius: 16px; cursor: pointer;
+    border: 1px solid var(--divider-color); background: none; font: inherit; font-size: 0.875em;
+    color: var(--primary-text-color); --mdc-icon-size: 18px;
+  }
+  .toolbar button[aria-pressed="true"] {
+    background: var(--primary-color); border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff);
+  }
+  .toolbar button:focus-visible, .block[data-index]:focus-visible, .chip[data-index]:focus-visible,
+  .month-event[data-index]:focus-visible, [data-day][role="button"]:focus-visible {
+    outline: 2px solid var(--primary-color); outline-offset: 1px;
+  }
+
+  .grid { --axis-width: 28px; font-size: 0.75em; }
+  .grid-row { display: grid; }
+  .col-head { display: flex; flex-direction: column; align-items: center; padding: 2px 0;
+    color: var(--secondary-text-color); min-width: 0; overflow: hidden; }
+  .col-head .date { font-size: 1.25em; color: var(--primary-text-color); }
+  .col-head.today .date { color: var(--text-primary-color, #fff); background: var(--primary-color);
+    border-radius: 12px; min-width: 24px; text-align: center; }
+  .col-head[data-day] { cursor: pointer; }
+  .grid-allday { border-top: 1px solid var(--divider-color); }
+  .allday-icon { --mdc-icon-size: 14px; color: var(--secondary-text-color); justify-self: center; padding-top: 2px; }
+  .allday-cell { display: flex; flex-direction: column; gap: 1px; padding: 1px; min-width: 0;
+    border-left: 1px solid var(--divider-color); }
+  .grid-body { height: 480px; border-top: 1px solid var(--divider-color); }
+  .axis { position: relative; color: var(--secondary-text-color); }
+  .hour { position: absolute; right: 4px; transform: translateY(-50%); font-size: 0.9em; }
+  .col { position: relative; min-width: 0; border-left: 1px solid var(--divider-color);
+    background-image: repeating-linear-gradient(to bottom, var(--divider-color) 0 1px, transparent 1px calc(100% / 8)); }
+  .col.today { background-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.06); }
+  .block, .chip { display: flex; align-items: flex-start; gap: 2px; overflow: hidden; min-width: 0;
+    border-radius: 4px; padding: 1px 2px; box-sizing: border-box; line-height: 1.3; }
+  .block { position: absolute; margin-left: 1px; }
+  .chip { min-height: 18px; align-items: center; }
+  .block-icon, .block-state { --mdc-icon-size: 12px; flex: none; }
+  .block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
+  .block[data-continues-after] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .block[data-index], .chip[data-index], .month-event[data-index], [data-day] { cursor: pointer; }
+  [data-progress="skipped"] { opacity: 0.5; }
+  [data-progress="skipped"] .block-title, [data-progress="skipped"] .line-title { text-decoration: line-through; }
+  .block[data-progress="running"], .chip[data-progress="running"] { box-shadow: inset 3px 0 0 currentColor; }
+  .block[data-progress="overrun"], .chip[data-progress="overrun"] { outline: 2px dashed var(--warning-color); outline-offset: -2px; }
+  .block[data-progress="not_recorded"], .chip[data-progress="not_recorded"] { opacity: 0.75; border: 1px dashed currentColor; }
+  .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--error-color, #db4437);
+    pointer-events: none; z-index: 1; }
+
+  .month { container-type: inline-size; font-size: 0.75em; }
+  .month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .month-weekday { text-align: center; color: var(--secondary-text-color); overflow: hidden; }
+  .month-day { min-width: 0; min-height: 64px; padding: 1px; overflow: hidden;
+    border-top: 1px solid var(--divider-color); display: flex; flex-direction: column; gap: 1px; }
+  .month-day + .month-day { border-left: 1px solid var(--divider-color); }
+  .month-day.other { opacity: 0.5; }
+  .day-number { align-self: center; min-width: 22px; text-align: center; border-radius: 11px; }
+  .month-day.today .day-number { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .month-event { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .bar { flex: none; width: 3px; align-self: stretch; border-radius: 2px; }
+  .line-time { flex: none; color: var(--secondary-text-color); }
+  .line-title { overflow: hidden; text-overflow: ellipsis; }
+  .more { color: var(--secondary-text-color); text-align: center; }
+  @container (max-width: 420px) {
+    .month-event { height: 6px; }
+    .month-event .bar { width: 100%; }
+    .line-time, .line-title { display: none; }
+  }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -1170,6 +1746,8 @@ export class TypedCalendarCard extends Base {
 
   setConfig(config) {
     this._config = normalizeConfig(config);
+    // A new config (e.g. from the editor) keeps the view if it still offers it.
+    if (!this._config.views.includes(this._view)) this._view = this._config.default_view;
     this._events = null;
     this._errors = [];
     this._scrolled = false;
@@ -1207,13 +1785,45 @@ export class TypedCalendarCard extends Base {
 
   _tick() {
     if (!this._hass || !this._config) return;
-    const { timeZone } = displayContext(this._hass);
-    if (this._window && dayKey(new Date(), timeZone) !== this._window.today) {
+    if (this._window && this._today() !== this._window.today) {
+      // Today moves; a period the user navigated to (`_anchor`) stays.
       this._scrolled = false;
       this._load();
     } else {
       this._render();
     }
+  }
+
+  _today() {
+    return dayKey(new Date(), displayContext(this._hass).timeZone);
+  }
+
+  /** The period of the current view; `_anchor` null means "around today". */
+  _period(today = this._today()) {
+    return viewPeriod(this._view, this._anchor ?? today, {
+      firstWeekday: firstWeekday(this._hass),
+      daysBack: this._config.days_back,
+      daysAhead: this._config.days_ahead,
+    });
+  }
+
+  /** Switch view and/or day; the other stays. */
+  _navigate(view, anchor) {
+    this._view = view;
+    this._anchor = anchor;
+    this._scrolled = false;
+    this._load();
+  }
+
+  _step(direction) {
+    const today = this._today();
+    this._navigate(
+      this._view,
+      stepAnchor(this._view, this._anchor ?? today, direction, {
+        daysBack: this._config.days_back,
+        daysAhead: this._config.days_ahead,
+      }),
+    );
   }
 
   _watchConnection() {
@@ -1239,7 +1849,9 @@ export class TypedCalendarCard extends Base {
     if (!config.entities.length) return;
     const seq = (this._seq = (this._seq ?? 0) + 1);
     const { timeZone } = displayContext(hass);
-    const span = timeWindow(new Date(), timeZone, config.days_back, config.days_ahead);
+    const today = this._today();
+    const period = this._period(today);
+    const span = { today, ...period, ...periodSpan(period, timeZone) };
     const query = `start=${encodeURIComponent(span.start.toISOString())}&end=${encodeURIComponent(span.end.toISOString())}`;
     const [setup, results] = await Promise.all([
       hass.callWS({ type: `${DOMAIN}/config` }).then(
@@ -1292,7 +1904,10 @@ export class TypedCalendarCard extends Base {
     if (!calendars.length || this._edit) return;
     if (event && !canControl(this._calendars, event.entity)) return;
     const ctx = this._editContext();
-    const form = event ? formFromEvent(event, ctx) : newForm(calendars[0], ctx, new Date());
+    // Week, day and month preset a new event to the day shown, if not today.
+    const today = this._today();
+    const day = this._view !== 'list' && this._anchor && this._anchor !== today ? this._anchor : null;
+    const form = event ? formFromEvent(event, ctx) : newForm(calendars[0], ctx, new Date(), day);
     this._edit = {
       event,
       initial: form,
@@ -1516,6 +2131,75 @@ export class TypedCalendarCard extends Base {
     if (this._edit === edit) this._closeDialog();
   }
 
+  _createToolbar() {
+    const toolbar = el(document, 'div', 'toolbar');
+    this._periodTitle = el(document, 'div', 'period');
+    this._periodTitle.setAttribute('aria-live', 'polite');
+    this._viewButtons = el(document, 'div', 'view-buttons');
+    this._viewButtons.setAttribute('role', 'group');
+    const iconButton = (icon, onClick) => {
+      const button = el(document, 'button');
+      button.type = 'button';
+      const glyph = document.createElement('ha-icon');
+      glyph.setAttribute('icon', icon);
+      button.appendChild(glyph);
+      button.addEventListener('click', onClick);
+      return button;
+    };
+    this._previous = iconButton('mdi:chevron-left', () => this._step(-1));
+    this._next = iconButton('mdi:chevron-right', () => this._step(1));
+    this._todayButton = el(document, 'button');
+    this._todayButton.type = 'button';
+    this._todayButton.addEventListener('click', () => this._navigate(this._view, null));
+    const nav = el(document, 'div', 'nav');
+    nav.append(this._previous, this._todayButton, this._next);
+    this._viewButtonFor = {};
+    for (const view of VIEWS) {
+      // Switching keeps the day the user looks at.
+      this._viewButtonFor[view] = iconButton(VIEW_ICONS[view], () => this._navigate(view, this._anchor));
+    }
+    toolbar.append(this._periodTitle, this._viewButtons, nav);
+    return toolbar;
+  }
+
+  _renderToolbar(period, ctx) {
+    this._periodTitle.textContent = periodTitle(period, ctx);
+    const label = (button, text) => {
+      button.setAttribute('aria-label', text);
+      button.setAttribute('title', text);
+    };
+    label(this._previous, t(ctx.lang, 'previous'));
+    label(this._next, t(ctx.lang, 'next'));
+    this._todayButton.textContent = t(ctx.lang, 'today');
+    const views = this._config.views;
+    this._viewButtons.hidden = views.length < 2;
+    for (const view of views) {
+      const button = this._viewButtonFor[view];
+      label(button, t(ctx.lang, `view_${view}`));
+      button.setAttribute('aria-pressed', String(view === this._view));
+    }
+    // Re-inserting a focused button would drop the keyboard focus.
+    const order = views.join();
+    if (this._viewOrder !== order) {
+      this._viewOrder = order;
+      this._viewButtons.replaceChildren(...views.map((view) => this._viewButtonFor[view]));
+    }
+  }
+
+  /** Redraw the view; an event or day that had the keyboard focus keeps it. */
+  _replaceView(nodes) {
+    const focused = this._root.activeElement;
+    let selector = null;
+    if (focused && this._timeline.contains(focused)) {
+      const index = focused.getAttribute('data-index');
+      const day = focused.getAttribute('data-day');
+      if (index != null) selector = `[data-index="${index}"]`;
+      else if (day != null) selector = `[role="button"][data-day="${day}"]`;
+    }
+    this._timeline.replaceChildren(...nodes);
+    if (selector) this._timeline.querySelector(selector)?.focus();
+  }
+
   _render() {
     if (!this._config || !this._hass) return;
     if (!this._root) {
@@ -1525,19 +2209,29 @@ export class TypedCalendarCard extends Base {
       this._card = document.createElement('ha-card');
       const content = el(document, 'div', 'card-content');
       this._messages = el(document, 'div', 'messages');
+      this._toolbar = this._createToolbar();
       this._timeline = el(document, 'div', 'timeline');
       const open = (ev) => {
-        const row = ev.target.closest?.('.event[data-index]');
-        if (row) this._openDialog(this._events?.[Number(row.getAttribute('data-index'))]);
+        const row = ev.target.closest?.('[data-index]');
+        if (row) {
+          this._openDialog(this._events?.[Number(row.getAttribute('data-index'))]);
+          return true;
+        }
+        const day = ev.target.closest?.('[data-day]')?.getAttribute('data-day');
+        if (day && this._config.views.includes('day')) {
+          this._navigate('day', day);
+          return true;
+        }
+        return false;
       };
       this._timeline.addEventListener('click', open);
       this._timeline.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          open(ev);
+        // Only the focused element itself, not a month cell around a line.
+        if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.getAttribute?.('role') === 'button') {
+          if (open(ev)) ev.preventDefault();
         }
       });
-      content.append(this._messages, this._timeline);
+      content.append(this._messages, this._toolbar, this._timeline);
       this._actions = el(document, 'div', 'card-actions');
       this._addButton = document.createElement('ha-button');
       this._addButton.addEventListener('click', () => this._openDialog(null));
@@ -1568,13 +2262,30 @@ export class TypedCalendarCard extends Base {
       messages.push(el(document, 'div', 'error', t(ctx.lang, 'load_error', { entity })));
     }
     this._messages.replaceChildren(...messages);
+    ctx.today = dayKey(ctx.now, ctx.timeZone);
+    ctx.views = this._config.views;
+    const period = this._period(ctx.today);
+    this._toolbar.hidden = !this._config.entities.length;
+    this._renderToolbar(period, ctx);
     if (!this._events || !this._window) {
       this._timeline.replaceChildren();
       return;
     }
 
+    // Until the events of a new period arrive, its frame is drawn empty.
+    const loaded = this._window.firstDay === period.firstDay && this._window.lastDay === period.lastDay;
+    const events = loaded ? this._events : [];
+    if (!loaded) this._messages.appendChild(el(document, 'div', 'message', t(ctx.lang, 'loading')));
+    if (this._view !== 'list') {
+      this._timeline.className = 'calendar-view';
+      const render = this._view === 'month' ? renderMonth : renderTimeGrid;
+      this._replaceView([render(document, period, events, ctx)]);
+      return;
+    }
+    this._timeline.className = 'timeline';
     const scrollTop = this._timeline.scrollTop;
-    this._timeline.replaceChildren(...renderDays(document, groupByDay(this._events, this._window), ctx));
+    const range = { today: ctx.today, firstDay: period.firstDay, lastDay: period.lastDay };
+    this._replaceView(renderDays(document, groupByDay(events, range), ctx));
     if (this._scrolled) {
       this._timeline.scrollTop = scrollTop;
       return;
@@ -1618,7 +2329,7 @@ export class TypedCalendarCardEditor extends Base {
       this._form = document.createElement('ha-form');
       this._form.addEventListener('value-changed', (ev) => {
         ev.stopPropagation();
-        this._config = { ...ev.detail.value };
+        this._config = editorConfig(ev.detail.value);
         this.dispatchEvent(
           new CustomEvent('config-changed', {
             detail: { config: this._config },
@@ -1631,8 +2342,9 @@ export class TypedCalendarCardEditor extends Base {
     }
     const lang = textLanguage(this._hass);
     this._form.hass = this._hass;
-    this._form.data = editorData(this._config);
-    this._form.schema = editorSchema(typeOptions(this._types, this._config.types));
+    const data = editorData(this._config);
+    this._form.data = data;
+    this._form.schema = editorSchema(typeOptions(this._types, this._config.types), { lang, views: data.views });
     this._form.computeLabel = (item) => t(lang, `editor_${item.name}`);
   }
 }
@@ -1648,7 +2360,7 @@ if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
   globalThis.customCards.push({
     type: CARD_TAG,
     name: 'Typed Calendar',
-    description: 'Timeline of typed calendars: plan and actual times, type, icon and fields.',
+    description: 'Month, week, day and list views of typed calendars: plan and actual times, type, icon and fields.',
     preview: true,
   });
   console.info(`%c${CARD_TAG} ${CARD_VERSION}`, 'font-weight: bold');
