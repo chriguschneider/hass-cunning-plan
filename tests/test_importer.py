@@ -182,7 +182,7 @@ async def _event_types(hass: HomeAssistant, entity_id: str) -> list[str | None]:
     return [e.get("event_type") for e in response[entity_id]["events"]]
 
 
-@pytest.mark.parametrize("damage", ["missing", "broken"])
+@pytest.mark.parametrize("damage", ["missing", "broken", "cut_off"])
 async def test_unreadable_source_creates_nothing(
     hass: HomeAssistant,
     entry: MockConfigEntry,
@@ -192,6 +192,11 @@ async def test_unreadable_source_creates_nothing(
     source = _source_file(hass)
     if damage == "missing":
         source.unlink()
+    elif damage == "cut_off":
+        # Valid lines, but the END lines are missing; ical 14.x reads this
+        # as an empty calendar.
+        text = source.read_text("utf-8")
+        source.write_text(text[: text.index("END:VEVENT")], "utf-8")
     else:
         source.write_text("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nnot ical", "utf-8")
     before = source.read_bytes() if source.exists() else None

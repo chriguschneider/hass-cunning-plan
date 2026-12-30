@@ -21,7 +21,7 @@ from .const import (
     STORAGE_DIR,
 )
 from .model import Metadata, find_metadata_property, replace_metadata
-from .store import PRODID, CalendarFileError, write_file
+from .store import PRODID, CalendarFileError, components_closed, write_file
 
 
 def source_path(hass: HomeAssistant, entry: ConfigEntry) -> Path:
@@ -57,6 +57,8 @@ def copy_calendar(source: Path, target: Path, default_type: str | None) -> int:
         content = source.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as err:
         raise CalendarFileError(f"Cannot read {source.name}: {err}") from err
+    if content.strip() and not components_closed(content):
+        raise CalendarFileError(f"Cannot parse {source.name}: cut off")
     try:
         calendar = IcsCalendarStream.calendar_from_ics(content)
     except (CalendarParseError, ValueError) as err:

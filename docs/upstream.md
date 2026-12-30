@@ -95,6 +95,31 @@ There is no external service. The upstreams are Home Assistant core and the
   changes nothing else, also for one occurrence of a series.
 - Core pins an exact version (`ical==14.3.1` in 2026.12.3, `ical==14.3.0` in
   2026.10.4).
+- **Measured 2026-12-30, ical 14.3.1, 14.4.0, 15.0.0 and 16.0.0**
+  (`pytest -q` with each pinned in `requirements_test.txt`, and the source of
+  `ical/store.py`). Home Assistant 2026.12.4 ships 14.3.1 (core's
+  `local_calendar/manifest.json`); core's `dev` branch pins 14.4.0. The
+  earlier entries above were measured with a newer version than users run
+  and do not hold for 14.x:
+  - **Editing one occurrence without times moves it.** In 14.3.1 and 14.4.0
+    `_prepare_update` realigns `DTSTART`/`DTEND` to the recurrence id only
+    for `Range.THIS_AND_FUTURE`. For `Range.NONE` the new override is a copy
+    of the series, so an `Event` with only `extras`, summary, description or
+    location lands on the series' first start. An occurrence that already is
+    its own component (`RECURRENCE-ID`) has no `RRULE`, is not forked and
+    keeps its times. 15.0.0 and 16.0.0 build the override from the
+    occurrence itself. The integration therefore passes the occurrence's
+    start and end on every such edit (`_occurrence_times` in `calendar.py`).
+  - **A cut-off file parses to an empty calendar.** With 14.3.1,
+    `BEGIN:VCALENDAR` + `BEGIN:VEVENT` without the matching `END` lines
+    returns zero events instead of raising `CalendarParseError`. The store
+    and the importer check that every component is closed before parsing.
+  - Before this fix the suite had 4 failures with 14.3.1, 3 with 14.4.0 and
+    none with 15.0.0 and 16.0.0 (#28). After it, 235 tests pass with all
+    four versions.
+  - 16.0.0 also changes "this and future": it truncates the series with
+    `UNTIL` and forks a copy with a new uid linked by `RELATED-TO`, instead
+    of keeping the uid. Not relied on here.
 
 ## Test harness
 

@@ -499,6 +499,44 @@ async def test_broken_file_makes_only_that_calendar_unavailable(
     assert path.read_bytes() == broken
 
 
+async def test_cut_off_file_makes_the_calendar_unavailable(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_ws_client
+) -> None:
+    """A file whose END lines are missing is never read as an empty calendar."""
+    _write_series(hass)
+    path = _path(hass, ALEX_ID)
+    text = path.read_text(encoding="utf-8")
+    cut_off = text[: text.index("END:VEVENT")].encode("utf-8")
+    path.write_bytes(cut_off)
+
+    await _setup(hass, config_entry)
+    assert hass.states.get(ALEX).state == STATE_UNAVAILABLE
+    assert hass.states.get(SAM).state != STATE_UNAVAILABLE
+
+    result = await _ws(
+        hass_ws_client,
+        hass,
+        type="calendar/event/create",
+        entity_id=ALEX,
+        event={"summary": "Nap", "dtstart": "2027-01-12", "dtend": "2027-01-13"},
+    )
+    assert not result["success"]
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert path.read_bytes() == cut_off
+
+
+@pytest.mark.parametrize("content", ["", "\r\n"])
+async def test_empty_file_is_an_empty_calendar(
+    hass: HomeAssistant, config_entry: MockConfigEntry, content: str
+) -> None:
+    path = _path(hass, ALEX_ID)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    await _setup(hass, config_entry)
+    assert hass.states.get(ALEX).state == "off"
+
+
 async def test_event_across_a_clock_change_keeps_local_times(
     hass: HomeAssistant, config_entry: MockConfigEntry, hass_ws_client, hass_client
 ) -> None:
