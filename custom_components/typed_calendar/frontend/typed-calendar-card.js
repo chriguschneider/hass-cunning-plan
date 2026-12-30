@@ -598,9 +598,24 @@ export function daySegment(event, day, timeZone) {
 }
 
 /**
- * The blocks of one day's column: `top` and `bottom` in minutes (at least
- * BLOCK_MIN_MINUTES apart, kept inside the day), and `column` of `columns`
- * for events that overlap and share the width side by side.
+ * Below this height (in minutes of a 480 px day, so about 16 px) a block has
+ * no room for icon and title and shows only its color.
+ */
+export const BLOCK_LABEL_MINUTES = 48;
+
+// An event without length still takes a moment, so that two of them at the
+// same time sit side by side. Positions are whole minutes, so any value
+// below one minute keeps it apart from an event that starts a minute later.
+const POINT_MINUTES = 0.5;
+
+/**
+ * The blocks of one day's column: `top` and `bottom` in minutes, and
+ * `column` of `columns` for events that overlap and share the width side by
+ * side. Overlap follows the real times: an event that ends when the next one
+ * starts does not share the width with it. A short block grows to
+ * BLOCK_MIN_MINUTES only into free space: it ends where the next block it
+ * would cover starts, but never before its real end, and it stays inside
+ * the day.
  */
 export function layoutDay(events, day, timeZone) {
   const items = [];
@@ -608,13 +623,12 @@ export function layoutDay(events, day, timeZone) {
     if (event.allDay) continue;
     const segment = daySegment(event, day, timeZone);
     if (!segment) continue;
-    const top = Math.min(segment.from, DAY_MINUTES - BLOCK_MIN_MINUTES);
-    const bottom = Math.max(segment.to, top + BLOCK_MIN_MINUTES);
-    items.push({ event, ...segment, top, bottom, column: 0, columns: 1 });
+    const end = segment.to > segment.from ? segment.to : segment.from + POINT_MINUTES;
+    items.push({ event, ...segment, end, top: segment.from, bottom: segment.to, column: 0, columns: 1 });
   }
-  items.sort((a, b) => a.top - b.top || b.bottom - a.bottom || compareEvents(a.event, b.event));
-  // Greedy columns per cluster of overlapping blocks; a cluster ends where
-  // no block reaches over.
+  items.sort((a, b) => a.from - b.from || b.end - a.end || compareEvents(a.event, b.event));
+  // Greedy columns per cluster of overlapping events; a cluster ends where
+  // no event reaches over.
   let cluster = [];
   let columnEnds = [];
   let clusterEnd = -Infinity;
@@ -624,15 +638,38 @@ export function layoutDay(events, day, timeZone) {
     columnEnds = [];
   };
   for (const item of items) {
-    if (item.top >= clusterEnd) close();
-    let column = columnEnds.findIndex((end) => end <= item.top);
+    if (item.from >= clusterEnd) close();
+    let column = columnEnds.findIndex((end) => end <= item.from);
     if (column < 0) column = columnEnds.length;
-    columnEnds[column] = item.bottom;
+    columnEnds[column] = item.end;
     item.column = column;
     cluster.push(item);
-    clusterEnd = cluster.length === 1 ? item.bottom : Math.max(clusterEnd, item.bottom);
+    clusterEnd = cluster.length === 1 ? item.end : Math.max(clusterEnd, item.end);
   }
   close();
+
+  // Two blocks can only collide if they share part of the width.
+  const sideBySide = (a, b) =>
+    a.column * b.columns < (b.column + 1) * a.columns && b.column * a.columns < (a.column + 1) * b.columns;
+  for (const item of items) {
+    let limit = DAY_MINUTES;
+    for (const other of items) {
+      if (other !== item && other.from >= item.end && sideBySide(item, other)) limit = Math.min(limit, other.from);
+    }
+    item.bottom = Math.max(item.to, Math.min(item.from + BLOCK_MIN_MINUTES, limit));
+  }
+  // At the end of the day a short block grows upwards instead, again only
+  // into free space.
+  for (const item of items) {
+    const short = BLOCK_MIN_MINUTES - (item.bottom - item.from);
+    if (short <= 0 || item.bottom < DAY_MINUTES) continue;
+    let limit = 0;
+    for (const other of items) {
+      if (other !== item && other.end <= item.from && sideBySide(item, other)) limit = Math.max(limit, other.bottom);
+    }
+    item.top = Math.max(limit, item.from - short);
+  }
+  for (const item of items) delete item.end;
   return items;
 }
 
@@ -979,6 +1016,7 @@ export function renderTimeGrid(doc, period, events, ctx) {
       const block = renderBlock(doc, eventView(item.event, ctx));
       if (item.continuesBefore) block.setAttribute('data-continues-before', '');
       if (item.continuesAfter) block.setAttribute('data-continues-after', '');
+      if (item.bottom - item.top < BLOCK_LABEL_MINUTES) block.setAttribute('data-compact', '');
       block.style.top = percent(item.top);
       block.style.height = percent(item.bottom - item.top);
       block.style.left = `${(item.column / item.columns) * 100}%`;
@@ -1760,6 +1798,8 @@ export const STYLES = `
   .block, .chip { display: flex; align-items: flex-start; gap: 2px; overflow: hidden; min-width: 0;
     border-radius: 4px; padding: 1px 2px; box-sizing: border-box; line-height: 1.3; }
   .block { position: absolute; margin-left: 1px; }
+  .block[data-compact] { padding: 0; }
+  .block[data-compact] > * { display: none; }
   .chip { min-height: 18px; align-items: center; }
   .block-icon, .block-state { --mdc-icon-size: 12px; flex: none; }
   .block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
