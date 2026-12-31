@@ -155,6 +155,8 @@ Alle Aktionen haben einen Cunning-Plan-Kalender als Ziel.
 | `cunning_plan.start_event` | Meldet, dass ein Termin begonnen hat. | `time` (jetzt), `tolerance` (3 Stunden), `summary` |
 | `cunning_plan.finish_event` | Meldet, dass ein Termin zu Ende ist. | `time` (jetzt) |
 | `cunning_plan.skip_event` | Markiert einen geplanten Termin als übersprungen. | `tolerance` (3 Stunden), `reason` |
+| `cunning_plan.link_event` | Verknüpft einen Termin mit einem Termin eines anderen Kalenders. | `uid`, `recurrence_id` (ein Vorkommen, sonst die ganze Serie), `with_calendar`, `with_uid`, `with_recurrence_id` |
+| `cunning_plan.unlink_event` | Löst die Verknüpfung; der Termin behält seine letzten Zeiten. | `uid`, `recurrence_id` |
 
 Beginnen, Beenden und Überspringen finden den Termin über die `uid` (und
 `recurrence_id`) oder über `event_type` und `fields`: Beginnen und
@@ -165,6 +167,17 @@ Gibt es nichts Geplantes, legt Beginnen einen laufenden Termin an, der eine
 Stunde später endet; `event_ended` löst also nach einer Stunde aus, wenn ihn
 niemand vorher beendet. Alle drei geben `uid`, `recurrence_id` und den
 aktualisierten `event` zurück.
+
+Eine Verknüpfung mit einem Kalender, der nicht zu Cunning Plan gehört, etwa
+Google, lässt diesen Termin die Zeiten vorgeben: Neue Zeiten für den
+verknüpften Termin werden abgelehnt, alles andere lässt sich weiter ändern.
+Zwei Termine von Cunning-Plan-Kalendern teilen stattdessen eine `group`;
+verknüpft man zwei Gruppen, werden sie eine. In den anderen Kalender wird
+nichts geschrieben. Du brauchst Steuerrechte für jeden Cunning-Plan-Kalender,
+der sich ändert, und Leserechte für einen fremden. `source` und `group`
+gehören zu jedem Termin in `get_events`, der Kalender-API und den Auslösern;
+`source.calendar` ist die Entitäts-ID des anderen Kalenders, auch nachdem er
+umbenannt wurde.
 
 Einen Mähtermin planen:
 

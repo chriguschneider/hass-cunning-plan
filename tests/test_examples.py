@@ -64,7 +64,7 @@ def _section(text: str, heading: str) -> str:
 @pytest.mark.parametrize("guide", GUIDES, ids=lambda path: path.name)
 def test_guide_names_every_action_and_trigger_and_no_other(guide: Path) -> None:
     code = _yaml_names("services.yaml") | _yaml_names("triggers.yaml")
-    assert len(code) == 10
+    assert len(code) == 12
     documented = set(re.findall(rf"`{DOMAIN}\.(\w+)`", guide.read_text()))
     assert documented == code
 

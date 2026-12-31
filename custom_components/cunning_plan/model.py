@@ -29,7 +29,16 @@ PROGRESS_VALUES = frozenset(
     {PROGRESS_PLANNED, PROGRESS_RUNNING, PROGRESS_DONE, PROGRESS_SKIPPED}
 )
 
-_KNOWN_KEYS = frozenset({"v", "type", "fields", "progress", "reason", "planned"})
+_KNOWN_KEYS = frozenset(
+    {"v", "type", "fields", "progress", "reason", "planned", "source", "group"}
+)
+
+# Keys of ``source`` (ADR-0008). ``calendar`` is the entity registry id of the
+# foreign calendar, or its entity id where it has no registry entry.
+SOURCE_CALENDAR = "calendar"
+SOURCE_UID = "uid"
+SOURCE_RECURRENCE_ID = "recurrence_id"
+SOURCE_MISSING = "missing"
 
 
 @dataclass(kw_only=True)
@@ -42,6 +51,11 @@ class Metadata:
     reason: str | None = None
     planned_start: datetime | date | None = None
     planned_end: datetime | date | None = None
+    # The foreign event that leads (ADR-0008), kept as written: a newer
+    # release may add keys to it.
+    source: dict[str, Any] | None = None
+    # Shared by linked events of typed calendars (ADR-0008).
+    group: str | None = None
     # Keys this version does not know. A newer release may have written them
     # without raising `v`, so they go back into the file unchanged.
     unknown: dict[str, Any] = field(default_factory=dict)
@@ -61,14 +75,22 @@ class TypedEvent(CalendarEvent):
     planned_start: datetime | date | None = None
     planned_end: datetime | date | None = None
     reason: str | None = None
+    # As stored, except that ``calendar`` is the current entity id.
+    source: dict[str, Any] | None = None
+    group: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        """Return the event for triggers, with ``fields`` kept a mapping.
+        """Return the event for triggers, with mappings kept mappings.
 
         Core's ``as_dict`` turns every value into ``str``, so an automation
         would see the text of a dict instead of ``fields.<key>``.
         """
-        return {**super().as_dict(), "fields": copy.deepcopy(self.fields)}
+        return {
+            **super().as_dict(),
+            "fields": copy.deepcopy(self.fields),
+            "source": copy.deepcopy(self.source),
+            "group": self.group,
+        }
 
 
 def parse_metadata(raw: str) -> Metadata | None:
@@ -93,6 +115,8 @@ def parse_metadata(raw: str) -> Metadata | None:
     progress = data.get("progress", PROGRESS_PLANNED)
     reason = data.get("reason")
     planned = data.get("planned") or {}
+    source = data.get("source")
+    group = data.get("group")
     if (
         not _is_optional_str(event_type)
         or not isinstance(fields, dict)
@@ -100,6 +124,8 @@ def parse_metadata(raw: str) -> Metadata | None:
         or progress not in PROGRESS_VALUES
         or not _is_optional_str(reason)
         or not isinstance(planned, dict)
+        or not (source is None or _is_source(source))
+        or not (group is None or (isinstance(group, str) and group))
     ):
         return None
     try:
@@ -115,6 +141,8 @@ def parse_metadata(raw: str) -> Metadata | None:
         reason=reason,
         planned_start=planned_start,
         planned_end=planned_end,
+        source=source,
+        group=group,
         unknown={k: v for k, v in data.items() if k not in _KNOWN_KEYS},
     )
 
@@ -133,6 +161,10 @@ def dump_metadata(metadata: Metadata) -> str:
             "start": _format_time(metadata.planned_start),
             "end": _format_time(metadata.planned_end),
         }
+    if metadata.source is not None:
+        data["source"] = metadata.source
+    if metadata.group is not None:
+        data["group"] = metadata.group
     for key, value in metadata.unknown.items():
         data.setdefault(key, value)
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -198,6 +230,31 @@ def typed_event(
         planned_start=metadata.planned_start,
         planned_end=metadata.planned_end,
         reason=metadata.reason,
+        source=copy.deepcopy(metadata.source),
+        group=metadata.group,
+    )
+
+
+def new_source(calendar: str, uid: str, recurrence_id: str | None) -> dict[str, Any]:
+    """The ``source`` of a freshly linked event; the foreign event is there."""
+    return {
+        SOURCE_CALENDAR: calendar,
+        SOURCE_UID: uid,
+        SOURCE_RECURRENCE_ID: recurrence_id,
+        SOURCE_MISSING: False,
+    }
+
+
+def _is_source(value: Any) -> bool:
+    """Whether ``value`` has the shape of ``source`` (ADR-0008)."""
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get(SOURCE_CALENDAR), str)
+        and bool(value[SOURCE_CALENDAR])
+        and isinstance(value.get(SOURCE_UID), str)
+        and bool(value[SOURCE_UID])
+        and _is_optional_str(value.get(SOURCE_RECURRENCE_ID))
+        and isinstance(value.get(SOURCE_MISSING, False), bool)
     )
 
 

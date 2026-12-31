@@ -199,6 +199,8 @@ All actions take a typed calendar as target.
 | `cunning_plan.start_event` | Records that an event started. | `time` (now), `tolerance` (3 hours), `summary` |
 | `cunning_plan.finish_event` | Records that an event ended. | `time` (now) |
 | `cunning_plan.skip_event` | Marks a planned event as skipped. | `tolerance` (3 hours), `reason` |
+| `cunning_plan.link_event` | Links an event with an event of another calendar. | `uid`, `recurrence_id` (one occurrence, else the whole series), `with_calendar`, `with_uid`, `with_recurrence_id` |
+| `cunning_plan.unlink_event` | Removes the link; the event keeps its last times. | `uid`, `recurrence_id` |
 
 Start, finish and skip find the event by `uid` (and `recurrence_id`), or by
 `event_type` and `fields`: start and skip take the planned event starting
@@ -207,6 +209,15 @@ it began; finish takes the most recently started one. Starting with nothing
 planned adds a running event that ends an hour later, so `event_ended` fires
 then unless it is finished first. All three return the `uid`, `recurrence_id`
 and the updated `event`.
+
+A link to a calendar Cunning Plan does not own, such as Google, makes that
+event lead the times: new times for the linked event are refused, everything
+else can still be changed. Two events of typed calendars share a `group`
+instead; linking two groups makes them one. Nothing is written to the other
+calendar. You need control of every typed calendar that changes and read
+access to a foreign one. `source` and `group` are part of every event in
+`get_events`, the calendar API and triggers; `source.calendar` is the other
+calendar's entity id, also after it was renamed.
 
 Plan a mowing:
 

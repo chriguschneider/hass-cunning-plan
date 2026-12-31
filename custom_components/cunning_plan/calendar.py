@@ -21,6 +21,7 @@ from homeassistant.components.calendar import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -49,6 +50,7 @@ from .const import (
 from .lifecycle import Change, ProgressChange, as_datetime
 from .model import (
     PROGRESS_PLANNED,
+    SOURCE_CALENDAR,
     Metadata,
     TypedEvent,
     find_metadata_property,
@@ -60,6 +62,7 @@ from .series import (
     SeriesDayError,
     UnreadableSeriesMetadataError,
     WallClock,
+    change_links,
     delete_from,
     delete_occurrence,
     delete_series,
@@ -67,6 +70,8 @@ from .series import (
     edit_series,
     has_series,
     is_series_edit,
+    new_times,
+    occurrence_times,
     stored_event,
 )
 from .store import CalendarFileError, CalendarStore, calendar_path
@@ -215,6 +220,7 @@ class CunningPlanEntity(CalendarEntity):
         changes = _event_kwargs(event)
 
         def change(calendar: Calendar) -> None:
+            self._refuse_new_times(calendar, uid, recurrence_id, changes)
             if is_series_edit(calendar, uid, recurrence_id, _range(recurrence_range)):
                 edit_series(
                     calendar,
@@ -375,6 +381,7 @@ class CunningPlanEntity(CalendarEntity):
         progress: list[ProgressChange] = []
 
         def change(calendar: Calendar) -> None:
+            self._refuse_new_times(calendar, uid, recurrence_id, _event_kwargs(event))
             if is_series_edit(calendar, uid, recurrence_id, _range(recurrence_range)):
                 # Names no single occurrence, so no progress_changed either.
                 try:
@@ -470,6 +477,119 @@ class CunningPlanEntity(CalendarEntity):
 
         await self._async_change(change)
 
+    async def async_change_links(
+        self,
+        uid: str,
+        recurrence_id: str | None,
+        change_metadata: Callable[[Metadata], None],
+        *,
+        create: bool,
+    ) -> None:
+        """Change ``source`` and ``group`` of an event or one occurrence.
+
+        Without ``recurrence_id`` the whole series (ADR-0008).
+        """
+        await self.async_check_event(uid, recurrence_id)
+
+        def change(calendar: Calendar) -> None:
+            try:
+                change_links(
+                    calendar,
+                    uid,
+                    recurrence_id,
+                    change_metadata,
+                    tz=_tz(),
+                    create=create,
+                )
+            except UnreadableSeriesMetadataError as err:
+                raise UnreadableMetadataError(uid) from err
+
+        await self._async_change(change)
+
+    async def async_check_event(self, uid: str, recurrence_id: str | None) -> None:
+        """Raise if the event or the occurrence does not exist."""
+        calendar = self._loaded_calendar()
+        try:
+            await self.hass.async_add_executor_job(
+                occurrence_times, calendar, uid, recurrence_id, _tz()
+            )
+        except EventStoreError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="event_not_found",
+                translation_placeholders={"uid": uid, "calendar": self.entity_id},
+            ) from err
+
+    async def async_group_uids(self, group: str) -> set[str]:
+        """The uids of every event in this calendar with ``group``."""
+        if (calendar := self._store.calendar) is None:
+            return set()
+
+        def uids() -> set[str]:
+            return {
+                event.uid
+                for event in calendar.events
+                if (metadata := read_metadata(event.extras)) is not None
+                and metadata.group == group
+            }
+
+        return await self.hass.async_add_executor_job(uids)
+
+    async def async_change_group(self, group: str, new_group: str | None) -> None:
+        """Give every component with ``group`` the group ``new_group``."""
+        if not await self.async_group_uids(group):
+            return
+
+        def change(calendar: Calendar) -> None:
+            for index, event in enumerate(calendar.events):
+                metadata = read_metadata(event.extras)
+                if metadata is None or metadata.group != group:
+                    continue
+                metadata.group = new_group
+                calendar.events[index] = event.copy_and_validate(
+                    update={"extras": replace_metadata(event.extras, metadata)}
+                )
+
+        await self._async_change(change)
+
+    def _refuse_new_times(
+        self,
+        calendar: Calendar,
+        uid: str,
+        recurrence_id: str | None,
+        changes: Mapping[str, Any],
+    ) -> None:
+        """Refuse new times for an event a foreign calendar leads (ADR-0008)."""
+        if not (changes.get(EVENT_START) or changes.get(EVENT_END)):
+            return
+        try:
+            current = stored_event(calendar, uid, recurrence_id, _tz())
+        except EventStoreError:
+            return  # the edit itself says that the event is unknown
+        metadata = read_metadata(current.extras)
+        if metadata is None or metadata.source is None:
+            return
+        try:
+            times = occurrence_times(calendar, uid, recurrence_id, _tz())
+        except EventStoreError:
+            return
+        if not new_times(changes, times, _tz()):
+            return
+        calendar_id = self._entity_id_of(metadata.source[SOURCE_CALENDAR])
+        state = self.hass.states.get(calendar_id)
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="linked_times",
+            translation_placeholders={
+                "calendar": state.name if state is not None else calendar_id
+            },
+        )
+
+    def _entity_id_of(self, calendar: str) -> str:
+        """The current entity id of a calendar stored by registry id."""
+        entry = er.async_get(self.hass).async_get(calendar)
+        return entry.entity_id if entry is not None else calendar
+
     def _loaded_calendar(self) -> Calendar:
         if (calendar := self._store.calendar) is None:
             raise HomeAssistantError(
@@ -537,7 +657,13 @@ class CunningPlanEntity(CalendarEntity):
         return result
 
     def _typed_event(self, event: Event, now: datetime) -> TypedEvent:
-        return _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
+        typed = _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
+        if typed.source is not None:
+            # Stored by registry id, shown by the id automations know.
+            typed.source[SOURCE_CALENDAR] = self._entity_id_of(
+                typed.source[SOURCE_CALENDAR]
+            )
+        return typed
 
 
 class UnreadableMetadataError(ServiceValidationError):

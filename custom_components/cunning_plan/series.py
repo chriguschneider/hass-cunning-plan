@@ -478,6 +478,112 @@ def edit_series(
     _replace_components(calendar, components, result)
 
 
+def change_links(
+    calendar: Calendar,
+    uid: str,
+    recurrence_id: str | None,
+    change: Callable[[Metadata], None],
+    *,
+    tz: tzinfo,
+    create: bool,
+) -> None:
+    """Change ``source`` and ``group`` of an event (ADR-0008).
+
+    Without ``recurrence_id`` every component of ``uid`` changes: the parts
+    and the overrides, whose record stays. With one, only that occurrence;
+    in a series it gets its own override. ``create`` gives an event without
+    metadata an empty one first, otherwise it is left alone. Raises
+    ``EventStoreError`` and ``UnreadableSeriesMetadataError``; the calendar is
+    unchanged then.
+    """
+    components = _components(calendar, uid)
+    if not components:
+        raise EventStoreError(f"No existing event with uid {uid}")
+
+    def changed_extras(event: Event) -> list[Any] | None:
+        metadata = read_metadata(event.extras)
+        if metadata is None:
+            if find_metadata_property(event.extras):
+                raise UnreadableSeriesMetadataError(uid)
+            if not create:
+                return None
+            metadata = Metadata()
+        before = (metadata.source, metadata.group)
+        change(metadata)
+        if (metadata.source, metadata.group) == before and not create:
+            return None
+        return replace_metadata(event.extras, metadata)
+
+    if recurrence_id is not None and has_series(calendar, uid):
+        occurrence_times(calendar, uid, recurrence_id, tz)  # raises if unknown
+        current = stored_event(calendar, uid, recurrence_id, tz)
+        if (extras := changed_extras(current)) is not None:
+            edit_occurrence(calendar, uid, recurrence_id, {}, tz=tz, extras=extras)
+        return
+    if recurrence_id is not None and not any(
+        e.recurrence_id == recurrence_id for e in components
+    ):
+        raise EventStoreError(
+            f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
+        )
+    result = []
+    any_changed = False
+    for event in components:
+        if (extras := changed_extras(event)) is not None:
+            event = event.copy_and_validate(update={"extras": extras})
+            any_changed = True
+        result.append(event)
+    if any_changed:
+        _replace_components(calendar, components, result)
+
+
+def occurrence_times(
+    calendar: Calendar, uid: str, recurrence_id: str | None, tz: tzinfo
+) -> tuple[datetime | date, datetime | date]:
+    """Start and end the occurrence shows, as stored (floating local).
+
+    Without ``recurrence_id`` the first occurrence of a series. Raises
+    ``EventStoreError`` for an unknown event or occurrence.
+    """
+    components = _components(calendar, uid)
+    if not components:
+        raise EventStoreError(f"No existing event with uid {uid}")
+    parts = _parts(components, tz)
+    event: Event | None
+    if not parts:
+        event = next(
+            (e for e in components if e.recurrence_id == recurrence_id),
+            None if recurrence_id is not None else components[0],
+        )
+    elif recurrence_id is None:
+        event = parts[0]
+    else:
+        start = _rid_start(recurrence_id, tz)
+        event = override_of(components, start, tz)
+        if event is None:
+            part = part_for(parts, start, tz)
+            value = _instance_at(part, start, tz)
+            if value is not None and not _excluded(part, value, tz):
+                return value, value + duration(part, tz)
+    if event is None:
+        raise EventStoreError(
+            f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
+        )
+    return event.dtstart, event.dtstart + duration(event, tz)
+
+
+def new_times(
+    changes: Mapping[str, Any],
+    times: tuple[datetime | date, datetime | date],
+    tz: tzinfo,
+) -> bool:
+    """Whether the start or end in ``changes`` differs from ``times``."""
+    return any(
+        changes.get(key) and not _same(changes[key], value, tz)
+        for key, value in zip(("dtstart", "dtend"), times, strict=True)
+    )
+
+
 def clear_record(metadata: Metadata) -> None:
     """Remove what only a single occurrence may carry (ADR-0004)."""
     metadata.progress = PROGRESS_PLANNED
