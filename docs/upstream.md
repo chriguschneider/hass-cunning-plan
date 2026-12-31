@@ -153,6 +153,32 @@ There is no external service. The upstreams are Home Assistant core and the
     amendment of 2026-12-31). It picks the series component the store
     created by comparing the components before and after, so a fork with a
     new uid (16.0.0) works the same way.
+- **Measured 2026-12-31, ical 14.3.1** (#51; the tests in
+  `tests/test_series.py` that record through the actions, and the source of
+  `ical/store.py` and `ical/recur_adapter.py`). The entry above missed what a
+  file the integration wrote itself looks like:
+  - **`EventStore.edit` of one occurrence adds an `EXDATE`** for it to the
+    series, next to the new override: `_apply_edit` calls `delete` with the
+    recurrence id, which appends the `EXDATE`. Taking the overrides out
+    before a series edit therefore left the day excluded: "this and future"
+    anchored on it failed with "No existing item with uid/recurrence_id",
+    and a planned occurrence moved on its own lost its day instead of
+    following the new series.
+  - **The timeline hides an occurrence by its override alone**:
+    `merge_and_expand_items` drops every instance whose recurrence id an
+    override of the same uid carries, `EXDATE` or not. A component with
+    `RECURRENCE-ID` *and* `RRULE` (a split-off part) is expanded like a
+    series; its own recurrence id hides nothing.
+  - "This and future" from the **last** occurrence of a `COUNT` series with
+    a later time counts down to 0 in the store, before a fix-up afterwards
+    could correct it.
+  - The integration no longer calls `EventStore.edit` for a series edit at
+    all: `series.py` splits, moves and merges the components itself and
+    sets `COUNT`, `UNTIL`, `DTEND` and `EXDATE`, so the result does not
+    depend on the library version. A split-off part keeps the uid and gets
+    `RECURRENCE-ID` and `RRULE`, as 14.x writes it; "all" after such a split
+    is handled now (ADR-0004 amendment of 2026-12-31). Single occurrences
+    and deletes still go through the store.
 
 ## Test harness
 

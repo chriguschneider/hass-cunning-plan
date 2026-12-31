@@ -76,6 +76,13 @@ An edit of a series must not touch what is recorded. An occurrence is
   recurrence. The series gets an `EXDATE` for its new occurrence on the same
   local day, so the day does not show up twice. Planned occurrences moved on
   their own follow the new series, as in other calendars.
+- **An `EXDATE` on the day of an override means "replaced"**, not
+  "deleted". An `EXDATE` without an override means the user deleted that
+  day, and it stays deleted, also after the series moved.
+- **"All" applies to every part of a split series.** Title, description,
+  type and fields go to each part; new times move each part to the new time
+  of day; a new repetition gives one series from the first day on, and the
+  later parts are absorbed.
 - **Deleting is different.** Deleting a series, or "this and future", deletes
   the recorded occurrences in that range too: the user asked for it.
 - The same rules hold for the actions, the card and Home Assistant's own

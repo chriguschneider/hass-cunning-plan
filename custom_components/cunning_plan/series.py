@@ -2,9 +2,15 @@
 
 The amendment of 2026-12-31 says what happens to occurrences that have their
 own component (an override, ``RECURRENCE-ID`` without ``RRULE``) when their
-series changes. ical's ``EventStore`` treats them differently per version
-(docs/upstream.md), so they are taken out of the calendar before the store
-edits the series, and put back, detached or dropped here afterwards.
+series changes. ical's ``EventStore.edit`` treats series edits differently
+per version and loses days on 14.x (docs/upstream.md), so a series edit
+builds the new components here and never goes through the store.
+
+A series is every component of its uid: one or more parts with an ``RRULE``
+(a "this and future" edit splits off a part with ``RECURRENCE-ID`` and
+``RRULE``, as ical 14.x does) and the overrides. An ``EXDATE`` of a part on
+the day of an override means "replaced by the override"; any other
+``EXDATE`` means the user deleted that day.
 
 Imports nothing from Home Assistant; every time is compared as floating
 local time, like the store keeps them.
@@ -13,14 +19,14 @@ local time, like the store keeps them.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from datetime import date, datetime, time, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from ical.calendar import Calendar
 from ical.event import Event
 from ical.exceptions import CalendarParseError
-from ical.store import EventStore, EventStoreError
-from ical.types import Range, RecurrenceId
+from ical.store import EventStoreError
+from ical.types import Range, Recur, RecurrenceId
 from ical.util import uid_factory
 
 from .model import (
@@ -40,6 +46,9 @@ RECORDED = frozenset({PROGRESS_RUNNING, PROGRESS_DONE, PROGRESS_SKIPPED})
 # it when the series keeps its times (ADR-0004): title and description; type
 # and fields come through the metadata.
 _ANCHOR_KEYS = ("summary", "description")
+
+# Keys of ``changes`` that reschedule; everything else is copied to each part.
+_SCHEDULE_KEYS = ("dtstart", "dtend", "rrule")
 
 
 class UnreadableSeriesMetadataError(Exception):
@@ -69,117 +78,125 @@ def edit_series(
 
     ``changes`` are the keyword arguments of an ical ``Event``, with times
     already floating local. ``change_metadata`` edits a copy of the series'
-    metadata in place. Raises ``EventStoreError`` from the store and
+    metadata in place. Raises ``EventStoreError`` and
     ``UnreadableSeriesMetadataError``; the calendar is unchanged then.
     """
+    del recurrence_range  # every caller only gets here for a series range
     components = [e for e in calendar.events if e.uid == uid]
-    parts = [e for e in components if e.rrule is not None]
+    parts = sorted(
+        (e for e in components if e.rrule is not None), key=lambda e: _start(e, tz)
+    )
+    if not parts:
+        raise EventStoreError(f"No series with uid {uid}")
     overrides = [e for e in components if e.rrule is None and e.recurrence_id]
+    replaced = {_rid_start(str(o.recurrence_id), tz) for o in overrides}
+
     anchor_start = None if recurrence_id is None else _rid_start(recurrence_id, tz)
-    part = _part_for(parts, anchor_start, tz)
     anchor = next(
-        (o for o in overrides if recurrence_id and o.recurrence_id == recurrence_id),
+        (
+            o
+            for o in overrides
+            if anchor_start is not None
+            and _rid_start(str(o.recurrence_id), tz) == anchor_start
+        ),
         None,
     )
-    in_scope = [
-        o
-        for o in overrides
-        if anchor_start is None or _rid_start(str(o.recurrence_id), tz) >= anchor_start
-    ]
 
-    new_times = _new_times(changes, part, recurrence_id, anchor, tz)
-    new_rrule = (
-        (rrule := changes.get("rrule")) is not None
-        and part.rrule is not None
-        and rrule.as_rrule_str() != part.rrule.as_rrule_str()
-    )
-    reschedules = new_times or new_rrule
-
-    store_changes = dict(changes)
-    if not new_times:
-        # The panel always sends times: of a moved occurrence they would move
-        # the whole rest of the series.
-        store_changes.pop("dtstart", None)
-        store_changes.pop("dtend", None)
-    new_whole_rrule = None
-    if not new_rrule:
-        store_changes.pop("rrule", None)
-    elif recurrence_id is None:
-        # ical 14.x refuses a new RRULE for the whole series (docs/upstream.md);
-        # it is set on the edited series below instead.
-        new_whole_rrule = store_changes.pop("rrule")
-    if change_metadata is not None:
-        store_changes["extras"] = _changed_extras(part, change_metadata)
-
-    # Days excluded in the edited range stay excluded when the times move.
-    excluded_days = [
-        day
-        for day in (_local(value, tz).date() for value in part.exdate)
-        if anchor_start is None or day >= anchor_start.date()
-    ]
-
-    count = None if new_rrule else _count_from(part, anchor_start, tz)
-
-    snapshot = list(calendar.events)
-    copies = {id(e): e.model_copy(deep=True) for e in components}
-    try:
-        _replace(calendar, [e for e in calendar.events if id(e) not in _ids(overrides)])
-        known = _ids(calendar.events)
-        EventStore(calendar).edit(
-            uid,
-            Event(**store_changes),
-            recurrence_id=recurrence_id,
-            recurrence_range=recurrence_range,
+    # The part the edit refers to and its occurrence that the given times
+    # describe: the anchor, or the first occurrence for "all".
+    if anchor_start is None:
+        reference = parts[0]
+        first = _rid_start(_rid_for(reference.dtstart), tz)
+        shown = next(
+            (o for o in overrides if _rid_start(str(o.recurrence_id), tz) == first),
+            None,
         )
-        new_parts = [
-            e for e in calendar.events if id(e) not in known and e.rrule is not None
-        ]
-        if not new_parts:
-            raise EventStoreError(f"Editing the series {uid} left no series")
-        # "This and future" may fork a part with a new uid (ical 16); the
-        # latest new part is the one that holds the edited range.
-        target = max(new_parts, key=lambda e: _part_start(e, tz))
-        if new_whole_rrule is not None:
-            target.rrule = new_whole_rrule.model_copy(deep=True)
-        elif count is not None and target.rrule is not None and target.rrule.count:
-            target.rrule.count = count
-        if new_times and changes.get("dtend") and target.dtend is not None:
-            # ical 14.x realigns the end of "this and future" to the old
-            # duration and drops the new end (docs/upstream.md).
-            target.dtend = changes["dtend"]
-
-        for override in overrides:
-            if id(override) not in _ids(in_scope):
-                calendar.events.append(override)
-            elif not reschedules:
-                calendar.events.append(
-                    _kept(
-                        override,
-                        target.uid,
-                        override is anchor,
-                        changes,
-                        change_metadata,
-                    )
+        anchor_value: datetime | date = reference.dtstart
+    else:
+        reference = _part_for(parts, anchor_start, tz)
+        shown = anchor
+        found = _instance_at(reference, anchor_start, tz)
+        if found is None:
+            if anchor is None:
+                raise EventStoreError(
+                    f"No existing item with uid/recurrence_id: {uid}/{recurrence_id}"
                 )
+            found = _like(anchor_start, reference.dtstart, tz)
+        anchor_value = found
+
+    new_times = _new_times(changes, reference, anchor_value, shown, tz)
+    rrule = changes.get("rrule") or None
+    new_rrule = (
+        rrule is not None
+        and reference.rrule is not None
+        and rrule.as_rrule_str() != reference.rrule.as_rrule_str()
+    )
+
+    # Split the part that holds the anchor; ``scope`` is what the edit changes.
+    before: list[Event] = []
+    scope = parts
+    if anchor_start is not None and anchor_start > _start(parts[0], tz):
+        index = next(i for i, p in enumerate(parts) if p is reference)
+        before = parts[:index]
+        scope = parts[index + 1 :]
+        head, tail = _split(reference, anchor_value, anchor_start, tz)
+        if head is not None:
+            before.append(head)
+        if tail is not None:
+            scope.insert(0, tail)
+        if not scope:
+            raise EventStoreError(f"Nothing of the series {uid} from {recurrence_id}")
+
+    def in_scope(override: Event) -> bool:
+        return (
+            anchor_start is None
+            or _rid_start(str(override.recurrence_id), tz) >= anchor_start
+        )
+
+    properties = {k: v for k, v in changes.items() if k not in _SCHEDULE_KEYS}
+    edited = [_with_properties(p, properties, change_metadata) for p in scope]
+    kept: list[Event] = []
+    if not (new_times or new_rrule):
+        for override in overrides:
+            if in_scope(override):
+                override = _kept(override, override is anchor, changes, change_metadata)
+            kept.append(override)
+    else:
+        # Days the user deleted stay deleted; replaced ones show the series
+        # again unless their record is kept as a single event.
+        excluded = {
+            _local(value, tz).date()
+            for part in scope
+            for value in part.exdate
+            if _local(value, tz) not in replaced
+        }
+        if new_rrule:
+            assert rrule is not None
+            first_part = edited[0]
+            if new_times:
+                first_part = _moved([first_part], changes, tz)[0]
+            edited = [first_part.copy_and_validate(update={"rrule": rrule})]
+        else:
+            edited = _moved(edited, changes, tz)
+        for override in overrides:
+            if not in_scope(override):
+                kept.append(override)
             elif _recorded(override):
-                calendar.events.append(
+                kept.append(
                     override.copy_and_validate(
                         update={"uid": uid_factory(), "recurrence_id": None}
                     )
                 )
-                _exclude_day(
-                    target,
-                    _rid_start(str(override.recurrence_id), tz).date(),
-                    tz,
-                )
+                excluded.add(_rid_start(str(override.recurrence_id), tz).date())
             # A planned occurrence moved on its own follows the new series.
-        if reschedules:
-            for day in excluded_days:
-                _exclude_day(target, day, tz)
-        _clear_series_records(calendar, {uid, target.uid})
-    except BaseException:
-        _replace(calendar, [copies.get(id(e), e) for e in snapshot])
-        raise
+        edited = [
+            part.copy_and_validate(update={"exdate": _on_days(part, excluded, tz)})
+            for part in edited
+        ]
+
+    result = [*before, *edited, *kept]
+    _clear_series_records(result)
+    _replace_components(calendar, components, result)
 
 
 def delete_series_range(
@@ -191,18 +208,15 @@ def delete_series_range(
     named occurrence itself; later ones would stay as orphans.
     """
     start = _rid_start(recurrence_id, tz)
-    _replace(
-        calendar,
-        [
-            e
-            for e in calendar.events
-            if not (
-                e.uid == uid
-                and e.recurrence_id
-                and _rid_start(str(e.recurrence_id), tz) >= start
-            )
-        ],
-    )
+    calendar.events[:] = [
+        e
+        for e in calendar.events
+        if not (
+            e.uid == uid
+            and e.recurrence_id
+            and _rid_start(str(e.recurrence_id), tz) >= start
+        )
+    ]
 
 
 def clear_record(metadata: Metadata) -> None:
@@ -211,6 +225,17 @@ def clear_record(metadata: Metadata) -> None:
     metadata.reason = None
     metadata.planned_start = None
     metadata.planned_end = None
+
+
+def _with_properties(
+    part: Event,
+    properties: Mapping[str, Any],
+    change_metadata: Callable[[Metadata], None] | None,
+) -> Event:
+    update = dict(properties)
+    if change_metadata is not None:
+        update["extras"] = _changed_extras(part, change_metadata)
+    return part.copy_and_validate(update=update) if update else part
 
 
 def _changed_extras(
@@ -228,33 +253,30 @@ def _changed_extras(
 
 def _kept(
     override: Event,
-    uid: str,
     is_anchor: bool,
     changes: Mapping[str, Any],
     change_metadata: Callable[[Metadata], None] | None,
 ) -> Event:
-    """The override as it was, linked to the series that now holds its day."""
-    update: dict[str, Any] = {}
-    if override.uid != uid:
-        update["uid"] = uid
-    if is_anchor:
-        update.update({k: changes[k] for k in _ANCHOR_KEYS if k in changes})
-        metadata = read_metadata(override.extras)
-        if change_metadata is not None and metadata is not None:
-            record = (
-                metadata.progress,
-                metadata.reason,
-                metadata.planned_start,
-                metadata.planned_end,
-            )
-            change_metadata(metadata)
-            (
-                metadata.progress,
-                metadata.reason,
-                metadata.planned_start,
-                metadata.planned_end,
-            ) = record
-            update["extras"] = replace_metadata(override.extras, metadata)
+    """The override as it was; the anchor also takes title and type."""
+    if not is_anchor:
+        return override
+    update: dict[str, Any] = {k: changes[k] for k in _ANCHOR_KEYS if k in changes}
+    metadata = read_metadata(override.extras)
+    if change_metadata is not None and metadata is not None:
+        record = (
+            metadata.progress,
+            metadata.reason,
+            metadata.planned_start,
+            metadata.planned_end,
+        )
+        change_metadata(metadata)
+        (
+            metadata.progress,
+            metadata.reason,
+            metadata.planned_start,
+            metadata.planned_end,
+        ) = record
+        update["extras"] = replace_metadata(override.extras, metadata)
     return override.copy_and_validate(update=update) if update else override
 
 
@@ -266,9 +288,9 @@ def _recorded(event: Event) -> bool:
     return metadata.progress in RECORDED
 
 
-def _clear_series_records(calendar: Calendar, uids: set[str]) -> None:
-    for event in calendar.events:
-        if event.uid not in uids or event.rrule is None:
+def _clear_series_records(events: list[Event]) -> None:
+    for event in events:
+        if event.rrule is None:
             continue
         metadata = read_metadata(event.extras)
         if metadata is None or (
@@ -282,68 +304,167 @@ def _clear_series_records(calendar: Calendar, uids: set[str]) -> None:
         event.extras = replace_metadata(event.extras, metadata)
 
 
-def _count_from(part: Event, anchor_start: datetime | None, tz: tzinfo) -> int | None:
-    """The ``COUNT`` a "this and future" part needs to keep every occurrence.
+def _split(
+    part: Event, anchor_value: datetime | date, anchor_start: datetime, tz: tzinfo
+) -> tuple[Event | None, Event | None]:
+    """Cut ``part`` before the anchor: the head keeps the earlier days.
 
-    ical 14.x subtracts every occurrence before the part's *new* start, so a
-    later time loses the last night (docs/upstream.md). ``None`` when there
-    is nothing to correct.
+    ``COUNT`` and ``UNTIL`` are set here so that both halves together hold
+    exactly the occurrences of ``part``; ical 14.x miscounts when the new
+    start is later (docs/upstream.md).
     """
-    if (
-        anchor_start is None
-        or part.rrule is None
-        or not part.rrule.count
-        or part.dtstart is None
-    ):
-        return None
-    before = 0
-    for value in part.rrule.as_rrule(part.dtstart):
+    assert part.rrule is not None
+    earlier = []
+    for value in _instances(part):
         if _local(value, tz) >= anchor_start:
             break
-        before += 1
-    return part.rrule.count - before if part.rrule.count > before else None
+        earlier.append(value)
+    if not earlier:
+        return None, part
+    rrule = part.rrule
+    if rrule.count:
+        head_rrule = rrule.model_copy(update={"count": len(earlier), "until": None})
+        rest = rrule.count - len(earlier)
+        tail_rrule = rrule.model_copy(update={"count": rest}) if rest > 0 else None
+    else:
+        last = earlier[-1]
+        if isinstance(last, datetime) and last.tzinfo is not None:
+            last = last.astimezone(UTC)
+        head_rrule = rrule.model_copy(update={"until": last})
+        tail_rrule = rrule.model_copy()
+    head = part.copy_and_validate(
+        update={
+            "rrule": head_rrule,
+            "exdate": [x for x in part.exdate if _local(x, tz) < anchor_start],
+        }
+    )
+    if tail_rrule is None or (
+        rrule.until is not None and _local(rrule.until, tz) < anchor_start
+    ):
+        return head, None
+    update: dict[str, Any] = {
+        "dtstart": anchor_value,
+        "recurrence_id": _rid_for(anchor_value),
+        "rrule": tail_rrule,
+        "exdate": [x for x in part.exdate if _local(x, tz) >= anchor_start],
+    }
+    if part.dtend is not None:
+        update["dtend"] = anchor_value + part.computed_duration
+    return head, part.copy_and_validate(update=update)
 
 
-def _exclude_day(series: Event, day: date, tz: tzinfo) -> None:
-    """Add an ``EXDATE`` for every occurrence of ``series`` on a local day."""
-    occurrences = series.as_rrule() or ()
+def _moved(parts: list[Event], changes: Mapping[str, Any], tz: tzinfo) -> list[Event]:
+    """Move every part to the new time of day; the first to the given times.
+
+    The day offset and the time of day come from the first part, so a part
+    split off earlier keeps its own days.
+    """
+    reference = parts[0]
+    old_start = _plain(reference.dtstart, tz)
+    new_start = changes.get("dtstart") or old_start
+    new_end = changes.get("dtend") or new_start + reference.computed_duration
+    if isinstance(new_start, datetime) != isinstance(new_end, datetime):
+        raise EventStoreError("Start and end must both be dates or both times")
+    duration = new_end - new_start
+    day_offset = _day(new_start) - _day(old_start)
+    moved = []
+    for part in parts:
+        start = _plain(part.dtstart, tz)
+        if isinstance(new_start, datetime):
+            value: datetime | date = datetime.combine(
+                _day(start) + day_offset, new_start.time()
+            )
+        else:
+            value = _day(start) + day_offset
+        shift = _as_datetime(value) - _as_datetime(start)
+        if isinstance(value, datetime) and isinstance(part.dtstart, datetime):
+            value = _like(value, part.dtstart, tz)
+        update: dict[str, Any] = {"dtstart": value}
+        if part.recurrence_id:
+            update["recurrence_id"] = _rid_for(value)
+        if part.dtend is not None or part.duration is None:
+            update["dtend"] = value + duration
+        else:
+            update["duration"] = duration
+        if part.rrule is not None and part.rrule.until is not None:
+            update["rrule"] = part.rrule.model_copy(
+                update={"until": _shifted_until(part.rrule, value, shift, tz)}
+            )
+        moved.append(part.copy_and_validate(update=update))
+    return moved
+
+
+def _shifted_until(
+    rrule: Recur, start: datetime | date, shift: timedelta, tz: tzinfo
+) -> datetime | date:
+    """``UNTIL`` moved with the start, so it keeps the same days."""
+    until = rrule.until
+    assert until is not None
+    if not isinstance(start, datetime):
+        return _day(_as_datetime(_plain(until, tz)) + shift)
+    if isinstance(until, datetime):
+        return until + shift
+    value = datetime.combine(until, time()) + shift
+    if start.tzinfo is not None:
+        return value.replace(tzinfo=tz).astimezone(UTC)
+    return value
+
+
+def _on_days(part: Event, days: set[date], tz: tzinfo) -> list[datetime | date]:
+    """Every occurrence of ``part`` on one of the local ``days``."""
+    if not days:
+        return []
+    last = max(days)
     found = []
-    for value in occurrences:
-        current = _local(value, tz).date()
-        if current > day:
+    for value in _instances(part):
+        day = _local(value, tz).date()
+        if day > last:
             break
-        if current == day:
+        if day in days:
             found.append(value)
-    series.exdate.extend(found)
+    return found
+
+
+def _instances(part: Event) -> Iterable[datetime | date]:
+    """The occurrences of ``part`` before ``EXDATE`` takes any out."""
+    return part.model_copy(update={"exdate": []}).as_rrule() or ()
+
+
+def _instance_at(part: Event, start: datetime, tz: tzinfo) -> datetime | date | None:
+    for value in _instances(part):
+        local = _local(value, tz)
+        if local == start:
+            return value
+        if local > start:
+            return None
+    return None
 
 
 def _new_times(
     changes: Mapping[str, Any],
     part: Event,
-    recurrence_id: str | None,
-    anchor: Event | None,
+    occurrence: datetime | date,
+    shown: Event | None,
     tz: tzinfo,
 ) -> bool:
-    """Whether the given start/end differ from what the edited one shows."""
+    """Whether the given start/end differ from what the edited one shows.
+
+    The panel always sends times; of a moved occurrence they would move the
+    whole rest of the series.
+    """
     given = {k: changes[k] for k in ("dtstart", "dtend") if changes.get(k)}
     if not given:
         return False
-    shown: list[tuple[Any, Any]] = []
-    if recurrence_id is None:
-        shown.append((part.dtstart, part.dtstart + part.computed_duration))
-    else:
-        start = _rid_value(recurrence_id)
-        if start is not None:
-            shown.append((start, start + part.computed_duration))
-        if anchor is not None:
-            shown.append((anchor.dtstart, anchor.dtstart + anchor.computed_duration))
+    pairs: list[tuple[Any, Any]] = [(occurrence, occurrence + part.computed_duration)]
+    if shown is not None:
+        pairs.append((shown.dtstart, shown.dtstart + shown.computed_duration))
     return not any(
         all(
             _same(given[key], value, tz)
             for key, value in zip(("dtstart", "dtend"), pair, strict=True)
             if key in given
         )
-        for pair in shown
+        for pair in pairs
     )
 
 
@@ -353,19 +474,21 @@ def _same(a: Any, b: Any, tz: tzinfo) -> bool:
     return _local(a, tz) == _local(b, tz)
 
 
-def _part_for(parts: list[Event], anchor_start: datetime | None, tz: tzinfo) -> Event:
-    """The series component that holds the edited occurrence."""
-    ordered = sorted(parts, key=lambda e: _part_start(e, tz))
-    if anchor_start is None:
-        return next((e for e in ordered if e.recurrence_id is None), ordered[0])
-    holding = [e for e in ordered if _part_start(e, tz) <= anchor_start]
-    return holding[-1] if holding else ordered[0]
+def _part_for(parts: list[Event], anchor_start: datetime, tz: tzinfo) -> Event:
+    """The series part that holds the edited occurrence."""
+    holding = [e for e in parts if _start(e, tz) <= anchor_start]
+    return holding[-1] if holding else parts[0]
 
 
-def _part_start(event: Event, tz: tzinfo) -> datetime:
-    if event.recurrence_id:
-        return _rid_start(str(event.recurrence_id), tz)
+def _start(event: Event, tz: tzinfo) -> datetime:
     return _local(event.dtstart, tz)
+
+
+def _rid_for(value: datetime | date) -> str:
+    """The recurrence id ical gives an occurrence: floating, as on the wall."""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None).strftime("%Y%m%dT%H%M%S")
+    return value.strftime("%Y%m%d")
 
 
 def _rid_value(recurrence_id: str) -> datetime | date | None:
@@ -391,9 +514,36 @@ def _local(value: datetime | date, tz: tzinfo) -> datetime:
     return datetime.combine(value, time())
 
 
-def _ids(events: Iterable[Event]) -> set[int]:
-    return {id(e) for e in events}
+def _plain(value: datetime | date, tz: tzinfo) -> datetime | date:
+    """A date stays a date; a datetime becomes naive local."""
+    return _local(value, tz) if isinstance(value, datetime) else value
 
 
-def _replace(calendar: Calendar, events: list[Event]) -> None:
+def _as_datetime(value: datetime | date) -> datetime:
+    return value if isinstance(value, datetime) else datetime.combine(value, time())
+
+
+def _day(value: datetime | date) -> date:
+    return value.date() if isinstance(value, datetime) else value
+
+
+def _like(value: datetime, template: datetime | date, tz: tzinfo) -> datetime | date:
+    """A naive local ``value`` in the form of ``template``."""
+    if not isinstance(template, datetime):
+        return value.date()
+    if template.tzinfo is None:
+        return value
+    return value.replace(tzinfo=tz).astimezone(template.tzinfo)
+
+
+def _replace_components(calendar: Calendar, old: list[Event], new: list[Event]) -> None:
+    """Swap the series' components in place of the first of them."""
+    old_ids = {id(e) for e in old}
+    events: list[Event] = []
+    for event in calendar.events:
+        if id(event) not in old_ids:
+            events.append(event)
+        elif new:
+            events.extend(new)
+            new = []
     calendar.events[:] = events
