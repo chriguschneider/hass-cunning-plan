@@ -43,6 +43,7 @@ from .const import (
 )
 from .lifecycle import Change, ProgressChange, as_datetime
 from .model import (
+    PROGRESS_PLANNED,
     Metadata,
     TypedEvent,
     find_metadata_property,
@@ -283,10 +284,35 @@ class CunningPlanEntity(CalendarEntity):
     async def async_create_typed_event(
         self, event: dict[str, Any], metadata: Metadata | None
     ) -> str:
-        """Add an event with its metadata and return its uid."""
+        """Add an event with its metadata and return its uid.
+
+        A typed single event created as already recorded tells the
+        progress_changed triggers, as ``start_event`` does when nothing was
+        planned; a planned or untyped one, or a series, tells nothing.
+        """
         extras = replace_metadata([], metadata) if metadata else []
         new_event = _parse_event(event, extras=extras)
-        await self._async_change(lambda calendar: EventStore(calendar).add(new_event))
+        progress: list[ProgressChange] = []
+        recorded = (
+            metadata is not None
+            and metadata.event_type is not None
+            and metadata.progress != PROGRESS_PLANNED
+            and new_event.rrule is None
+        )
+
+        def change(calendar: Calendar) -> None:
+            EventStore(calendar).add(new_event)
+            if not recorded or metadata is None:
+                return
+            added = Occurrences(calendar, self._typed_event).get(new_event.uid, None)
+            progress.append(
+                ProgressChange(
+                    event=added, from_progress=None, to_progress=metadata.progress
+                )
+            )
+
+        await self._async_change(change)
+        self._send_progress(progress)
         return new_event.uid
 
     async def async_update_typed_event(

@@ -624,6 +624,114 @@ async def test_progress_changed_for_a_new_running_event_and_update(
     ]
 
 
+@pytest.mark.parametrize(
+    ("progress", "reported", "starts"),
+    [
+        (None, [], True),
+        ("planned", [], True),
+        ("running", [(None, "running")], True),
+        ("done", [(None, "done")], True),
+        ("skipped", [(None, "skipped")], False),
+    ],
+)
+async def test_create_event_with_a_progress(
+    hass: HomeAssistant,
+    attach: Attach,
+    freezer,
+    progress: str | None,
+    reported: list[tuple[str | None, str]],
+    starts: bool,
+) -> None:
+    """A new recorded event reports its progress like start_event does."""
+    changed = await attach("progress_changed")
+    started = await attach("event_started")
+
+    data = {} if progress is None else {"progress": progress}
+    uid = await _mowing(hass, **data)
+    assert [(c["from_progress"], c["to_progress"]) for c in changed] == reported
+    if reported:
+        assert changed[0]["calendar_event"]["uid"] == uid
+        assert changed[0]["calendar_event"]["progress"] == progress
+
+    await _at(hass, freezer, "2027-01-12T09:00:00+00:00")
+    assert _uids(started) == ([uid] if starts else [])
+    assert len(changed) == len(reported)
+
+
+async def test_create_untyped_or_series_with_a_progress_reports_nothing(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    """Only a typed single event carries a record worth reporting."""
+    changed = await attach("progress_changed", [ALEX, SAM])
+
+    await _call(
+        hass,
+        "create_event",
+        SAM,
+        summary="Dentist",
+        start_date_time="2027-01-12 07:00:00",
+        end_date_time="2027-01-12 07:30:00",
+        progress="done",
+    )
+    await _mowing(hass, rrule="FREQ=DAILY;COUNT=3", progress="running")
+    await hass.async_block_till_done()
+
+    assert changed == []
+
+
+async def test_back_to_planned_fires_at_the_new_start_only(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    """Back to planned drops the old plan; it no longer holds the edge."""
+    uid = await _mowing(hass)
+    started = await attach("event_started")
+
+    await _call(hass, "start_event", uid=uid)  # early, at 08:00: fires at once
+    await hass.async_block_till_done()
+    assert _uids(started) == [uid]
+
+    await _call(hass, "update_event", uid=uid, progress="planned")
+    await _call(
+        hass,
+        "update_event",
+        uid=uid,
+        start_date_time="2027-01-14 09:00:00",
+        end_date_time="2027-01-14 10:00:00",
+    )
+    await hass.async_block_till_done()
+
+    await _at(hass, freezer, "2027-01-14T08:59:00+00:00")
+    assert _uids(started) == [uid]
+    await _at(hass, freezer, "2027-01-14T09:00:00+00:00")
+    assert _uids(started) == [uid, uid]
+    assert started[1]["calendar_event"]["progress"] == "planned"
+
+
+async def test_deleted_event_does_not_fire(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    uid = await _mowing(hass)
+    started = await attach("event_started")
+
+    await _call(hass, "delete_event", uid=uid)
+    await _at(hass, freezer, "2027-01-12T12:00:00+00:00")
+    assert started == []
+
+
+async def test_deleted_occurrence_does_not_fire(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    uid = await _mowing(hass, rrule="FREQ=DAILY;COUNT=3")
+    started = await attach("event_started")
+
+    await _call(hass, "delete_event", uid=uid, recurrence_id="20270113T090000")
+    await _at(hass, freezer, "2027-01-14T12:00:00+00:00")
+    assert [c["calendar_event"]["recurrence_id"] for c in started] == [
+        "20270112T090000",
+        "20270114T090000",
+    ]
+
+
 async def test_progress_changed_for_one_occurrence(
     hass: HomeAssistant, attach: Attach, freezer
 ) -> None:

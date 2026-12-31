@@ -9,20 +9,25 @@ reading never is.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
+from homeassistant.const import ATTR_ENTITY_ID, ENTITY_MATCH_ALL, ENTITY_MATCH_NONE
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import (
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_extract_entity_ids
@@ -43,7 +48,13 @@ from .const import (
     KIND_PERSON,
     KIND_TEXT,
 )
-from .model import PROGRESS_RUNNING, PROGRESS_VALUES, Metadata, TypedEvent
+from .model import (
+    PROGRESS_PLANNED,
+    PROGRESS_RUNNING,
+    PROGRESS_VALUES,
+    Metadata,
+    TypedEvent,
+)
 
 if TYPE_CHECKING:
     from .calendar import CunningPlanEntity, Occurrences
@@ -227,13 +238,49 @@ def _listing(values: Any) -> str:
     return ", ".join(sorted(str(value) for value in values)) or "-"
 
 
-async def _async_targets(call: ServiceCall) -> list[CunningPlanEntity]:
-    """Return the loaded calendar entities the call targets."""
+async def _async_entity_permission(
+    call: ServiceCall,
+) -> Callable[[str, str], bool] | None:
+    """Return the caller's entity check, ``None`` if everything is allowed.
+
+    Like core's entity services: a call without a user (an automation) and
+    an admin may do everything; an unknown user may do nothing.
+    """
+    if not (user_id := call.context.user_id):
+        return None
+    user = await call.hass.auth.async_get_user(user_id)
+    if user is None:
+        raise UnknownUser(context=call.context, user_id=user_id)
+    if user.is_admin:
+        return None
+    return user.permissions.check_entity
+
+
+async def _async_targets(
+    call: ServiceCall, policy: str = POLICY_CONTROL
+) -> list[CunningPlanEntity]:
+    """Return the loaded calendar entities the call targets.
+
+    Writing actions need ``POLICY_CONTROL``, reading ones ``POLICY_READ``.
+    As in core, every calendar the call names, or reaches through an area or
+    a device, must be permitted; checked before anything else is said about
+    it.
+    """
+    check = await _async_entity_permission(call)
     loaded: Mapping[str, CunningPlanEntity] = call.hass.data.get(DATA_ENTITIES, {})
-    explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or []))
-    for entity_id in sorted(explicit - {"all", "none"} - loaded.keys()):
-        raise _error("calendar_not_loaded", entity_id=entity_id)
+    explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or [])) - {
+        ENTITY_MATCH_ALL,
+        ENTITY_MATCH_NONE,
+    }
     entity_ids = await async_extract_entity_ids(call)
+    if check is not None:
+        for entity_id in sorted(explicit | (entity_ids & loaded.keys())):
+            if not check(entity_id, policy):
+                raise Unauthorized(
+                    context=call.context, entity_id=entity_id, permission=policy
+                )
+    for entity_id in sorted(explicit - loaded.keys()):
+        raise _error("calendar_not_loaded", entity_id=entity_id)
     targets = [loaded[entity_id] for entity_id in sorted(entity_ids & loaded.keys())]
     if not targets:
         raise _error("no_calendar_targeted")
@@ -241,7 +288,7 @@ async def _async_targets(call: ServiceCall) -> list[CunningPlanEntity]:
 
 
 async def _async_single_target(call: ServiceCall) -> CunningPlanEntity:
-    targets = await _async_targets(call)
+    targets = await _async_targets(call, POLICY_CONTROL)
     if len(targets) != 1:
         raise _error("single_calendar_required")
     return targets[0]
@@ -435,7 +482,7 @@ async def _async_get_events(call: ServiceCall) -> ServiceResponse:
     else:
         end = start + data.get(ATTR_DURATION, DEFAULT_GET_EVENTS_DURATION)
     response: dict[str, Any] = {}
-    for entity in await _async_targets(call):
+    for entity in await _async_targets(call, POLICY_READ):
         events = await entity.async_get_events(call.hass, start, end)
         response[entity.entity_id] = {
             "events": [_event_to_dict(e) for e in events if _matches(e, data)]
@@ -493,6 +540,12 @@ async def _async_update_event(call: ServiceCall) -> None:
             metadata.progress = data[ATTR_PROGRESS]
         if ATTR_REASON in data:
             metadata.reason = data[ATTR_REASON]
+        if data.get(ATTR_PROGRESS) == PROGRESS_PLANNED:
+            # Back to planned: start and end are the plan again (ADR-0004,
+            # amendment 2026-12-31). A stale plan would keep the trigger edge.
+            metadata.planned_start = None
+            metadata.planned_end = None
+            metadata.reason = None
 
     await entity.async_update_typed_event(
         uid,
