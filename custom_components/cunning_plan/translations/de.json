@@ -26,12 +26,14 @@
             "icon": "Symbol",
             "color": "Farbe",
             "auto_done": "Gilt als erledigt, wenn er vorbei ist",
+            "daily_routine": "Alltag",
             "fields": "Felder"
           },
           "data_description": {
             "name": "Wird in der Karte und in Formularen angezeigt. Der Schlüssel wird einmal daraus erzeugt und ändert sich nicht, wenn du die Terminart umbenennst.",
             "color": "Farbe der Termine dieser Art in der Karte.",
             "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
+            "daily_routine": "Der Monat und die Liste der Karte fassen Termine dieser Art in einer Zeile zusammen.",
             "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
           }
         },
@@ -43,12 +45,14 @@
             "icon": "Symbol",
             "color": "Farbe",
             "auto_done": "Gilt als erledigt, wenn er vorbei ist",
+            "daily_routine": "Alltag",
             "fields": "Felder"
           },
           "data_description": {
             "name": "Wird in der Karte und in Formularen angezeigt. Der Schlüssel wird einmal daraus erzeugt und ändert sich nicht, wenn du die Terminart umbenennst.",
             "color": "Farbe der Termine dieser Art in der Karte.",
             "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
+            "daily_routine": "Der Monat und die Liste der Karte fassen Termine dieser Art in einer Zeile zusammen.",
             "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
           }
         }

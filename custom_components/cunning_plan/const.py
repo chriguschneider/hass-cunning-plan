@@ -16,6 +16,7 @@ CONF_NAME = "name"
 CONF_ICON = "icon"
 CONF_COLOR = "color"
 CONF_AUTO_DONE = "auto_done"
+CONF_DAILY_ROUTINE = "daily_routine"
 CONF_FIELDS = "fields"
 # One row of CONF_FIELDS: CONF_KEY, CONF_NAME and these two.
 CONF_KIND = "kind"

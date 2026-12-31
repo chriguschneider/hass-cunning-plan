@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from .const import (
     CONF_AUTO_DONE,
     CONF_COLOR,
+    CONF_DAILY_ROUTINE,
     CONF_FIELDS,
     CONF_ICON,
     CONF_KEY,
@@ -71,6 +72,7 @@ def _type_config(key: str, data: Any) -> dict[str, Any]:
         "icon": data.get(CONF_ICON),
         "color": data.get(CONF_COLOR),
         "auto_done": bool(data.get(CONF_AUTO_DONE)),
+        "daily_routine": bool(data.get(CONF_DAILY_ROUTINE)),
         "fields": [
             {
                 "key": row.get(CONF_KEY),

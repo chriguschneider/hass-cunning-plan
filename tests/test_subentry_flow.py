@@ -101,6 +101,7 @@ async def test_add_event_type(hass: HomeAssistant, entry: MockConfigEntry) -> No
         icon="mdi:sleep",
         color=[255, 136, 0],
         auto_done=True,
+        daily_routine=True,
         fields=SLEEP_FIELDS,
     )
 
@@ -110,6 +111,7 @@ async def test_add_event_type(hass: HomeAssistant, entry: MockConfigEntry) -> No
         "icon": "mdi:sleep",
         "color": "#ff8800",
         "auto_done": True,
+        "daily_routine": True,
         "fields": [
             {"key": "person", "name": "Person", "kind": "person", "options": []},
             {"key": "room", "name": "Room", "kind": "area", "options": []},
@@ -133,6 +135,7 @@ async def test_add_event_type_minimal(
         "key": "mowing",
         "name": "Mowing",
         "auto_done": False,
+        "daily_routine": False,
         "fields": [],
     }
 
@@ -194,6 +197,32 @@ async def test_reconfigure_form_shows_key_and_stored_values(
     }
     assert suggested["name"] == "Sleep"
     assert suggested["color"] == [255, 136, 0]
+
+
+async def test_reconfigure_shows_daily_routine_and_turns_it_off(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    sub = await _add_type(hass, entry, "School", daily_routine=True)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_EVENT_TYPE),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": sub.subentry_id},
+    )
+    suggested = {
+        str(marker): marker.description["suggested_value"]
+        for marker in result["data_schema"].schema
+        if marker.description
+    }
+    assert suggested["daily_routine"] is True
+
+    result = await _reconfigure(
+        hass,
+        entry,
+        SUBENTRY_EVENT_TYPE,
+        sub.subentry_id,
+        {"name": "School", "daily_routine": False},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.subentries[sub.subentry_id].data["daily_routine"] is False
 
 
 async def test_new_field_does_not_take_an_existing_key(
