@@ -87,6 +87,9 @@ An event type is shared by all calendars. Examples: *Sleep*, *School*,
 - a **name**, an **icon** and a **color**, shown in the card;
 - **Counts as done when it is over**: a planned event of this type reads as
   done once its end has passed, which suits things nobody reports (school);
+- **Daily routine**: events of this type repeat nearly every day, such as
+  getting up or school. The month and the list of the card sum them up in
+  one row (the card does not do this yet);
 - a list of **fields**. Each field has a name and a kind: *text*, *choice*
   (with its options), *person* or *area*.
 

@@ -38,6 +38,7 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
             name="Sleep",
             icon="mdi:sleep",
             color="#3f51b5",
+            daily_routine=True,
             fields=[
                 {"key": "person", "name": "Person", "kind": "person", "options": []},
                 {
@@ -97,6 +98,7 @@ async def test_config_returns_types_and_calendars(
             "icon": "mdi:sleep",
             "color": "#3f51b5",
             "auto_done": False,
+            "daily_routine": True,
             "fields": [
                 {"key": "person", "name": "Person", "kind": "person", "options": []},
                 {
@@ -113,6 +115,7 @@ async def test_config_returns_types_and_calendars(
             "icon": None,
             "color": None,
             "auto_done": True,
+            "daily_routine": False,
             "fields": [],
         },
     }

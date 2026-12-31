@@ -38,6 +38,9 @@ Eine Terminart gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
 - die Option **Gilt als erledigt, wenn er vorbei ist**: ein geplanter Termin
   dieser Art zählt als erledigt, sobald sein Ende erreicht ist. Das passt für
   Dinge, die niemand meldet (Schule);
+- die Option **Alltag**: Termine dieser Art wiederholen sich fast jeden Tag,
+  etwa Aufstehen oder Schule. Der Monat und die Liste der Karte fassen sie in
+  einer Zeile zusammen (die Karte tut das noch nicht);
 - eine Liste von **Feldern**. Jedes Feld hat einen Namen und eine Art: *Text*,
   *Auswahl* (mit Optionen), *Person* oder *Bereich*.
 

@@ -42,6 +42,7 @@ from homeassistant.util import slugify
 from .const import (
     CONF_AUTO_DONE,
     CONF_COLOR,
+    CONF_DAILY_ROUTINE,
     CONF_DEFAULT_TYPE,
     CONF_FIELDS,
     CONF_ICON,
@@ -388,6 +389,7 @@ def _event_type_schema(kind_labels: Mapping[str, str]) -> vol.Schema:
             vol.Optional(CONF_ICON): IconSelector(),
             vol.Optional(CONF_COLOR): ColorRGBSelector(),
             vol.Optional(CONF_AUTO_DONE, default=False): BooleanSelector(),
+            vol.Optional(CONF_DAILY_ROUTINE, default=False): BooleanSelector(),
             vol.Optional(CONF_FIELDS): field_rows_selector(kind_labels),
         }
     )
@@ -406,6 +408,7 @@ def _event_type_data(
     if (color := user_input.get(CONF_COLOR)) is not None:
         data[CONF_COLOR] = rgb_to_hex(color)
     data[CONF_AUTO_DONE] = bool(user_input.get(CONF_AUTO_DONE))
+    data[CONF_DAILY_ROUTINE] = bool(user_input.get(CONF_DAILY_ROUTINE))
     data[CONF_FIELDS] = fields
     return data, {}
 

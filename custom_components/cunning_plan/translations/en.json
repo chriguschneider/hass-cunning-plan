@@ -26,12 +26,14 @@
             "icon": "Icon",
             "color": "Color",
             "auto_done": "Counts as done when it is over",
+            "daily_routine": "Daily routine",
             "fields": "Fields"
           },
           "data_description": {
             "name": "Shown in the card and in forms. The key is generated from it once and does not change when you rename the type.",
             "color": "Color of this type's events in the card.",
             "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
+            "daily_routine": "The month and the list of the card sum up events of this type in one row.",
             "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
           }
         },
@@ -43,12 +45,14 @@
             "icon": "Icon",
             "color": "Color",
             "auto_done": "Counts as done when it is over",
+            "daily_routine": "Daily routine",
             "fields": "Fields"
           },
           "data_description": {
             "name": "Shown in the card and in forms. The key is generated from it once and does not change when you rename the type.",
             "color": "Color of this type's events in the card.",
             "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
+            "daily_routine": "The month and the list of the card sum up events of this type in one row.",
             "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
           }
         }
