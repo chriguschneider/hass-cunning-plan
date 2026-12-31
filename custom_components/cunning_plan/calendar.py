@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import logging
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta, tzinfo
@@ -27,7 +29,7 @@ from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.store import EventStore, EventStoreError
 from ical.timeline import Timeline, materialize_timeline
-from ical.types import Range, Recur, RecurrenceId
+from ical.types import Range, Recur
 
 from . import CunningPlanConfigEntry
 from .const import (
@@ -52,10 +54,17 @@ from .model import (
 )
 from .model import typed_event as build_typed_event
 from .series import (
+    SeriesDayError,
     UnreadableSeriesMetadataError,
-    delete_series_range,
+    WallClock,
+    delete_from,
+    delete_occurrence,
+    delete_series,
+    edit_occurrence,
     edit_series,
+    has_series,
     is_series_edit,
+    stored_event,
 )
 from .store import CalendarFileError, CalendarStore, calendar_path
 
@@ -114,6 +123,7 @@ class CunningPlanEntity(CalendarEntity):
         self._allowed_types: list[str] = list(subentry.data.get(CONF_TYPES) or [])
         self._store = store
         self._timeline: Timeline | None = None
+        self._wall_clock: WallClock | None = None
         self._revision = 0
         self._attr_name = subentry.data.get(CONF_NAME, subentry.title)
         self._attr_unique_id = subentry.subentry_id
@@ -122,11 +132,11 @@ class CunningPlanEntity(CalendarEntity):
     @property
     def event(self) -> TypedEvent | None:
         """Return the current or next upcoming event."""
-        if self._timeline is None:
+        if self._timeline is None or self._wall_clock is None:
             return None
         now = dt_util.now()
         if event := next(self._timeline.active_after(now), None):
-            return self._typed_event(event, now)
+            return self._typed_event(self._wall_clock(event), now)
         return None
 
     @property
@@ -146,10 +156,11 @@ class CunningPlanEntity(CalendarEntity):
 
         def events_in_range() -> list[TypedEvent]:
             now = dt_util.now()
+            wall_clock = WallClock(calendar.events, _tz())
             events = calendar.timeline_tz(start_date.tzinfo).overlapping(
                 start_date, end_date
             )
-            return [self._typed_event(event, now) for event in events]
+            return [self._typed_event(wall_clock(event), now) for event in events]
 
         return await hass.async_add_executor_job(events_in_range)
 
@@ -158,16 +169,20 @@ class CunningPlanEntity(CalendarEntity):
         if (calendar := self._store.calendar) is None:
             return
 
-        def get_timeline() -> Timeline:
+        def get_timeline() -> tuple[Timeline, WallClock]:
             now = dt_util.now()
-            return materialize_timeline(
+            timeline = materialize_timeline(
                 calendar.timeline_tz(now.tzinfo),
                 start=now,
                 stop=now + MAX_LOOKAHEAD_TIME,
                 max_number_of_events=MAX_LOOKAHEAD_EVENTS,
             )
+            return timeline, WallClock(calendar.events, _tz())
 
-        self._timeline = await self.hass.async_add_executor_job(get_timeline)
+        (
+            self._timeline,
+            self._wall_clock,
+        ) = await self.hass.async_add_executor_job(get_timeline)
 
     async def async_create_event(self, **kwargs: Any) -> None:
         """Add an event; without metadata it gets the calendar's default type."""
@@ -186,9 +201,9 @@ class CunningPlanEntity(CalendarEntity):
     ) -> None:
         """Change an event from the calendar panel.
 
-        The panel sends no ``extras``, and ``EventStore.edit`` keeps the
-        existing ones then (docs/upstream.md): type, fields and foreign
-        properties survive, also for one occurrence and this-and-future.
+        The panel sends no ``extras``, so the existing ones stay: type,
+        fields and foreign properties survive, also for one occurrence and
+        this-and-future.
         """
         new_event = _parse_event(event)
         changes = _event_kwargs(event)
@@ -201,8 +216,11 @@ class CunningPlanEntity(CalendarEntity):
                     changes,
                     recurrence_id=recurrence_id,
                     recurrence_range=_range(recurrence_range),
-                    tz=dt_util.get_default_time_zone(),
+                    tz=_tz(),
                 )
+                return
+            if recurrence_id is not None and has_series(calendar, uid):
+                edit_occurrence(calendar, uid, recurrence_id, changes, tz=_tz())
                 return
             EventStore(calendar).edit(
                 uid,
@@ -226,15 +244,18 @@ class CunningPlanEntity(CalendarEntity):
         """
 
         def change(calendar: Calendar) -> None:
-            EventStore(calendar).delete(
-                uid,
-                recurrence_id=recurrence_id,
-                recurrence_range=_range(recurrence_range),
-            )
-            if recurrence_id and _range(recurrence_range) is Range.THIS_AND_FUTURE:
-                delete_series_range(
-                    calendar, uid, recurrence_id, dt_util.get_default_time_zone()
+            if not has_series(calendar, uid):
+                EventStore(calendar).delete(
+                    uid,
+                    recurrence_id=recurrence_id,
+                    recurrence_range=_range(recurrence_range),
                 )
+            elif recurrence_id is None:
+                delete_series(calendar, uid)
+            elif _range(recurrence_range) is Range.THIS_AND_FUTURE:
+                delete_from(calendar, uid, recurrence_id, _tz())
+            else:
+                delete_occurrence(calendar, uid, recurrence_id, _tz())
 
         await self._async_change(change)
 
@@ -273,7 +294,7 @@ class CunningPlanEntity(CalendarEntity):
         unknown uid and ``UnreadableMetadataError`` if the event carries
         metadata this version cannot read: it must not be replaced.
         """
-        current = _stored_event(self._loaded_calendar(), uid, recurrence_id)
+        current = stored_event(self._loaded_calendar(), uid, recurrence_id, _tz())
         if (
             find_metadata_property(current.extras)
             and read_metadata(current.extras) is None
@@ -342,7 +363,7 @@ class CunningPlanEntity(CalendarEntity):
                         _event_kwargs(event),
                         recurrence_id=recurrence_id,
                         recurrence_range=_range(recurrence_range),
-                        tz=dt_util.get_default_time_zone(),
+                        tz=_tz(),
                         change_metadata=change_metadata,
                     )
                 except UnreadableSeriesMetadataError as err:
@@ -351,7 +372,7 @@ class CunningPlanEntity(CalendarEntity):
             extras = None
             before = after = None
             if change_metadata is not None:
-                current = _stored_event(calendar, uid, recurrence_id)
+                current = stored_event(calendar, uid, recurrence_id, _tz())
                 metadata = read_metadata(current.extras)
                 if metadata is None:
                     if find_metadata_property(current.extras):
@@ -361,15 +382,22 @@ class CunningPlanEntity(CalendarEntity):
                 change_metadata(metadata)
                 after = metadata.progress
                 extras = replace_metadata(current.extras, metadata)
-            times = {}
-            if _range(recurrence_range) is Range.NONE:
-                times = _occurrence_times(calendar, uid, recurrence_id)
-            EventStore(calendar).edit(
-                uid,
-                _parse_event(event, extras=extras, times=times),
-                recurrence_id=recurrence_id,
-                recurrence_range=_range(recurrence_range),
-            )
+            if recurrence_id is not None and has_series(calendar, uid):
+                edit_occurrence(
+                    calendar,
+                    uid,
+                    recurrence_id,
+                    _event_kwargs(event),
+                    tz=_tz(),
+                    extras=extras,
+                )
+            else:
+                EventStore(calendar).edit(
+                    uid,
+                    _parse_event(event, extras=extras),
+                    recurrence_id=recurrence_id,
+                    recurrence_range=_range(recurrence_range),
+                )
             # A change to a whole series or "this and future" names no single
             # occurrence, so progress_changed only covers single ones.
             if after is None or after == before or recurrence_range:
@@ -396,12 +424,28 @@ class CunningPlanEntity(CalendarEntity):
         """
 
         def change(calendar: Calendar) -> None:
-            current = _stored_event(calendar, uid, recurrence_id)
-            extras = replace_metadata(current.extras, metadata)
-            times = _occurrence_times(calendar, uid, recurrence_id)
-            EventStore(calendar).edit(
-                uid, Event(extras=extras, **times), recurrence_id=recurrence_id
-            )
+            if not has_series(calendar, uid):
+                current = stored_event(calendar, uid, recurrence_id, _tz())
+                extras = replace_metadata(current.extras, metadata)
+                EventStore(calendar).edit(
+                    uid, Event(extras=extras), recurrence_id=recurrence_id
+                )
+            elif recurrence_id is None:
+                edit_series(
+                    calendar,
+                    uid,
+                    {},
+                    recurrence_id=None,
+                    recurrence_range=Range.NONE,
+                    tz=_tz(),
+                    change_metadata=lambda stored: _overwrite(stored, metadata),
+                )
+            else:
+                current = stored_event(calendar, uid, recurrence_id, _tz())
+                extras = replace_metadata(current.extras, metadata)
+                edit_occurrence(
+                    calendar, uid, recurrence_id, {}, tz=_tz(), extras=extras
+                )
 
         await self._async_change(change)
 
@@ -452,6 +496,12 @@ class CunningPlanEntity(CalendarEntity):
         def apply(calendar: Calendar) -> T:
             try:
                 return change(calendar)
+            except SeriesDayError as err:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="series_day_needs_repetition",
+                    translation_placeholders={"uid": err.uid},
+                ) from err
             except EventStoreError as err:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -515,16 +565,18 @@ class Occurrences:
     def overlapping(self, start: datetime, end: datetime) -> list[TypedEvent]:
         """Return the occurrences active in ``[start, end)``."""
         timeline = self._calendar.timeline_tz(self.now.tzinfo)
+        wall_clock = WallClock(self._calendar.events, _tz())
         return [
-            self._typed_event(event, self.now)
+            self._typed_event(wall_clock(event), self.now)
             for event in timeline.overlapping(start, end)
         ]
 
     def started_until(self, instant: datetime) -> list[TypedEvent]:
         """Return every occurrence that starts at or before ``instant``."""
         result = []
+        wall_clock = WallClock(self._calendar.events, _tz())
         for event in self._calendar.timeline_tz(self.now.tzinfo):
-            typed = self._typed_event(event, self.now)
+            typed = self._typed_event(wall_clock(event), self.now)
             if as_datetime(typed.start) > instant:
                 break
             result.append(typed)
@@ -540,15 +592,15 @@ class Occurrences:
         if not components:
             raise EventStoreError(f"No existing event with uid {uid}")
         if recurrence_id is None:
-            series = next((e for e in components if e.recurrence_id is None), None)
-            if series is not None and series.rrule is not None:
+            if any(e.rrule is not None for e in components):
                 raise OccurrenceRequiredError(uid)
-            anchor = (series or components[0]).start
+            anchor = components[0].start
         else:
-            override = next(
-                (e for e in components if e.recurrence_id == recurrence_id), None
-            )
-            anchor = override.start if override else _recurrence_start(recurrence_id)
+            stored = stored_event(self._calendar, uid, recurrence_id, _tz())
+            if stored.rrule is None and stored.recurrence_id:
+                anchor = stored.start  # an override, possibly moved
+            else:
+                anchor = _recurrence_start(recurrence_id)
         # The window only has to contain the occurrence's start, which may
         # differ from the anchor by a UTC offset; a day is plenty.
         around = _localize(anchor, self.now.tzinfo)
@@ -564,7 +616,7 @@ class Occurrences:
         stay; the other occurrences of a series are not touched.
         """
         uid = str(event.uid)
-        current = _stored_event(self._calendar, uid, event.recurrence_id)
+        current = stored_event(self._calendar, uid, event.recurrence_id, _tz())
         metadata = read_metadata(current.extras)
         if metadata is None:
             if find_metadata_property(current.extras):
@@ -580,13 +632,21 @@ class Occurrences:
         new_times: dict[str, Any] = {}
         if (change.start, change.end) != (event.start, event.end):
             new_times = {EVENT_START: change.start, EVENT_END: change.end}
+        extras = replace_metadata(current.extras, metadata)
+        if event.recurrence_id is not None and has_series(self._calendar, uid):
+            _parse_event(new_times)  # reject invalid times before the change
+            edit_occurrence(
+                self._calendar,
+                uid,
+                event.recurrence_id,
+                _event_kwargs(new_times),
+                tz=_tz(),
+                extras=extras,
+            )
+            return
         EventStore(self._calendar).edit(
             uid,
-            _parse_event(
-                new_times,
-                extras=replace_metadata(current.extras, metadata),
-                times=_occurrence_times(self._calendar, uid, event.recurrence_id),
-            ),
+            _parse_event(new_times, extras=extras),
             recurrence_id=event.recurrence_id,
         )
 
@@ -631,77 +691,25 @@ def _range(recurrence_range: str | None) -> Range:
     return Range.NONE
 
 
-def _stored_event(calendar: Calendar, uid: str, recurrence_id: str | None) -> Event:
-    """Return the stored component an edit of uid/recurrence_id starts from.
-
-    An occurrence that was edited before is its own component; any other
-    occurrence still reads its properties from the series.
-    """
-    series: Event | None = None
-    for event in calendar.events:
-        if event.uid != uid:
-            continue
-        if recurrence_id is not None and event.recurrence_id == recurrence_id:
-            return event
-        if event.recurrence_id is None:
-            series = event
-    if series is None:
-        raise EventStoreError(f"No existing event with uid {uid}")
-    return series
+def _tz() -> tzinfo:
+    """The zone floating times are read in."""
+    return dt_util.get_default_time_zone()
 
 
-def _occurrence_times(
-    calendar: Calendar, uid: str, recurrence_id: str | None
-) -> dict[str, Any]:
-    """Return the stored start and end an edit of one occurrence must carry.
-
-    ``EventStore.edit`` of ical 14.x copies the series' own ``DTSTART`` and
-    ``DTEND`` into a new override when the edit names no times, so the
-    occurrence would jump to the first day of the series (docs/upstream.md).
-    Empty when there is nothing to fork: no occurrence named, not a series,
-    or an occurrence that already is its own component (which keeps its,
-    possibly moved, times).
-    """
-    if recurrence_id is None:
-        return {}
-    stored = _stored_event(calendar, uid, recurrence_id)
-    if stored.recurrence_id == recurrence_id or stored.rrule is None:
-        return {}
-    try:
-        start = RecurrenceId.to_value(recurrence_id)
-    except CalendarParseError, ValueError:
-        return {}  # ical's edit reports the invalid id
-    series_start = stored.dtstart
-    if isinstance(start, datetime) and isinstance(series_start, datetime):
-        # Aligned like ical matches a recurrence id against the series.
-        if start.tzinfo is None and series_start.tzinfo is not None:
-            start = start.replace(tzinfo=series_start.tzinfo)
-        elif start.tzinfo is not None and series_start.tzinfo is not None:
-            start = start.astimezone(series_start.tzinfo)
-    if stored.dtend is None:
-        # A DURATION is copied into the override and keeps the end right;
-        # setting DTEND as well would be rejected.
-        return {EVENT_START: start}
-    return {EVENT_START: start, EVENT_END: start + stored.computed_duration}
+def _overwrite(stored: Metadata, metadata: Metadata) -> None:
+    """Make ``stored`` a copy of ``metadata``, in place."""
+    for item in dataclasses.fields(Metadata):
+        setattr(stored, item.name, copy.deepcopy(getattr(metadata, item.name)))
 
 
-def _parse_event(
-    event: dict[str, Any],
-    extras: list[Any] | None = None,
-    times: Mapping[str, Any] | None = None,
-) -> Event:
+def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Event:
     """Turn the panel's event into an ical event, as core's local_calendar does.
 
     Times are stored as floating local times: ical does not return proper
     recurrence ids for start times with a time zone
     (home-assistant/core#87759, docs/upstream.md).
-
-    ``times`` are stored times (``_occurrence_times``), used as they are and
-    only if ``event`` names neither start nor end.
     """
     event = _event_kwargs(event)
-    if times and EVENT_START not in event and EVENT_END not in event:
-        event.update(times)
     if extras:
         event["extras"] = extras
     try:

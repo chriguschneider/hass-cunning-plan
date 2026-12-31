@@ -489,6 +489,9 @@
     "occurrence_required": {
       "message": "The event {uid} is a series. Give the recurrence_id of one occurrence."
     },
+    "series_day_needs_repetition": {
+      "message": "The repeat rule of the series {uid} cannot be moved to the new day. Give a new repeat rule along with the new times."
+    },
     "recurrence_id_needs_uid": {
       "message": "A recurrence ID needs the uid of its series."
     },

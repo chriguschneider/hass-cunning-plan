@@ -489,6 +489,9 @@
     "occurrence_required": {
       "message": "Der Termin {uid} ist eine Serie. Gib die recurrence_id eines Vorkommens an."
     },
+    "series_day_needs_repetition": {
+      "message": "Die Wiederholungsregel der Serie {uid} lässt sich nicht auf den neuen Tag verschieben. Gib mit den neuen Zeiten eine neue Wiederholungsregel an."
+    },
     "recurrence_id_needs_uid": {
       "message": "Eine Wiederholungs-ID braucht die UID ihrer Serie."
     },

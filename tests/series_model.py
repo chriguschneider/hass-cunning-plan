@@ -1,7 +1,8 @@
-"""Independent model of ADR-0004 for one series. Uses nothing of the integration.
+"""An independent model of ADR-0004 for one series (``test_series_random.py``).
 
-A series is a list of parts, each an explicit list of days (expanded here), so
-an edit without a new repetition only relabels or shifts days.
+Uses nothing of the integration. A series is a list of parts, each an
+explicit list of days, so an edit without a new repetition only relabels or
+shifts days. Times are naive local, in ``TZ``.
 """
 
 from __future__ import annotations
@@ -10,34 +11,31 @@ import calendar as pycal
 import copy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Zurich")
 HORIZON = date(2028, 3, 1)
 DAY = timedelta(days=1)
-WD = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+Slot = datetime | date
 
 
-def add_abs(value: datetime, delta: timedelta) -> datetime:
-    """Local wall clock; ADR-0004 does not say wall or elapsed time."""
-    return value + delta
+def as_datetime(value: Slot) -> datetime:
+    """A date as its midnight; a datetime as it is."""
+    return value if isinstance(value, datetime) else datetime.combine(value, time())
 
 
-def gap(a, b) -> timedelta:
-    a, b = dt(a), dt(b)
-    return b - a
-
-
-def dt(v) -> datetime:
-    return v if isinstance(v, datetime) else datetime.combine(v, time())
-
-
-def dayof(v) -> date:
-    return v.date() if isinstance(v, datetime) else v
+def day_of(value: Slot) -> date:
+    """The day of a date or a datetime."""
+    return value.date() if isinstance(value, datetime) else value
 
 
 @dataclass(frozen=True)
 class Rule:
+    """A repetition, expanded by hand."""
+
     freq: str
     interval: int = 1
     byday: tuple[int, ...] = ()
@@ -45,43 +43,44 @@ class Rule:
     until: date | None = None
 
     def days(self, start: date) -> list[date]:
-        out: list[date] = []
+        """Every day the rule gives from ``start`` on, up to ``HORIZON``."""
+        found: list[date] = []
         limit = min(self.until or HORIZON, HORIZON)
         if self.freq == "DAILY":
-            gen = (start + DAY * self.interval * i for i in range(2000))
+            candidates: Any = (start + DAY * self.interval * i for i in range(2000))
         elif self.freq == "WEEKLY":
             monday = start - DAY * start.weekday()
-            wds = sorted(self.byday) or [start.weekday()]
-            gen = (
-                monday + timedelta(days=7 * self.interval * w + d)
-                for w in range(200)
-                for d in wds
+            weekdays = sorted(self.byday) or [start.weekday()]
+            candidates = (
+                monday + timedelta(days=7 * self.interval * week + weekday)
+                for week in range(200)
+                for weekday in weekdays
             )
         else:
-
-            def months():
-                for i in range(0, 60, self.interval):
-                    y, m = divmod(start.year * 12 + start.month - 1 + i, 12)
-                    if start.day <= pycal.monthrange(y, m + 1)[1]:
-                        yield date(y, m + 1, start.day)
-
-            gen = months()
-        for d in gen:
-            if d < start:
+            candidates = self._months(start)
+        for day in candidates:
+            if day < start:
                 continue
-            if d > limit or (self.count and len(out) >= self.count):
+            if day > limit or (self.count and len(found) >= self.count):
                 break
-            out.append(d)
-        return out
+            found.append(day)
+        return found
+
+    def _months(self, start: date):
+        for i in range(0, 60, self.interval):
+            year, month = divmod(start.year * 12 + start.month - 1 + i, 12)
+            if start.day <= pycal.monthrange(year, month + 1)[1]:
+                yield date(year, month + 1, start.day)
 
     def text(self, tod: time | None, until_style: str) -> str:
+        """The ``RRULE``; ``until_style`` "z" writes ``UNTIL`` in UTC."""
         parts = [f"FREQ={self.freq}"]
         if self.until:
             if tod is None:
                 parts.append(f"UNTIL={self.until:%Y%m%d}")
             elif until_style == "z":
-                end = datetime.combine(self.until, time(23, 59, 59), TZ).astimezone(UTC)
-                parts.append(f"UNTIL={end:%Y%m%dT%H%M%SZ}")
+                end = datetime.combine(self.until, time(23, 59, 59), TZ)
+                parts.append(f"UNTIL={end.astimezone(UTC):%Y%m%dT%H%M%SZ}")
             else:
                 parts.append(f"UNTIL={datetime.combine(self.until, tod):%Y%m%dT%H%M%S}")
         if self.count:
@@ -89,7 +88,7 @@ class Rule:
         if self.interval > 1:
             parts.append(f"INTERVAL={self.interval}")
         if self.byday:
-            parts.append("BYDAY=" + ",".join(WD[d] for d in self.byday))
+            parts.append("BYDAY=" + ",".join(WEEKDAYS[d] for d in self.byday))
         return ";".join(parts)
 
 
@@ -97,17 +96,18 @@ class Rule:
 class Occ:
     """What the calendar shows for one occurrence, times naive local."""
 
-    start: object
-    end: object
+    start: Slot
+    end: Slot
     summary: str
     description: str | None
-    fields: dict
+    fields: dict[str, Any]
     progress: str = "planned"
-    planned: tuple = (None, None)
+    planned: tuple[Any, Any] = (None, None)
     reason: str | None = None
-    slot: object = None  # original start; None for a single event of its own
+    slot: Slot | None = None  # the original start; None for a single event
 
-    def key(self):
+    def key(self) -> tuple[Any, ...]:
+        """Everything the comparison looks at."""
         return (
             self.start,
             self.end,
@@ -121,177 +121,230 @@ class Occ:
         )
 
     @property
-    def recorded(self):
+    def recorded(self) -> bool:
+        """Running, done or skipped."""
         return self.progress != "planned"
 
 
 @dataclass
 class Part:
+    """Days of the series with the same time, length and properties."""
+
     days: list[date]
-    tod: time | None
-    dur: timedelta  # wall clock
+    tod: time | None  # None: all day
+    length: timedelta  # wall clock
     summary: str
     description: str | None
-    fields: dict
+    fields: dict[str, Any]
     first: date
     byday: bool = False
     monthly: bool = False
     tail: bool = False  # split off by "this and future"
 
-    def slot(self, d: date):
-        return d if self.tod is None else datetime.combine(d, self.tod)
+    def slot(self, day: date) -> Slot:
+        """The original start of the occurrence on ``day``."""
+        return day if self.tod is None else datetime.combine(day, self.tod)
 
     @property
-    def start(self):
-        return dt(self.slot(self.first))
+    def start(self) -> datetime:
+        """The start of the part's first day."""
+        return as_datetime(self.slot(self.first))
 
 
 @dataclass
 class Model:
+    """One series, its overrides and the single events split off from it."""
+
     parts: list[Part]
     deleted: set[date] = field(default_factory=set)
-    overrides: dict = field(default_factory=dict)
+    overrides: dict[Slot, Occ] = field(default_factory=dict)
     singles: list[Occ] = field(default_factory=list)
-    # Days whose own component a "this and future" delete removed.
-    ghosts: set[date] = field(default_factory=set)
-    # Ends the integration showed for a planned night over a clock change
-    # (docs/upstream.md: real elapsed time); accepted, then fixed.
-    ends: dict = field(default_factory=dict)
+    # Ends the calendar showed for a planned night over a clock change, if
+    # elapsed instead of wall-clock time; accepted, then kept.
+    ends: dict[Slot, Slot] = field(default_factory=dict)
 
-    def copy(self):
+    def copy(self) -> Model:
+        """A deep copy."""
         return copy.deepcopy(self)
 
-    def occs(self) -> list[Occ]:
-        out = []
-        for p in self.parts:
-            for d in p.days:
-                s = p.slot(d)
-                if s in self.overrides:
+    def occurrences(self) -> list[Occ]:
+        """Everything the calendar should show."""
+        found = []
+        for part in self.parts:
+            for day in part.days:
+                slot = part.slot(day)
+                if slot in self.overrides or day in self.deleted:
                     continue
-                if d in self.deleted:
-                    continue
-                out.append(
+                found.append(
                     Occ(
-                        s,
-                        self.ends.get(s, s + p.dur),
-                        p.summary,
-                        p.description,
-                        dict(p.fields),
-                        slot=s,
+                        slot,
+                        self.ends.get(slot, slot + part.length),
+                        part.summary,
+                        part.description,
+                        dict(part.fields),
+                        slot=slot,
                     )
                 )
-        return [*out, *self.overrides.values(), *self.singles]
+        return [*found, *self.overrides.values(), *self.singles]
 
     def slots(self) -> list[Occ]:
+        """The occurrences of the series, by original start."""
         return sorted(
-            (o for o in self.occs() if o.slot is not None), key=lambda o: dt(o.slot)
+            (o for o in self.occurrences() if o.slot is not None),
+            key=lambda o: as_datetime(o.slot),
         )
 
-    # single occurrences ---------------------------------------------------
-    def put(self, old: Occ, new: Occ):
+    # --- single occurrences ----------------------------------------------------
+
+    def put(self, old: Occ, new: Occ) -> None:
+        """Replace ``old`` by ``new``."""
         if old.slot is None:
             self.singles[self.singles.index(old)] = new
         else:
             self.overrides[old.slot] = new
 
-    def start_occ(self, o: Occ, at: datetime):
-        if o.progress in ("running", "done"):
+    def start_occ(self, occ: Occ, at: datetime) -> None:
+        """``start_event`` (ADR-0004)."""
+        if occ.progress in ("running", "done"):
             return
-        plan = o.planned if o.planned[0] else (o.start, o.end)
-        end = dt(o.end)
+        plan = occ.planned if occ.planned[0] else (occ.start, occ.end)
+        end = as_datetime(occ.end)
         if at >= end:
-            end = add_abs(at, gap(*plan))
+            end = at + (as_datetime(plan[1]) - as_datetime(plan[0]))
         self.put(
-            o,
-            replace(o, start=at, end=end, progress="running", planned=plan, reason=None),
+            occ,
+            replace(
+                occ, start=at, end=end, progress="running", planned=plan, reason=None
+            ),
         )
 
-    def finish_occ(self, o: Occ, at: datetime):
-        if o.progress == "done":
+    def finish_occ(self, occ: Occ, at: datetime) -> None:
+        """``finish_event`` (ADR-0004)."""
+        if occ.progress == "done":
             return
-        plan = o.planned if o.planned[0] else (o.start, o.end)
-        start = dt(o.start)
-        end = max(at, add_abs(start, timedelta(minutes=1)))
+        plan = occ.planned if occ.planned[0] else (occ.start, occ.end)
+        start = as_datetime(occ.start)
+        end = max(at, start + timedelta(minutes=1))
         self.put(
-            o,
-            replace(o, start=start, end=end, progress="done", planned=plan, reason=None),
+            occ,
+            replace(
+                occ, start=start, end=end, progress="done", planned=plan, reason=None
+            ),
         )
 
-    def skip_occ(self, o: Occ, reason):
-        if o.progress == "skipped" and reason in (None, o.reason):
+    def skip_occ(self, occ: Occ, reason: str | None) -> None:
+        """``skip_event`` (ADR-0004)."""
+        if occ.progress == "skipped" and reason in (None, occ.reason):
             return
-        self.put(o, replace(o, progress="skipped", reason=reason))
+        self.put(occ, replace(occ, progress="skipped", reason=reason))
 
-    def update_occ(self, o: Occ, **changes):
-        fields = {**o.fields, **changes.pop("fields", {})}
-        self.put(o, replace(o, fields=fields, **changes))
+    def update_occ(self, occ: Occ, **changes: Any) -> None:
+        """``update_event`` of one occurrence."""
+        fields = {**occ.fields, **changes.pop("fields", {})}
+        self.put(occ, replace(occ, fields=fields, **changes))
 
-    def delete_occ(self, o: Occ):
-        if o.slot is None:
-            self.singles.remove(o)
+    def delete_occ(self, occ: Occ) -> None:
+        """``delete_event`` of one occurrence."""
+        if occ.slot is None:
+            self.singles.remove(occ)
             return
-        self.overrides.pop(o.slot, None)
-        self.deleted.add(dayof(o.slot))
+        self.overrides.pop(occ.slot, None)
+        self.deleted.add(day_of(occ.slot))
 
-    # ranges ---------------------------------------------------------------
-    def delete_from(self, slot):
-        a = dt(slot)
-        for p in self.parts:
-            p.days = [d for d in p.days if dt(p.slot(d)) < a]
+    # --- ranges ------------------------------------------------------------------
+
+    def delete_from(self, slot: Slot) -> None:
+        """Delete "this and future", recorded occurrences too."""
+        anchor = as_datetime(slot)
+        for part in self.parts:
+            part.days = [d for d in part.days if as_datetime(part.slot(d)) < anchor]
         self.parts = [p for p in self.parts if p.days]
-        self.ghosts |= {dayof(k) for k in self.overrides if dt(k) >= a}
-        self.overrides = {k: v for k, v in self.overrides.items() if dt(k) < a}
+        self.overrides = {
+            k: v for k, v in self.overrides.items() if as_datetime(k) < anchor
+        }
 
-    def split(self, slot):
-        a = dt(slot)
+    def split(self, slot: Slot) -> None:
+        """Split the part that holds ``slot`` before it."""
+        anchor = as_datetime(slot)
         parts = []
-        for p in self.parts:
-            head = [d for d in p.days if dt(p.slot(d)) < a]
-            tail = [d for d in p.days if dt(p.slot(d)) >= a]
+        for part in self.parts:
+            head = [d for d in part.days if as_datetime(part.slot(d)) < anchor]
+            tail = [d for d in part.days if as_datetime(part.slot(d)) >= anchor]
             if head and tail:
                 parts += [
-                    replace(p, days=head),
+                    replace(part, days=head),
                     replace(
-                        p, days=tail, first=tail[0], fields=dict(p.fields), tail=True
+                        part,
+                        days=tail,
+                        first=tail[0],
+                        fields=dict(part.fields),
+                        tail=True,
                     ),
                 ]
             else:
-                parts.append(p)
+                parts.append(part)
         self.parts = parts
 
-    def edit(self, slot, *, times=None, rule: Rule | None = None, fields=None, **props):
-        """``slot`` None = all; ``times`` only if they really are new."""
+    def edit(
+        self,
+        slot: Slot | None,
+        *,
+        times: tuple[Slot, Slot] | None = None,
+        rule: Rule | None = None,
+        fields: dict[str, Any] | None = None,
+        **props: Any,
+    ) -> None:
+        """Edit "all" (``slot`` None) or "this and future".
+
+        ``times`` only if they really are new.
+        """
         if slot is not None:
             self.split(slot)
-        a = None if slot is None else dt(slot)
-        scope = [p for p in self.parts if a is None or p.start >= a]
+        anchor_at = None if slot is None else as_datetime(slot)
+        scope = [p for p in self.parts if anchor_at is None or p.start >= anchor_at]
         scope.sort(key=lambda p: p.start)
-        for p in scope:
-            for k, v in props.items():
-                setattr(p, k, v)
-            p.fields.update(fields or {})
+        for part in scope:
+            for key, value in props.items():
+                setattr(part, key, value)
+            part.fields.update(fields or {})
         if times is None and rule is None:
             if slot is not None and slot in self.overrides:
-                o = self.overrides[slot]
+                occ = self.overrides[slot]
                 self.overrides[slot] = replace(
-                    o, fields={**o.fields, **(fields or {})}, **props
+                    occ, fields={**occ.fields, **(fields or {})}, **props
                 )
             return
-        for k in [k for k in self.overrides if a is None or dt(k) >= a]:
-            o = self.overrides.pop(k)
-            if o.recorded:
-                self.singles.append(replace(o, slot=None))
-                self.deleted.add(dayof(k))
-        self.ends = {k: v for k, v in self.ends.items() if a is not None and dt(k) < a}
-        anchor = scope[0].first if slot is None else dayof(slot)
+        anchor = scope[0].first if slot is None else day_of(slot)
+        # A move by days takes the deleted days of the days it moves along;
+        # a new repetition keeps them by date (issue #55).
+        moving: set[date] = set()
+        if times is not None and rule is None:
+            moving = {d for p in scope for d in p.days if d in self.deleted}
+        detached = set()
+        for key in [
+            k
+            for k in self.overrides
+            if anchor_at is None or as_datetime(k) >= anchor_at
+        ]:
+            occ = self.overrides.pop(key)
+            if occ.recorded:
+                self.singles.append(replace(occ, slot=None))
+                detached.add(day_of(key))
+        self.ends = {
+            k: v
+            for k, v in self.ends.items()
+            if anchor_at is not None and as_datetime(k) < anchor_at
+        }
         if times is not None:
             start, end = times
-            offset = dayof(start) - anchor
-            for p in scope:
-                p.days = [d + offset for d in p.days]
-                p.first += offset
-                p.tod = start.time() if isinstance(start, datetime) else None
-                p.dur = end - start
+            offset = day_of(start) - anchor
+            self.deleted = (self.deleted - moving) | {d + offset for d in moving}
+            for part in scope:
+                part.days = [d + offset for d in part.days]
+                part.first += offset
+                part.tod = start.time() if isinstance(start, datetime) else None
+                part.length = as_datetime(end) - as_datetime(start)
+        self.deleted |= detached
         if rule is not None:
             keep = scope[0]
             keep.days = rule.days(keep.first)
