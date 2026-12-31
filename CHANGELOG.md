@@ -12,9 +12,10 @@ release notes.
 ### Added
 
 - An event type has the switch "Daily routine" for events that repeat nearly every day, such as getting up or school. The card does not use it yet; requires restart.
-- A calendar can have a person, a color and an icon, all optional, in the form to add, import or edit it. The card does not use them yet; requires restart.
+- A calendar can have a person, a color and an icon, all optional, in the form to add, import or edit it, and the card shows them; requires restart.
 - Actions `cunning_plan.link_event` and `cunning_plan.unlink_event` link an event with an event of another calendar, such as Google, or of another typed calendar. An event linked to a foreign calendar refuses new times, in the actions and the calendar panel. `get_events`, the calendar API and triggers show `source` and `group`; requires restart.
 - An event linked to a foreign calendar follows it: start, end and location come from the foreign event, read every 15 minutes, when that calendar changes and right after linking. Only planned occurrences move. If the foreign event is gone, ours is skipped with the reason "Removed in" and the calendar's name, and planned again when it returns. While the foreign calendar cannot be read, nothing changes; requires restart.
+- The card shows several calendars, also foreign ones such as Google (read-only): `entities` takes `{entity, person, color, icon, name}`, and `color_by` colors by `type` or `calendar` (the default with several calendars). The same event of several calendars is one block when its shown start and end are the same to the minute, with a band per person and their pictures. A card with one calendar looks as before; frontend only (browser reload).
 
 ## [v0.1.0-beta.1] — 2026-12-31
 

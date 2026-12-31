@@ -87,7 +87,13 @@ Die Karte im Karten-Auswahldialog ("Cunning Plan") hinzufügen oder in YAML:
 type: custom:cunning-plan-card
 entities:
   - calendar.alex
-title: Alex
+  - entity: calendar.family_google
+    person: person.sam
+    color: "#ff9800"
+    icon: mdi:google
+    name: Sam
+title: Alex und Sam
+color_by: calendar
 days_back: 1
 days_ahead: 7
 types:
@@ -102,8 +108,9 @@ days_count: 3
 
 | Option | Bedeutung |
 |---|---|
-| `entities` | Die anzuzeigenden Kalender. Pflicht. |
+| `entities` | Die anzuzeigenden Kalender, als Entitäts-IDs oder als `{entity, person, color, icon, name}`. Pflicht. |
 | `title` | Titel der Karte. Optional. |
+| `color_by` | `type` (Farbe der Terminart) oder `calendar` (Farbe des Kalenders). Standard `type` mit einem Kalender, `calendar` mit mehreren. |
 | `days_back` | Tage vor heute in der Liste. Standard 1. |
 | `days_ahead` | Tage nach heute in der Liste. Standard 7. |
 | `types` | Schlüssel der anzuzeigenden Terminarten. Leer zeigt alle. |
@@ -131,6 +138,30 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
 - **Tag**: dasselbe Raster für einen Tag.
 - **Liste**: der Verlauf nach Tagen, `days_back` vor und `days_ahead` nach
   dem gezeigten Tag.
+
+**Mehrere Kalender.** `entities` kann jeden Kalender nennen, auch einen,
+der nicht zu Cunning Plan gehört, etwa Google; der wird nur gezeigt, nicht
+geändert. Als Objekt bekommt ein Kalender in der Karte `person`, `color`,
+`icon` und `name`, die vor den Einstellungen des Kalenders gelten. Name und
+Bild kommen von der Person; ohne Bild steht der erste Buchstabe des Namens,
+ohne Person das Symbol (Standard `mdi:home`). Ein Kalender ohne Farbe
+bekommt eine aus einer festen Palette, nach seinem Platz in der Liste.
+
+Derselbe Termin mehrerer Kalender erscheint einmal: verknüpfte Termine oder
+solche mit gleichem Titel (Gross-/Kleinschreibung und Leerzeichen aussen
+zählen nicht), beide ganztägig oder beide mit Zeit, werden ein Block, wenn
+Beginn und Ende, die für sie gezeigt werden, auf die Minute gleich sind. Es
+zählen die tatsächlichen Zeiten, wo es welche gibt, sonst die geplanten; ein
+übersprungener Termin und einer eines fremden Kalenders zählen mit ihrem
+Plan. Verschiedene Zeiten stehen getrennt, auch bei verknüpften Terminen;
+verschiedene Felder, Beschreibung oder Ort nicht. Ein mit einem fremden
+Kalender verknüpfter Termin nimmt dessen Kopie immer mit. Ein solcher Block
+hat einen schrägen Streifen pro Person in der Reihenfolge von `entities`
+(ein fremder Kalender ohne Person fügt nur sein Symbol hinzu), die Bilder
+unten rechts und die Terminart als Symbol vor dem Titel; seine Beschriftung
+nennt die Personen. Die Tagesansicht ist eine Fläche wie ein Tag der Woche,
+überlappende Termine nebeneinander. Antippen eines zusammengeführten Blocks
+öffnet den Termin des ersten Cunning-Plan-Kalenders darin.
 
 Die Woche beginnt mit dem ersten Wochentag aus deinem Home-Assistant-Profil.
 "Zurück", "Heute" und "Weiter" springen um einen Monat, eine Woche,

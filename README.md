@@ -135,7 +135,13 @@ YAML:
 type: custom:cunning-plan-card
 entities:
   - calendar.alex
-title: Alex
+  - entity: calendar.family_google
+    person: person.sam
+    color: "#ff9800"
+    icon: mdi:google
+    name: Sam
+title: Alex and Sam
+color_by: calendar
 days_back: 1
 days_ahead: 7
 types:
@@ -150,8 +156,9 @@ days_count: 3
 
 | Option | Meaning |
 |---|---|
-| `entities` | The typed calendars to show. Required. |
+| `entities` | The calendars to show, as entity ids or as `{entity, person, color, icon, name}`. Required. |
 | `title` | Header of the card. Optional. |
+| `color_by` | `type` (the event type's color) or `calendar` (the calendar's color). Default `type` with one calendar, `calendar` with several. |
 | `days_back` | Days before today the list shows. Default 1. |
 | `days_ahead` | Days after today the list shows. Default 7. |
 | `types` | Keys of the event types to show. Empty shows all. |
@@ -177,6 +184,28 @@ The card has five views, switched with the buttons above the events
 - **Day**: the same grid for one day.
 - **List**: the timeline grouped by day, `days_back` before and
   `days_ahead` after the shown day.
+
+**Several calendars.** `entities` can list any calendar, also one Cunning
+Plan does not own, such as Google; that one is only shown, not changed. As
+an object, a calendar gets a `person`, `color`, `icon` and `name` in the
+card, which win over those of the calendar's own settings. Name and picture
+come from the person; without a picture the first letter of the name is
+shown, without a person the icon (default `mdi:home`). A calendar without a
+color gets one from a fixed palette, by its place in the list.
+
+The same event of several calendars is shown once: events that are linked,
+or have the same title (case and outer spaces do not count) and are both
+all-day or both timed, become one block when the start and end shown for
+them are the same to the minute. The actual times count where there are
+any, else the planned ones; a skipped event and one of a foreign calendar
+count with their plan. Different times stand apart, also for linked events;
+different fields, description or place do not. An event linked to a
+foreign calendar always takes its copy along. Such a block has a diagonal
+band per person in the order of `entities` (a foreign calendar without a
+person adds only its icon), the pictures at the lower right and the type as
+the icon before the title; its label names the people. The day view is one
+area like a day of the week, overlapping events side by side. Tapping a
+merged block opens the event of the first Cunning Plan calendar in it.
 
 The week starts on the first weekday of your Home Assistant profile.
 "Previous", "Today" and "Next" move by a month, week, `days_count` days, a
