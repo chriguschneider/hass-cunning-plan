@@ -14,11 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.components.calendar import DATA_COMPONENT
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
@@ -350,12 +352,13 @@ async def _assert_result(hass: HomeAssistant, expected: dict[int, Shown]) -> Non
     assert [_shown(e) for e in await _events(hass)] == [_shown(e) for e in events]
 
 
-def _assert_file(hass: HomeAssistant) -> None:
+def _assert_file(hass: HomeAssistant, *, foreign: bool = True) -> None:
     calendar = IcsCalendarStream.calendar_from_ics(
         _path(hass).read_text(encoding="utf-8")
     )
     for component in calendar.events:
-        assert FOREIGN.name in [p.name for p in component.extras], component.uid
+        if foreign:
+            assert FOREIGN.name in [p.name for p in component.extras], component.uid
         if component.rrule is None:
             continue
         # Only single occurrences carry a record.
@@ -717,7 +720,8 @@ async def _action(hass: HomeAssistant, service: str, **data: Any) -> Any:
         service,
         {"entity_id": ALEX, **data},
         blocking=True,
-        return_response=service in ("get_events", "start_event", "finish_event"),
+        return_response=service
+        in ("get_events", "start_event", "finish_event", "skip_event"),
     )
 
 
@@ -956,3 +960,293 @@ async def test_deleted_days_stay_deleted(
 
     await _action(hass, "update_event", uid=MOW_UID, **_new_times(shape, 0))
     assert [e["start"][:10] for e in await _all(hass)] == expected
+
+
+# --- after a split or a skip (#55) -------------------------------------------
+#
+# Each case was found by tests/test_series_random.py and is recorded through
+# the actions on a series created by them: FREQ=DAILY;COUNT=5 from Monday
+# 11 January 2027, 21:00 to 07:00, unless the test says otherwise. "TF" is
+# recurrence_range THISANDFUTURE.
+
+ZURICH = ZoneInfo("Europe/Zurich")
+FIRST_NIGHT = _night(FIRST_DAY)
+TEN_HOURS = datetime.timedelta(hours=10)
+
+
+@pytest.fixture
+async def sleep(hass: HomeAssistant, config_entry: MockConfigEntry, freezer) -> None:
+    """Alex's empty calendar in Zurich, on a day after every night below."""
+    await hass.config.async_set_time_zone("Europe/Zurich")
+    freezer.move_to("2027-06-01T12:00:00+00:00")
+    await _setup(hass, config_entry)
+
+
+async def _create_series(
+    hass: HomeAssistant,
+    rrule: str = "FREQ=DAILY;COUNT=5",
+    start: DT = FIRST_NIGHT,
+    length: datetime.timedelta = TEN_HOURS,
+) -> str:
+    response = await hass.services.async_call(
+        DOMAIN,
+        "create_event",
+        {
+            "entity_id": ALEX,
+            "summary": "Sleep",
+            "start_date_time": start,
+            "end_date_time": start + length,
+            "rrule": rrule,
+            "fields": dict(FIELDS),
+        },
+        blocking=True,
+        return_response=True,
+    )
+    return response["uid"]
+
+
+async def _by_start(
+    hass: HomeAssistant, start: str = "2027-01-01", end: str = "2027-03-01"
+) -> dict[str, dict[str, Any]]:
+    """Every shown event by its local start, "2027-01-11 21:00"."""
+    response = await _action(
+        hass,
+        "get_events",
+        start_date_time=f"{start} 00:00:00",
+        end_date_time=f"{end} 00:00:00",
+    )
+    events = response[ALEX]["events"]
+    starts = [e["start"][:16].replace("T", " ") for e in events]
+    assert len(set(starts)) == len(starts), starts
+    return dict(zip(starts, events, strict=True))
+
+
+def _clock(event: Mapping[str, Any]) -> tuple[str, str]:
+    """Start and end of an event as local wall-clock "HH:MM"."""
+    return event["start"][11:16], event["end"][11:16]
+
+
+async def test_first_day_of_a_split_keeps_its_record(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """1: the split-off part and the override share the recurrence id."""
+    uid = await _create_series(hass)
+    rid = _rid(13)
+    await _action(
+        hass,
+        "update_event",
+        uid=uid,
+        recurrence_id=rid,
+        recurrence_range="THISANDFUTURE",
+        summary="Late",
+    )
+    await _action(
+        hass, "start_event", uid=uid, recurrence_id=rid, time=_night(13, 21, 30)
+    )
+    await _action(hass, "finish_event", uid=uid, recurrence_id=rid, time=_night(14, 6))
+    await _action(hass, "update_event", uid=uid, recurrence_id=rid, summary="Bad night")
+
+    night = (await _by_start(hass))["2027-01-13 21:30"]
+    assert night["summary"] == "Bad night"
+    assert night["progress"] == PROGRESS_DONE
+    assert night["end"][:16] == "2027-01-14T06:00"
+    assert night["planned_start"][:16] == "2027-01-13T21:00"
+    assert night["planned_end"][:16] == "2027-01-14T07:00"
+    assert [e["summary"] for e in (await _by_start(hass)).values()] == [
+        "Sleep",
+        "Sleep",
+        "Bad night",
+        "Late",
+        "Late",
+    ]
+    _assert_file(hass, foreign=False)
+
+
+@pytest.mark.parametrize("first", ["skip", "rename"])
+@pytest.mark.parametrize("day", [13, FIRST_DAY], ids=["third", "first"])
+async def test_this_and_future_delete_after_a_change_of_that_day(
+    hass: HomeAssistant, sleep: None, first: str, day: int
+) -> None:
+    """2: the EXDATE next to the override does not hide the rest."""
+    uid = await _create_series(hass)
+    if first == "skip":
+        await _action(hass, "skip_event", uid=uid, recurrence_id=_rid(day))
+    else:
+        await _action(
+            hass, "update_event", uid=uid, recurrence_id=_rid(day), summary="Nap"
+        )
+    await _action(
+        hass,
+        "delete_event",
+        uid=uid,
+        recurrence_id=_rid(day),
+        recurrence_range="THISANDFUTURE",
+    )
+    assert list(await _by_start(hass)) == [
+        f"2027-01-{d} 21:00" for d in range(FIRST_DAY, day)
+    ]
+    text = _path(hass).read_text(encoding="utf-8")
+    assert text.count("BEGIN:VEVENT") == (day > FIRST_DAY)
+
+
+async def test_single_changes_read_the_part_that_holds_them(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """3: fields and length come from the split-off part."""
+    uid = await _create_series(hass)
+    await _action(
+        hass,
+        "update_event",
+        uid=uid,
+        recurrence_id=_rid(13),
+        recurrence_range="THISANDFUTURE",
+        fields=NEW_FIELDS,
+        start_date_time=_night(13, 22),
+        end_date_time=_night(14, 5),
+    )
+    later = _night(14, 22).strftime("%Y%m%dT%H%M%S")
+    await _action(
+        hass, "start_event", uid=uid, recurrence_id=later, time=_night(14, 22, 10)
+    )
+    last = _night(15, 22).strftime("%Y%m%dT%H%M%S")
+    await _action(hass, "skip_event", uid=uid, recurrence_id=last)
+
+    shown = await _by_start(hass)
+    started, skipped = shown["2027-01-14 22:10"], shown["2027-01-15 22:00"]
+    assert started["progress"] == PROGRESS_RUNNING
+    assert skipped["progress"] == PROGRESS_SKIPPED
+    for night in (started, skipped):
+        assert night["fields"] == NEW_FIELDS
+        assert _clock(night)[1] == "05:00"
+    assert shown["2027-01-12 21:00"]["fields"] == FIELDS
+    _assert_file(hass, foreign=False)
+
+
+@pytest.mark.parametrize("anchor", [None, 18], ids=["all", "this_and_future"])
+async def test_a_byday_series_follows_to_another_weekday(
+    hass: HomeAssistant, sleep: None, anchor: int | None
+) -> None:
+    """4: BYDAY=MO becomes BYDAY=TU from the moved day on."""
+    uid = await _create_series(hass, "FREQ=WEEKLY;COUNT=4;BYDAY=MO")
+    day = anchor or FIRST_DAY
+    data: dict[str, Any] = {
+        "start_date_time": _night(day + 1),
+        "end_date_time": _night(day + 2, 7),
+    }
+    if anchor is not None:
+        data |= {"recurrence_id": _rid(anchor), "recurrence_range": "THISANDFUTURE"}
+    await _action(hass, "update_event", uid=uid, **data)
+
+    tuesdays = ["2027-01-19 21:00", "2027-01-26 21:00", "2027-02-02 21:00"]
+    first = "2027-01-12 21:00" if anchor is None else "2027-01-11 21:00"
+    assert list(await _by_start(hass)) == [first, *tuesdays]
+
+
+async def test_a_rule_that_cannot_follow_is_refused(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """4: a monthly BYMONTHDAY rule needs a new repetition to move."""
+    uid = await _create_series(hass, "FREQ=MONTHLY;COUNT=3;BYMONTHDAY=11")
+    before = _path(hass).read_bytes()
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(
+            hass,
+            "update_event",
+            uid=uid,
+            start_date_time=_night(12),
+            end_date_time=_night(13, 7),
+        )
+    assert err.value.translation_key == "series_day_needs_repetition"
+    assert _path(hass).read_bytes() == before
+
+
+async def test_excluded_days_stay_when_the_series_moves_there_and_back(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """5: the skipped 18th shows once, the deleted 25th stays deleted."""
+    uid = await _create_series(hass, "FREQ=WEEKLY;COUNT=4")
+    await _action(hass, "skip_event", uid=uid, recurrence_id=_rid(18))
+    await _action(hass, "delete_event", uid=uid, recurrence_id=_rid(25))
+    await _action(
+        hass,
+        "update_event",
+        uid=uid,
+        start_date_time=_night(12),
+        end_date_time=_night(13, 7),
+    )
+    assert list(await _by_start(hass)) == [
+        "2027-01-12 21:00",
+        "2027-01-18 21:00",  # the skipped one, now a single event
+        "2027-01-19 21:00",
+        "2027-02-02 21:00",
+    ]
+    await _action(
+        hass,
+        "update_event",
+        uid=uid,
+        start_date_time=_night(11),
+        end_date_time=_night(12, 7),
+    )
+    shown = await _by_start(hass)
+    assert list(shown) == ["2027-01-11 21:00", "2027-01-18 21:00", "2027-02-01 21:00"]
+    assert shown["2027-01-18 21:00"]["progress"] == PROGRESS_SKIPPED
+
+
+@pytest.fixture
+def elapsed_durations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``computed_duration`` elapsed time, as from ical 15.0.0 on.
+
+    docs/upstream.md: from 15.0.0 a series' length is elapsed time over a
+    clock change. Core pins 14.3.1, which this suite runs on; the patch gives
+    the same lengths, so the test also holds for the later versions.
+    """
+
+    def computed_duration(event: Event) -> datetime.timedelta:
+        if event.duration is not None:
+            return event.duration
+        start, end = event.dtstart, event.end
+        if not isinstance(start, DT) or not isinstance(end, DT):
+            return end - start
+        start, end = (v if v.tzinfo else v.replace(tzinfo=ZURICH) for v in (start, end))
+        return end.astimezone(datetime.UTC) - start.astimezone(datetime.UTC)
+
+    monkeypatch.setattr(Event, "computed_duration", property(computed_duration))
+
+
+@pytest.mark.parametrize("step", ["title_from_there", "skip", "start", "rename"])
+async def test_the_night_of_a_clock_change_keeps_wall_clock_times(
+    hass: HomeAssistant, sleep: None, elapsed_durations: None, step: str
+) -> None:
+    """6: 21:00 to 07:00 on every night, the one of 27 to 28 March too."""
+    uid = await _create_series(hass, start=DT(2027, 3, 26, 21))
+    change = "20270327T210000"  # the clock moves forward that night
+    if step == "title_from_there":
+        await _action(
+            hass,
+            "update_event",
+            uid=uid,
+            recurrence_id=change,
+            recurrence_range="THISANDFUTURE",
+            summary="Late",
+        )
+    elif step == "skip":
+        await _action(hass, "skip_event", uid=uid, recurrence_id=change)
+    elif step == "start":
+        await _action(
+            hass,
+            "start_event",
+            uid=uid,
+            recurrence_id=change,
+            time=DT(2027, 3, 27, 21, 30),
+        )
+    else:
+        await _action(
+            hass, "update_event", uid=uid, recurrence_id=change, summary="Nap"
+        )
+
+    shown = await _by_start(hass, "2027-03-20", "2027-04-10")
+    assert len(shown) == 5
+    for start, night in shown.items():
+        assert _clock(night)[1] == "07:00", (start, night["end"])
+    if step == "start":
+        assert shown["2027-03-27 21:30"]["planned_end"][11:16] == "07:00"
