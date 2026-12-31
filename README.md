@@ -88,8 +88,8 @@ An event type is shared by all calendars. Examples: *Sleep*, *School*,
 - **Counts as done when it is over**: a planned event of this type reads as
   done once its end has passed, which suits things nobody reports (school);
 - **Daily routine**: events of this type repeat nearly every day, such as
-  getting up or school. The month and the list of the card sum them up in
-  one row (the card does not do this yet);
+  getting up or school. The list of the card sums them up in one row per
+  day (the month does not do this yet);
 - a list of **fields**. Each field has a name and a kind: *text*, *choice*
   (with its options), *person* or *area*.
 
@@ -185,7 +185,20 @@ The card has five views, switched with the buttons above the events
   on with today, unless you navigated elsewhere.
 - **Day**: the same grid for one day.
 - **List**: the timeline grouped by day, `days_back` before and
-  `days_ahead` after the shown day.
+  `days_ahead` after the shown day, today's heading in the accent color.
+  Each event is one row: its type's icon on a round badge in the event's
+  color (one band per person when several share it), title, time, the place
+  or else the first field with a value, the state and, with several
+  calendars, the pictures. If it took place at another time than planned (5
+  minutes or more), "planned 17:00 – 18:30" stands beside the actual time in
+  a second color. On a narrow card the place gets its own line and the state
+  words are left out; the row's label still names them.
+
+  **Daily routine.** Events of types with *Daily routine* are one row at the
+  top of their day: up to four type icons, "Daily routine", the first start
+  of each type and the number of events. Tapping it opens it and shows their
+  rows; another tap closes it. Which days are open is kept only while the
+  card is shown. A day with only one such event shows it as a normal row.
 
 **Several calendars.** `entities` can list any calendar, also one Cunning
 Plan does not own, such as Google; that one is only shown, not changed. As
