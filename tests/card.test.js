@@ -95,6 +95,20 @@ import {
   membersOf,
   mergeEvents,
   renderPeople,
+  NEXT_DAYS,
+  PANEL,
+  PANEL_HYSTERESIS_PX,
+  PANEL_MORE_ID,
+  PANEL_WIDE_PX,
+  PANEL_WIDTH_PX,
+  durationText,
+  hideCalendars,
+  miniMonth,
+  nextEvent,
+  nextText,
+  panelCalendars,
+  panelLayout,
+  renderPanel,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -545,6 +559,7 @@ describe('config', () => {
       views: ['month', 'week', 'days', 'day', 'list'],
       default_view: 'list',
       color_by: 'type',
+      panel: 'off',
     });
     expect(normalizeConfig({ entity: ALEX }).entities).toEqual([ALEX]);
     expect(normalizeConfig({ entities: ALEX, days_back: 0, types: ['sleep'] })).toMatchObject({
@@ -2164,5 +2179,365 @@ describe('several calendars: look of a merged event', () => {
     });
     const strip = (node) => JSON.stringify(walk(node).map((n) => [n.tagName, n.className, n.attributes, n.style, n.text]));
     expect(strip(merged)).toBe(strip(plain));
+  });
+});
+
+// --- Panel (ADR-0009, issue #64) -------------------------------------------
+
+describe('panel: config', () => {
+  it('is on by itself with several calendars and off with one', () => {
+    expect(PANEL).toEqual(['auto', 'off']);
+    expect(normalizeConfig({ entities: [ALEX] }).panel).toBe('off');
+    expect(normalizeConfig({ entities: [] }).panel).toBe('off');
+    expect(normalizeConfig({ entities: [ALEX, SAM] }).panel).toBe('auto');
+    expect(normalizeConfig({ entities: [ALEX, SAM], panel: 'off' }).panel).toBe('off');
+    expect(normalizeConfig({ entities: [ALEX], panel: 'auto' }).panel).toBe('auto');
+    expect(() => normalizeConfig({ entities: [ALEX], panel: 'left' })).toThrow(/panel/);
+    expect(() => normalizeConfig({ entities: [ALEX], panel: true })).toThrow(/panel/);
+  });
+
+  it('has an editor field and texts in English and German', () => {
+    const schema = editorSchema([], { lang: 'de' });
+    const panel = schema.find((item) => item.name === 'panel');
+    expect(panel.selector.select.options).toEqual([
+      { value: 'auto', label: 'Automatisch' },
+      { value: 'off', label: 'Aus' },
+    ]);
+    for (const key of Object.keys(TEXTS.en)) expect(TEXTS.de).toHaveProperty(key);
+    expect(t('en', 'editor_panel')).toBe('Panel');
+  });
+});
+
+describe('panel: layout from the width of the card', () => {
+  it('stands beside the calendar from 900 px, above it below', () => {
+    expect(PANEL_WIDE_PX).toBe(900);
+    expect(panelLayout('auto', 899)).toBe('narrow');
+    expect(panelLayout('auto', 900)).toBe('wide');
+    expect(panelLayout('auto', 320)).toBe('narrow');
+    expect(panelLayout('off', 1600)).toBe('off');
+    expect(panelLayout('off', 320, 'wide')).toBe('off');
+  });
+
+  it('does not flicker around the limit', () => {
+    const lower = PANEL_WIDE_PX - PANEL_HYSTERESIS_PX;
+    expect(PANEL_HYSTERESIS_PX).toBeGreaterThan(0);
+    // Going down, a wide card stays wide a little below the limit ...
+    expect(panelLayout('auto', PANEL_WIDE_PX - 1, 'wide')).toBe('wide');
+    expect(panelLayout('auto', lower, 'wide')).toBe('wide');
+    expect(panelLayout('auto', lower - 1, 'wide')).toBe('narrow');
+    // ... and going up, a narrow one becomes wide only at the limit.
+    expect(panelLayout('auto', lower, 'narrow')).toBe('narrow');
+    expect(panelLayout('auto', PANEL_WIDE_PX - 1, 'narrow')).toBe('narrow');
+    expect(panelLayout('auto', PANEL_WIDE_PX, 'narrow')).toBe('wide');
+    // From off (the option changed) the width alone decides.
+    expect(panelLayout('auto', PANEL_WIDE_PX - 1, 'off')).toBe('narrow');
+  });
+
+  it('keeps its layout while the card has no width', () => {
+    expect(panelLayout('auto', 0, 'wide')).toBe('wide');
+    expect(panelLayout('auto', Number.NaN, 'narrow')).toBe('narrow');
+    expect(panelLayout('auto', undefined)).toBe('narrow');
+    expect(panelLayout('auto', 0, 'off')).toBe('narrow');
+  });
+
+  it('leaves no horizontal scrolling at 320 px', () => {
+    // The wide column is fixed, the calendar beside it may shrink.
+    expect(STYLES).toContain(`.layout.wide { display: grid; grid-template-columns: ${PANEL_WIDTH_PX}px minmax(0, 1fr);`);
+    expect(PANEL_WIDTH_PX).toBe(270);
+    // Narrow: the pictures wrap, the next event shrinks, the month's days share the width.
+    expect(STYLES).toMatch(/\.person-switches \{[^}]*flex-wrap: wrap;[^}]*min-width: 0;/);
+    expect(STYLES).toMatch(/\.next\.compact \{[^}]*flex: 1 1 0;/);
+    expect(STYLES).toMatch(/\.next-when, \.next-name \{[^}]*text-overflow: ellipsis;/);
+    expect(STYLES).toContain('.mini-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }');
+    expect(STYLES).toMatch(/\.calendar-name \{[^}]*min-width: 0;/);
+    expect(STYLES).toContain(':host { display: block; }');
+  });
+});
+
+describe('panel: small month', () => {
+  it('crosses the change of year with Sunday as first weekday', () => {
+    const period = viewPeriod('week', '2027-01-01', { firstWeekday: SUNDAY });
+    expect([period.firstDay, period.lastDay]).toEqual(['2026-12-27', '2027-01-02']);
+    const weeks = miniMonth(period, '2026-12-31', SUNDAY);
+    expect(weeks).toHaveLength(6);
+    expect(weeks[0].map((cell) => cell.day)).toEqual([
+      '2026-12-27',
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+    ]);
+    expect(weeks[0].map((cell) => cell.inMonth)).toEqual([false, false, false, false, false, true, true]);
+    expect(weeks[0].every((cell) => cell.inPeriod)).toBe(true);
+    expect(weeks[0].filter((cell) => cell.isToday).map((cell) => cell.day)).toEqual(['2026-12-31']);
+    expect(weeks.flat().filter((cell) => cell.inPeriod)).toHaveLength(7);
+    expect(weeks.at(-1)[0].day).toBe('2027-01-31');
+  });
+
+  it('shows the month of the shown day, with Monday first', () => {
+    const period = viewPeriod('week', '2026-12-30', { firstWeekday: MONDAY });
+    const weeks = miniMonth(period, '2027-01-13', MONDAY);
+    expect(weeks[0][0].day).toBe('2026-11-30');
+    const last = weeks.at(-1);
+    expect(last.map((cell) => cell.day)).toEqual([
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-03',
+    ]);
+    expect(last.every((cell) => cell.inPeriod)).toBe(true);
+    expect(last.map((cell) => cell.inMonth)).toEqual([true, true, true, true, false, false, false]);
+    expect(weeks.flat().some((cell) => cell.isToday)).toBe(false);
+  });
+});
+
+describe('panel: next event', () => {
+  // Wednesday 13 January 2027, 13:45 in Zurich.
+  const now = at('2027-01-13T12:45:00Z');
+  const ctx = { ...EN, now, today: '2027-01-13', types: TYPES, hass: HASS };
+  const next = (events) => nextEvent(events, now);
+
+  it('is the event running now', () => {
+    const running = timed('2027-01-13T13:00', '2027-01-13T14:00', { summary: 'Lunch' });
+    const later = timed('2027-01-13T15:00', '2027-01-13T16:30', { summary: 'Football' });
+    const result = next([later, running]);
+    expect(result).toEqual({ event: running, running: true });
+    expect(nextText(result, ctx)).toBe('Now, until 14:00');
+    expect(nextText(result, { ...ctx, ...DE })).toBe('Jetzt, bis 14:00');
+  });
+
+  it('says how long until it starts today', () => {
+    const football = timed('2027-01-13T15:00', '2027-01-13T16:30', { summary: 'Football' });
+    const result = next([football]);
+    expect(result).toEqual({ event: football, running: false });
+    expect(nextText(result, ctx)).toBe('Next, in 1 h 15 min');
+    expect(nextText(result, { ...ctx, ...DE })).toBe('Als Nächstes, in 1 Std. 15 Min.');
+  });
+
+  it('names tomorrow and later days', () => {
+    const tomorrow = timed('2027-01-14T08:00', '2027-01-14T12:00', { summary: 'School' });
+    expect(nextText(next([tomorrow]), ctx)).toBe('Next, tomorrow 08:00');
+    expect(nextText(next([tomorrow]), { ...ctx, ...DE })).toBe('Als Nächstes, morgen 08:00');
+    const saturday = timed('2027-01-16T10:00', '2027-01-16T11:00', { summary: 'Swimming' });
+    const text = nextText(next([saturday]), ctx);
+    expect(text).toMatch(/^Next, .*16.* 10:00$/);
+  });
+
+  it('is none when nothing comes within the days ahead', () => {
+    expect(next([])).toBeNull();
+    expect(nextText(null, ctx)).toBe('Nothing in the next 7 days');
+    expect(nextText(undefined, ctx)).toBe('Loading…');
+    expect(NEXT_DAYS).toBe(7);
+    const far = timed('2027-01-20T14:00', '2027-01-20T15:00');
+    const past = timed('2027-01-13T08:00', '2027-01-13T12:00');
+    const allDay = event({ start: { date: '2027-01-13' }, end: { date: '2027-01-14' } });
+    const skipped = timed('2027-01-13T15:00', '2027-01-13T16:00', { progress: 'skipped' });
+    const finished = timed('2027-01-13T13:00', '2027-01-13T14:00', { progress: 'done' });
+    expect(next([far, past, allDay, skipped, finished])).toBeNull();
+    const inside = timed('2027-01-20T13:00', '2027-01-20T14:00');
+    expect(next([far, inside]).event).toBe(inside);
+  });
+
+  it('takes the earlier of two and counts whole minutes', () => {
+    const a = timed('2027-01-13T16:00', '2027-01-13T17:00', { summary: 'B' });
+    const b = timed('2027-01-13T14:00', '2027-01-13T15:00', { summary: 'A' });
+    expect(next([a, b]).event).toBe(b);
+    expect(nextText(next([b]), ctx)).toBe('Next, in 15 min');
+    expect(durationText(30 * 1000, 'en')).toBe('1 min');
+    expect(durationText(60 * 60 * 1000, 'en')).toBe('1 h');
+    expect(durationText(61 * 60 * 1000 + 1, 'de')).toBe('1 Std. 2 Min.');
+  });
+});
+
+describe('panel: calendars switched off', () => {
+  const swim = () =>
+    indexAll([
+      on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+      on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+      on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming', event_type: undefined }),
+      on(SAM, '2027-01-12T17:00', '2027-01-12T18:00', { summary: 'Piano' }),
+    ]);
+  const ctx = {
+    ...EN,
+    now: at('2027-01-12T08:30:00Z'),
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+  };
+
+  it('takes a person out of a merged event', () => {
+    const blocks = mergeEvents(hideCalendars(swim(), new Set([SAM])), LOOKS);
+    expect(blocks).toHaveLength(1);
+    const [block] = blocks;
+    expect(block.members.map((m) => m.entity)).toEqual([ALEX, GOOGLE]);
+    const view = eventView(block, ctx);
+    expect(view.bands).toEqual([LOOKS[ALEX].color]);
+    expect(view.people.map((p) => p.name)).toEqual(['Alex', 'Family']);
+  });
+
+  it('leaves what only the others have, and nothing when all are off', () => {
+    const [block] = mergeEvents(hideCalendars(swim(), new Set([ALEX, SAM])), LOOKS);
+    expect(block.entity).toBe(GOOGLE);
+    expect(block.members).toHaveLength(1);
+    expect(mergeEvents(hideCalendars(swim(), new Set(SEVERAL)), LOOKS)).toEqual([]);
+    const all = swim();
+    expect(hideCalendars(all, new Set())).toBe(all);
+    expect(hideCalendars(all, undefined)).toBe(all);
+  });
+
+  it('lists every calendar in the order of entities with its switch', () => {
+    const calendars = panelCalendars(LOOKS, new Set([SAM]));
+    expect(calendars.map((c) => [c.entity, c.name, c.shown])).toEqual([
+      [ALEX, 'Alex', true],
+      [SAM, 'Sam', false],
+      [KIM, 'Kim calendar', true],
+      [GOOGLE, 'Family', true],
+    ]);
+    expect(calendars[0]).toMatchObject({ picture: '/api/image/alex.png', color: LOOKS[ALEX].color });
+    expect(panelCalendars(undefined)).toEqual([]);
+  });
+});
+
+describe('panel: rendering', () => {
+  const now = at('2027-01-13T12:45:00Z');
+  const ctx = {
+    ...EN,
+    now,
+    today: '2027-01-13',
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+  };
+  const football = mergeEvents(
+    indexAll([
+      on(KIM, '2027-01-13T16:00', '2027-01-13T17:30', { summary: 'Football' }),
+      on(GOOGLE, '2027-01-13T16:00', '2027-01-13T17:30', { summary: 'Football', event_type: undefined }),
+    ]),
+    LOOKS,
+  );
+  const model = (extra = {}) => ({
+    layout: 'wide',
+    open: false,
+    title: 'January 2027',
+    period: viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }),
+    view: 'week',
+    next: nextEvent(football, now),
+    calendars: panelCalendars(LOOKS, new Set([SAM])),
+    canAdd: true,
+    firstWeekday: MONDAY,
+    ...extra,
+  });
+  const byClass = (node, name) => walk(node).filter((n) => n.className.split(' ').includes(name));
+
+  it('shows today, the next event, the small month, the switches and "Add event" when wide', () => {
+    const panel = renderPanel(fakeDocument(), model(), ctx);
+    expect(panel.className).toBe('panel wide');
+    expect(byClass(panel, 'panel-date')[0].text).toBe('Wednesday 13 January');
+    const [next] = byClass(panel, 'next');
+    expect(next.textContent).toContain('Next, in 2 h 15 min');
+    expect(next.textContent).toContain('Football');
+    expect(next.textContent).toContain('16:00 – 17:30');
+    expect(byClass(next, 'avatar').map((n) => n.attributes.title)).toEqual(['Kim calendar', 'Family']);
+    const days = byClass(panel, 'mini-day');
+    expect(days).toHaveLength(35);
+    expect(days.filter((n) => n.className.includes('in-period')).map((n) => n.attributes['data-goto'])).toEqual([
+      '2027-01-11',
+      '2027-01-12',
+      '2027-01-13',
+      '2027-01-14',
+      '2027-01-15',
+      '2027-01-16',
+      '2027-01-17',
+    ]);
+    const today = days.find((n) => n.attributes['aria-current'] === 'date');
+    expect(today.attributes['data-goto']).toBe('2027-01-13');
+    expect(today.attributes['aria-label']).toBe('Today · Wednesday 13 January');
+    const add = byClass(panel, 'panel-add');
+    expect(add.map((n) => [n.tagName, n.text, n.attributes['data-action']])).toEqual([['ha-button', 'Add event', 'add']]);
+    // No row with pictures and no opening part: everything is shown.
+    expect(byClass(panel, 'panel-toggle')).toEqual([]);
+    expect(byClass(panel, 'person-switch')).toEqual([]);
+    expect(byClass(panel, 'panel-more')[0].hidden).toBeUndefined();
+  });
+
+  it('makes every switch a real button with aria-pressed', () => {
+    const panel = renderPanel(fakeDocument(), model(), ctx);
+    const switches = byClass(panel, 'calendar-switch');
+    expect(switches.map((n) => [n.tagName, n.attributes.type, n.attributes['data-calendar'], n.attributes['aria-pressed']])).toEqual([
+      ['button', 'button', ALEX, 'true'],
+      ['button', 'button', SAM, 'false'],
+      ['button', 'button', KIM, 'true'],
+      ['button', 'button', GOOGLE, 'true'],
+    ]);
+    expect(switches[0].textContent).toBe('Alex');
+    expect(byClass(switches[0], 'switch')[0].attributes['aria-hidden']).toBe('true');
+    const focus = walk(panel)
+      .filter((n) => n.attributes['data-focus'])
+      .map((n) => n.attributes['data-focus']);
+    expect(new Set(focus).size).toBe(focus.length);
+    for (const node of walk(panel).filter((n) => n.attributes['data-focus'] && n.tagName !== 'ha-button')) {
+      expect(node.tagName).toBe('button');
+    }
+  });
+
+  it('leaves out the small month in the month view and "Add event" without permission', () => {
+    const panel = renderPanel(fakeDocument(), model({ view: 'month', canAdd: false }), ctx);
+    expect(byClass(panel, 'mini-month')).toEqual([]);
+    expect(byClass(panel, 'panel-add')).toEqual([]);
+    expect(byClass(panel, 'calendar-switch')).toHaveLength(4);
+  });
+
+  it('is a row with the pictures and the next event when narrow, that opens', () => {
+    const closed = renderPanel(fakeDocument(), model({ layout: 'narrow' }), ctx);
+    expect(closed.className).toBe('panel narrow');
+    const [toggle] = byClass(closed, 'panel-toggle');
+    expect(toggle.tagName).toBe('button');
+    expect(toggle.attributes['aria-expanded']).toBe('false');
+    expect(toggle.attributes['aria-controls']).toBe(PANEL_MORE_ID);
+    expect(toggle.textContent).toBe('January 2027');
+    const [more] = byClass(closed, 'panel-more');
+    expect(more.attributes.id).toBe(PANEL_MORE_ID);
+    expect(more.hidden).toBe(true);
+    const people = byClass(closed, 'person-switch');
+    expect(people.map((n) => [n.attributes['aria-label'], n.attributes['aria-pressed']])).toEqual([
+      ['Alex', 'true'],
+      ['Sam', 'false'],
+      ['Kim calendar', 'true'],
+      ['Family', 'true'],
+    ]);
+    const [next] = byClass(closed, 'next');
+    expect(next.className).toBe('next compact');
+    expect(next.textContent).toBe('Next, in 2 h 15 minFootball');
+    // "Add event" stays in the card's own row below.
+    expect(byClass(closed, 'panel-add')).toEqual([]);
+    expect(byClass(closed, 'panel-today')).toEqual([]);
+
+    const open = renderPanel(fakeDocument(), model({ layout: 'narrow', open: true }), ctx);
+    expect(byClass(open, 'panel-toggle')[0].attributes['aria-expanded']).toBe('true');
+    expect(byClass(open, 'panel-more')[0].hidden).toBe(false);
+    expect(byClass(open, 'mini-day')).toHaveLength(35);
+    expect(byClass(open, 'calendar-switch')).toHaveLength(4);
+  });
+
+  it('says it is loading before the events arrive and writes names as text only', () => {
+    const looks = calendarLooks([{ entity: ALEX, name: '<img src=x onerror=alert(1)>' }], {}, {});
+    const panel = renderPanel(
+      fakeDocument(),
+      model({ next: undefined, calendars: panelCalendars(looks), layout: 'narrow', open: true }),
+      { ...ctx, looks },
+    );
+    expect(byClass(panel, 'next-when')[0].text).toBe('Loading…');
+    expect(byClass(panel, 'calendar-name')[0].text).toBe('<img src=x onerror=alert(1)>');
   });
 });

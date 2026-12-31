@@ -122,6 +122,19 @@ export const TEXTS = {
     editor_color_by: 'Color by',
     color_by_type: 'Event type',
     color_by_calendar: 'Calendar',
+    editor_panel: 'Panel',
+    panel_auto: 'Automatic',
+    panel_off: 'Off',
+    panel_calendars: 'Calendars',
+    panel_month: 'Choose a day',
+    next_now: 'Now, until {time}',
+    next_in: 'Next, in {duration}',
+    next_tomorrow: 'Next, tomorrow {time}',
+    next_on: 'Next, {day} {time}',
+    next_none: 'Nothing in the next 7 days',
+    duration_minutes: '{minutes} min',
+    duration_hours: '{hours} h',
+    duration_hours_minutes: '{hours} h {minutes} min',
   },
   de: {
     planned: 'Geplant',
@@ -195,6 +208,19 @@ export const TEXTS = {
     editor_color_by: 'Farbe nach',
     color_by_type: 'Terminart',
     color_by_calendar: 'Kalender',
+    editor_panel: 'Leiste',
+    panel_auto: 'Automatisch',
+    panel_off: 'Aus',
+    panel_calendars: 'Kalender',
+    panel_month: 'Tag wählen',
+    next_now: 'Jetzt, bis {time}',
+    next_in: 'Als Nächstes, in {duration}',
+    next_tomorrow: 'Als Nächstes, morgen {time}',
+    next_on: 'Als Nächstes, {day} {time}',
+    next_none: 'Nichts in den nächsten 7 Tagen',
+    duration_minutes: '{minutes} Min.',
+    duration_hours: '{hours} Std.',
+    duration_hours_minutes: '{hours} Std. {minutes} Min.',
   },
 };
 
@@ -1130,21 +1156,27 @@ export function renderEvent(doc, view) {
 export function renderPeople(doc, people) {
   const box = el(doc, 'span', 'people');
   for (const person of people) {
-    let node;
-    if (person.picture) {
-      node = el(doc, 'img', 'avatar');
-      node.setAttribute('src', person.picture);
-      node.setAttribute('alt', '');
-    } else if (person.initial) {
-      node = el(doc, 'span', 'avatar initial', person.initial);
-    } else {
-      node = el(doc, 'ha-icon', 'avatar calendar-icon');
-      node.setAttribute('icon', person.icon);
-    }
+    const node = avatar(doc, person);
     node.setAttribute('title', person.name);
     box.appendChild(node);
   }
   return box;
+}
+
+/** One picture: the person's, else the first letter, else the calendar's icon. */
+function avatar(doc, person) {
+  let node;
+  if (person.picture) {
+    node = el(doc, 'img', 'avatar');
+    node.setAttribute('src', person.picture);
+    node.setAttribute('alt', '');
+  } else if (person.initial) {
+    node = el(doc, 'span', 'avatar initial', person.initial);
+  } else {
+    node = el(doc, 'ha-icon', 'avatar calendar-icon');
+    node.setAttribute('icon', person.icon);
+  }
+  return node;
 }
 
 /**
@@ -1383,6 +1415,254 @@ export function renderMonth(doc, period, events, ctx) {
   return month;
 }
 
+// --- Panel ---------------------------------------------------------------
+// ADR-0009: today, the next event, a small month, the calendars to switch on
+// and off, and "Add event". Beside the calendar in a wide card, a row above
+// it that opens in a narrow one. The width of the card decides.
+
+export const PANEL = Object.freeze(['auto', 'off']);
+// From this card width the panel stands beside the calendar (ADR-0009), in a
+// column this wide.
+export const PANEL_WIDE_PX = 900;
+export const PANEL_WIDTH_PX = 270;
+// A wide card becomes narrow only this far below the limit, so that a
+// scrollbar coming and going near 900 px does not make the layout flicker.
+export const PANEL_HYSTERESIS_PX = 24;
+// How far ahead "next event" looks, past the shown period (issue #64).
+export const NEXT_DAYS = 7;
+
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/**
+ * `off`, `wide` or `narrow` for a card `width` px wide. `previous` is the
+ * layout so far: a wide card stays wide down to PANEL_HYSTERESIS_PX below the
+ * limit. A card that has no width yet (not laid out) keeps what it had.
+ */
+export function panelLayout(panel, width, previous = null) {
+  if (panel === 'off') return 'off';
+  const known = previous === 'wide' || previous === 'narrow' ? previous : null;
+  if (!Number.isFinite(width) || width <= 0) return known ?? 'narrow';
+  const limit = known === 'wide' ? PANEL_WIDE_PX - PANEL_HYSTERESIS_PX : PANEL_WIDE_PX;
+  return width >= limit ? 'wide' : 'narrow';
+}
+
+/**
+ * The small month of the shown period: the month of its anchor in whole
+ * weeks, each day knowing whether it is in the month, today, and shown.
+ */
+export function miniMonth(period, today, first = 1) {
+  const month = viewPeriod('month', period.anchor, { firstWeekday: first });
+  return monthWeeks(month, today).map((week) =>
+    week.map((cell) => ({ ...cell, inPeriod: period.firstDay <= cell.day && cell.day <= period.lastDay })),
+  );
+}
+
+/** The events of the calendars that are switched on. */
+export function hideCalendars(events, hidden) {
+  if (!hidden?.size) return events;
+  return events.filter((event) => !hidden.has(event.entity));
+}
+
+/** The calendars of the panel in the order of `entities`, each `shown` or not. */
+export function panelCalendars(looks, hidden = new Set()) {
+  return Object.values(looks ?? {})
+    .sort((a, b) => a.order - b.order)
+    .map(({ entity, name, picture, initial, icon, color }) => ({
+      entity,
+      name,
+      picture,
+      initial,
+      icon,
+      color,
+      shown: !hidden.has(entity),
+    }));
+}
+
+/**
+ * The event running now or starting next within `days` days, or null. All-day
+ * events, skipped and done ones do not count. `running` tells which of the two.
+ */
+export function nextEvent(events, now, days = NEXT_DAYS) {
+  const until = now.getTime() + days * DAY_MS;
+  let best = null;
+  for (const event of events) {
+    if (event.allDay || event.progress === 'skipped' || event.progress === 'done') continue;
+    if (event.end <= now || event.start.getTime() >= until) continue;
+    if (!best || compareEvents(event, best) < 0) best = event;
+  }
+  return best && { event: best, running: best.start <= now };
+}
+
+/** "1 h 15 min", rounded up to whole minutes, at least one. */
+export function durationText(ms, lang) {
+  const total = Math.max(1, Math.ceil(ms / MINUTE_MS));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (!hours) return t(lang, 'duration_minutes', { minutes });
+  if (!minutes) return t(lang, 'duration_hours', { hours });
+  return t(lang, 'duration_hours_minutes', { hours, minutes });
+}
+
+/**
+ * When the next event is: now, in some time today, tomorrow, or on a day.
+ * `undefined` means the events are still loading, null that there is none.
+ */
+export function nextText(next, ctx) {
+  if (next === undefined) return t(ctx.lang, 'loading');
+  if (!next) return t(ctx.lang, 'next_none');
+  const time = timeFormat(ctx, { hour: '2-digit', minute: '2-digit' });
+  const { event } = next;
+  if (next.running) return t(ctx.lang, 'next_now', { time: time.format(event.end) });
+  const today = ctx.today ?? dayKey(ctx.now, ctx.timeZone);
+  const day = dayKey(event.start, ctx.timeZone);
+  if (day === today) return t(ctx.lang, 'next_in', { duration: durationText(event.start - ctx.now, ctx.lang) });
+  if (day === addDays(today, 1)) return t(ctx.lang, 'next_tomorrow', { time: time.format(event.start) });
+  const date = dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'short' }).format(utcDate(day));
+  return t(ctx.lang, 'next_on', { day: date, time: time.format(event.start) });
+}
+
+export const PANEL_MORE_ID = 'panel-more';
+
+/**
+ * The panel as nodes. `model`: `layout` (wide or narrow), `open` (narrow:
+ * the opening part is shown), `title` (narrow: the shown period, on the
+ * button that opens), `period`, `view`, `next` (of nextEvent), `calendars`
+ * (of panelCalendars), `canAdd`, `firstWeekday`. `ctx` is that of the views.
+ *
+ * Every control is a real button. `data-focus` names it, so that the card
+ * can give the focus back after a redraw.
+ */
+export function renderPanel(doc, model, ctx) {
+  const wide = model.layout === 'wide';
+  const panel = el(doc, 'div', wide ? 'panel wide' : 'panel narrow');
+  const more = el(doc, 'div', 'panel-more');
+  more.setAttribute('id', PANEL_MORE_ID);
+
+  if (wide) {
+    const today = el(doc, 'div', 'panel-today');
+    today.appendChild(el(doc, 'div', 'panel-caption', t(ctx.lang, 'today')));
+    const date = dayFormat(ctx, { weekday: 'long', day: 'numeric', month: 'long' }).format(utcDate(ctx.today));
+    today.appendChild(el(doc, 'div', 'panel-date', date));
+    panel.appendChild(today);
+    panel.appendChild(renderNext(doc, model.next, ctx, false));
+  } else {
+    const toggle = el(doc, 'button', 'panel-toggle');
+    toggle.setAttribute('type', 'button');
+    toggle.setAttribute('data-focus', 'toggle');
+    toggle.setAttribute('aria-expanded', String(Boolean(model.open)));
+    toggle.setAttribute('aria-controls', PANEL_MORE_ID);
+    const title = el(doc, 'span', 'period-text', model.title ?? '');
+    title.setAttribute('aria-live', 'polite');
+    toggle.appendChild(title);
+    const chevron = el(doc, 'ha-icon', 'chevron');
+    chevron.setAttribute('icon', model.open ? 'mdi:chevron-up' : 'mdi:chevron-down');
+    toggle.appendChild(chevron);
+    panel.appendChild(toggle);
+
+    const row = el(doc, 'div', 'panel-row');
+    const people = el(doc, 'div', 'person-switches');
+    people.setAttribute('role', 'group');
+    people.setAttribute('aria-label', t(ctx.lang, 'panel_calendars'));
+    for (const calendar of model.calendars) {
+      const button = calendarButton(doc, calendar, 'person-switch', `chip:${calendar.entity}`);
+      button.setAttribute('aria-label', calendar.name);
+      button.setAttribute('title', calendar.name);
+      button.appendChild(avatar(doc, calendar));
+      people.appendChild(button);
+    }
+    row.appendChild(people);
+    row.appendChild(renderNext(doc, model.next, ctx, true));
+    panel.appendChild(row);
+    more.hidden = !model.open;
+  }
+
+  if (model.view !== 'month') more.appendChild(renderMiniMonth(doc, model, ctx));
+  const list = el(doc, 'div', 'calendar-switches');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', t(ctx.lang, 'panel_calendars'));
+  if (wide) list.appendChild(el(doc, 'div', 'panel-caption', t(ctx.lang, 'panel_calendars')));
+  for (const calendar of model.calendars) {
+    const button = calendarButton(doc, calendar, 'calendar-switch', `switch:${calendar.entity}`);
+    button.appendChild(avatar(doc, calendar));
+    button.appendChild(el(doc, 'span', 'calendar-name', calendar.name));
+    const knob = el(doc, 'span', 'switch');
+    knob.setAttribute('aria-hidden', 'true');
+    button.appendChild(knob);
+    list.appendChild(button);
+  }
+  more.appendChild(list);
+  panel.appendChild(more);
+
+  if (wide && model.canAdd) {
+    const add = el(doc, 'ha-button', 'panel-add', t(ctx.lang, 'add_event'));
+    add.setAttribute('data-action', 'add');
+    add.setAttribute('data-focus', 'add');
+    panel.appendChild(add);
+  }
+  return panel;
+}
+
+function calendarButton(doc, calendar, className, focusKey) {
+  const button = el(doc, 'button', className);
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-calendar', calendar.entity);
+  button.setAttribute('data-focus', focusKey);
+  button.setAttribute('aria-pressed', String(calendar.shown));
+  button.style.setProperty?.('--calendar-color', calendar.color);
+  return button;
+}
+
+/** The next event: when, title and time, pictures. `compact` for the narrow row. */
+function renderNext(doc, next, ctx, compact) {
+  const box = el(doc, 'div', compact ? 'next compact' : 'next');
+  box.appendChild(el(doc, 'div', 'next-when', nextText(next, ctx)));
+  if (!next) return box;
+  const view = eventView(next.event, ctx);
+  if (view.color) box.style.setProperty?.('--next-color', view.color);
+  const title = el(doc, 'div', 'next-title');
+  const icon = el(doc, 'ha-icon', 'next-icon');
+  icon.setAttribute('icon', view.icon);
+  title.appendChild(icon);
+  title.appendChild(el(doc, 'span', 'next-name', view.title));
+  box.appendChild(title);
+  if (!compact) {
+    box.appendChild(el(doc, 'div', 'next-time', formatRange(next.event.start, next.event.end, ctx)));
+    if (view.people.length) box.appendChild(renderPeople(doc, view.people));
+  }
+  return box;
+}
+
+function renderMiniMonth(doc, model, ctx) {
+  const box = el(doc, 'div', 'mini-month');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', t(ctx.lang, 'panel_month'));
+  const weeks = miniMonth(model.period, ctx.today, model.firstWeekday);
+  const head = el(doc, 'div', 'mini-row mini-head');
+  head.setAttribute('aria-hidden', 'true');
+  const weekday = dayFormat(ctx, { weekday: 'narrow' });
+  for (const cell of weeks[0]) head.appendChild(el(doc, 'span', 'mini-weekday', weekday.format(utcDate(cell.day))));
+  box.appendChild(head);
+  const number = dayFormat(ctx, { day: 'numeric' });
+  for (const week of weeks) {
+    const row = el(doc, 'div', 'mini-row');
+    for (const cell of week) {
+      let className = 'mini-day';
+      if (!cell.inMonth) className += ' other';
+      if (cell.inPeriod) className += ' in-period';
+      if (cell.isToday) className += ' today';
+      const button = el(doc, 'button', className, number.format(utcDate(cell.day)));
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-goto', cell.day);
+      button.setAttribute('data-focus', `day:${cell.day}`);
+      button.setAttribute('aria-label', dayTitle(cell.day, cell.isToday, ctx));
+      if (cell.isToday) button.setAttribute('aria-current', 'date');
+      row.appendChild(button);
+    }
+    box.appendChild(row);
+  }
+  return box;
+}
+
 // --- Config --------------------------------------------------------------
 
 function isDayCount(value) {
@@ -1398,6 +1678,10 @@ export function normalizeConfig(config) {
   const colorBy = config.color_by ?? (entities.length > 1 ? 'calendar' : 'type');
   if (!COLOR_BY.includes(colorBy)) {
     throw new Error(`cunning-plan-card: "color_by" must be one of ${COLOR_BY.join(', ')}`);
+  }
+  const panel = config.panel ?? (entities.length > 1 ? 'auto' : 'off');
+  if (!PANEL.includes(panel)) {
+    throw new Error(`cunning-plan-card: "panel" must be one of ${PANEL.join(', ')}`);
   }
   const merged = { ...CARD_DEFAULTS, ...config };
   for (const key of ['days_back', 'days_ahead']) {
@@ -1437,6 +1721,7 @@ export function normalizeConfig(config) {
     views: [...new Set(views)],
     default_view: defaultView,
     color_by: colorBy,
+    panel,
   };
 }
 
@@ -1539,6 +1824,12 @@ export function editorSchema(
       name: 'color_by',
       selector: {
         select: { mode: 'dropdown', options: COLOR_BY.map((value) => ({ value, label: t(lang, `color_by_${value}`) })) },
+      },
+    },
+    {
+      name: 'panel',
+      selector: {
+        select: { mode: 'dropdown', options: PANEL.map((value) => ({ value, label: t(lang, `panel_${value}`) })) },
       },
     },
     {
@@ -2067,6 +2358,7 @@ async function ensureFormElements() {
 // --- Elements ------------------------------------------------------------
 
 export const STYLES = `
+  :host { display: block; }
   ha-card { overflow: hidden; }
   .card-content { padding: 0 16px 8px; }
   ha-card:not([header]) .card-content { padding-top: 8px; }
@@ -2196,6 +2488,58 @@ export const STYLES = `
     .month-event .bar { width: 100%; }
     .line-time, .line-title { display: none; }
   }
+
+  .layout, .calendar-main { min-width: 0; }
+  .layout.wide { display: grid; grid-template-columns: ${PANEL_WIDTH_PX}px minmax(0, 1fr); gap: 16px; }
+  .layout.wide .panel-host { border-right: 1px solid var(--divider-color); padding-right: 16px; }
+  .layout.narrow .period { display: none; }
+  .panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 4px 0 8px; }
+  .panel button { font: inherit; color: var(--primary-text-color); background: none; border: none;
+    padding: 0; margin: 0; cursor: pointer; min-width: 0; }
+  .panel button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .panel-caption { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--secondary-text-color); }
+  .panel-date { font-size: 1.5em; color: var(--primary-text-color); overflow-wrap: anywhere; }
+  .panel-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
+    max-width: 100%; font-weight: 500; --mdc-icon-size: 20px; }
+  .period-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .panel-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .person-switches { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; }
+  .person-switch { border-radius: 50%; flex: none; }
+  .panel .avatar { width: 32px; height: 32px; font-size: 14px; --mdc-icon-size: 20px;
+    border: 2px solid var(--calendar-color, var(--divider-color)); }
+  .panel [aria-pressed="false"] .avatar { opacity: 0.4; filter: grayscale(1); }
+  .next { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .next:not(.compact) { border: 2px solid var(--next-color, var(--primary-color)); border-radius: 8px; padding: 8px; }
+  .next.compact { flex: 1 1 0; align-items: flex-end; text-align: right; font-size: 0.875em; }
+  .next-when, .next-time { color: var(--secondary-text-color); font-size: 0.875em; }
+  .next-when, .next-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .next-title { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%;
+    color: var(--primary-text-color); --mdc-icon-size: 18px; }
+  .next.compact .next-icon { display: none; }
+  .next .people { align-self: flex-end; }
+  .next .people .avatar { width: 24px; height: 24px; font-size: 12px; --mdc-icon-size: 16px; border: none; }
+  .panel-more { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .mini-month { display: flex; flex-direction: column; gap: 2px; font-size: 0.875em; }
+  .mini-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .mini-weekday { text-align: center; color: var(--secondary-text-color); font-size: 0.875em; }
+  .panel .mini-day { height: 28px; text-align: center; border-radius: 0; }
+  .panel .mini-day.other { color: var(--secondary-text-color); }
+  .panel .mini-day.in-period { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); }
+  .panel .mini-day.today { background: var(--primary-color); color: var(--text-primary-color, #fff);
+    border-radius: 14px; font-weight: 500; }
+  .calendar-switches { display: flex; flex-direction: column; gap: 4px; padding-top: 8px;
+    border-top: 1px solid var(--divider-color); }
+  .panel .calendar-switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px;
+    text-align: start; }
+  .calendar-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .switch { flex: none; position: relative; width: 36px; height: 20px; border-radius: 10px;
+    background: var(--disabled-color, #bdbdbd); }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; }
+  [aria-pressed="true"] .switch { background: var(--primary-color); }
+  [aria-pressed="true"] .switch::after { left: 18px; }
+  .panel-add { align-self: stretch; }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -2214,7 +2558,10 @@ export class CunningPlanCard extends Base {
     this._entries = calendarEntries(config);
     // A new config (e.g. from the editor) keeps the view if it still offers it.
     if (!this._config.views.includes(this._view)) this._view = this._config.default_view;
+    // Calendars switched off live in the card only (ADR-0009), not stored.
+    if (!this._hidden) this._hidden = new Set();
     this._events = null;
+    this._upcoming = null;
     this._errors = [];
     this._scrolled = false;
     this._load();
@@ -2235,12 +2582,19 @@ export class CunningPlanCard extends Base {
     // Once a minute: running events can pass their end, and at midnight
     // today moves, which needs new events.
     this._timer = setInterval(() => this._tick(), MINUTE_MS);
+    // The width of the card, not of the screen, places the panel; it can
+    // change at any time (a sidebar opens, an edit mode, a rotated tablet).
+    if (!this._resizeObserver && globalThis.ResizeObserver) {
+      this._resizeObserver = new ResizeObserver((entries) => this._resized(entries.at(-1)?.contentRect?.width));
+    }
+    this._resizeObserver?.observe(this);
     if (this._stale) this._load();
     this._stale = false;
   }
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._resizeObserver?.disconnect();
     this._unwatchConnection();
     this._stale = true;
   }
@@ -2262,6 +2616,14 @@ export class CunningPlanCard extends Base {
 
   _today() {
     return dayKey(new Date(), displayContext(this._hass).timeZone);
+  }
+
+  _resized(width) {
+    if (!Number.isFinite(width)) return;
+    this._width = width;
+    if (!this._config) return;
+    const layout = panelLayout(this._config.panel, width, this._layout);
+    if (layout !== this._layout) this._render();
   }
 
   /** The period of the current view; `_anchor` null means "around today". */
@@ -2320,8 +2682,15 @@ export class CunningPlanCard extends Base {
     const today = this._today();
     const period = this._period(today);
     const span = { today, ...period, ...periodSpan(period, timeZone) };
-    const query = `start=${encodeURIComponent(span.start.toISOString())}&end=${encodeURIComponent(span.end.toISOString())}`;
-    const [setup, results] = await Promise.all([
+    const queryOf = ({ start, end }) =>
+      `start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+    const query = queryOf(span);
+    // "Next event" looks NEXT_DAYS ahead, also past the shown period: one more
+    // query per calendar and load, unless the period already covers it.
+    const now = new Date();
+    const ahead = { start: now, end: new Date(now.getTime() + NEXT_DAYS * DAY_MS) };
+    const askAhead = config.panel !== 'off' && !(span.start <= ahead.start && ahead.end <= span.end);
+    const [setup, results, upcoming] = await Promise.all([
       hass.callWS({ type: `${DOMAIN}/config` }).then(
         (result) => result,
         () => ({ types: this._types ?? {}, calendars: this._calendars ?? {} }),
@@ -2334,6 +2703,17 @@ export class CunningPlanCard extends Base {
           ),
         ),
       ),
+      askAhead
+        ? Promise.all(
+            config.entities.map((entity) =>
+              hass.callApi('GET', `calendars/${entity}?${queryOf(ahead)}`).then(
+                (events) => ({ entity, events }),
+                // A calendar that cannot be read has no next event.
+                () => ({ entity, events: [] }),
+              ),
+            ),
+          )
+        : null,
     ]);
     if (seq !== this._seq) return;
     this._types = setup.types ?? {};
@@ -2341,9 +2721,12 @@ export class CunningPlanCard extends Base {
     this._window = span;
     this._errors = results.filter((r) => r.error).map((r) => r.entity);
     const wanted = new Set(config.types);
-    this._events = results
-      .flatMap((r) => (r.events ?? []).map((raw) => normalizeEvent(raw, r.entity, timeZone)))
-      .filter((event) => event && (!wanted.size || wanted.has(event.type)));
+    const normalize = (list) =>
+      list
+        .flatMap((r) => (r.events ?? []).map((raw) => normalizeEvent(raw, r.entity, timeZone)))
+        .filter((event) => event && (!wanted.size || wanted.has(event.type)));
+    this._upcoming = upcoming ? normalize(upcoming) : null;
+    this._events = normalize(results);
     this._events.forEach((event, index) => {
       event.index = index;
     });
@@ -2665,6 +3048,59 @@ export class CunningPlanCard extends Base {
     }
   }
 
+  _renderPanel(layout, period, ctx) {
+    if (layout === 'off') {
+      this._panelHost.replaceChildren();
+      return;
+    }
+    // Undefined while loading; `_upcoming` is null when the period covers
+    // the days ahead.
+    const source = this._upcoming ?? this._events;
+    const next = source ? nextEvent(mergeEvents(hideCalendars(source, this._hidden), ctx.looks), ctx.now) : undefined;
+    const model = {
+      layout,
+      open: Boolean(this._panelOpen),
+      title: periodTitle(period, ctx),
+      period,
+      view: this._view,
+      next,
+      calendars: panelCalendars(ctx.looks, this._hidden),
+      canAdd: this._controllable().length > 0,
+      firstWeekday: firstWeekday(this._hass),
+    };
+    // The panel is drawn anew each time; the control that had the keyboard
+    // focus gets it back.
+    const focused = this._root.activeElement;
+    const key = focused && this._panelHost.contains(focused) ? focused.getAttribute('data-focus') : null;
+    this._panelHost.replaceChildren(renderPanel(document, model, ctx));
+    if (key) {
+      [...this._panelHost.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === key)?.focus();
+    }
+  }
+
+  _panelClick(ev) {
+    const target = ev.target;
+    const calendar = target.closest?.('[data-calendar]')?.getAttribute('data-calendar');
+    if (calendar) {
+      if (this._hidden.has(calendar)) this._hidden.delete(calendar);
+      else this._hidden.add(calendar);
+      this._render();
+      return;
+    }
+    const day = target.closest?.('[data-goto]')?.getAttribute('data-goto');
+    if (day) {
+      // The day in the current view; today means "around today" again.
+      this._navigate(this._view, day === this._today() ? null : day);
+      return;
+    }
+    if (target.closest?.('.panel-toggle')) {
+      this._panelOpen = !this._panelOpen;
+      this._render();
+      return;
+    }
+    if (target.closest?.('[data-action="add"]')) this._openDialog(null);
+  }
+
   /** Redraw the view; an event or day that had the keyboard focus keeps it. */
   _replaceView(nodes) {
     const focused = this._root.activeElement;
@@ -2710,7 +3146,13 @@ export class CunningPlanCard extends Base {
           if (open(ev)) ev.preventDefault();
         }
       });
-      content.append(this._messages, this._toolbar, this._timeline);
+      this._panelHost = el(document, 'div', 'panel-host');
+      this._panelHost.addEventListener('click', (ev) => this._panelClick(ev));
+      const main = el(document, 'div', 'calendar-main');
+      main.append(this._toolbar, this._timeline);
+      this._layoutBox = el(document, 'div', 'layout');
+      this._layoutBox.append(this._panelHost, main);
+      content.append(this._messages, this._layoutBox);
       this._actions = el(document, 'div', 'card-actions');
       this._addButton = document.createElement('ha-button');
       this._addButton.addEventListener('click', () => this._openDialog(null));
@@ -2731,8 +3173,15 @@ export class CunningPlanCard extends Base {
       colorBy: this._config.color_by,
     };
     ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass);
+    const layout = this._config.entities.length
+      ? panelLayout(this._config.panel, this._width ?? this.clientWidth, this._layout)
+      : 'off';
+    this._layout = layout;
+    this._layoutBox.className = layout === 'off' ? 'layout' : `layout ${layout}`;
+    this._panelHost.hidden = layout === 'off';
     this._addButton.textContent = t(ctx.lang, 'add_event');
-    this._actions.hidden = !this._controllable().length;
+    // In a wide card "Add event" is only in the panel.
+    this._actions.hidden = !this._controllable().length || layout === 'wide';
     const messages = [];
     if (!this._config.entities.length) {
       messages.push(el(document, 'div', 'message', t(ctx.lang, 'no_entities')));
@@ -2748,6 +3197,7 @@ export class CunningPlanCard extends Base {
     const period = this._period(ctx.today);
     this._toolbar.hidden = !this._config.entities.length;
     this._renderToolbar(period, ctx);
+    this._renderPanel(layout, period, ctx);
     if (!this._events || !this._window) {
       this._timeline.replaceChildren();
       return;
@@ -2756,8 +3206,10 @@ export class CunningPlanCard extends Base {
     // Until the events of a new period arrive, its frame is drawn empty.
     const loaded = this._window.firstDay === period.firstDay && this._window.lastDay === period.lastDay;
     // The same event of several calendars is one block (ADR-0009); its
-    // `index` is that of its first typed member, which a tap opens.
-    const events = loaded ? mergeEvents(this._events, ctx.looks) : [];
+    // `index` is that of its first typed member, which a tap opens. A
+    // calendar switched off in the panel is left out before merging, so it
+    // leaves no band and no picture in a merged block either.
+    const events = loaded ? mergeEvents(hideCalendars(this._events, this._hidden), ctx.looks) : [];
     if (!loaded) this._messages.appendChild(el(document, 'div', 'message', t(ctx.lang, 'loading')));
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';

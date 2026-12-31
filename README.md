@@ -142,6 +142,7 @@ entities:
     name: Sam
 title: Alex and Sam
 color_by: calendar
+panel: auto
 days_back: 1
 days_ahead: 7
 types:
@@ -159,6 +160,7 @@ days_count: 3
 | `entities` | The calendars to show, as entity ids or as `{entity, person, color, icon, name}`. Required. |
 | `title` | Header of the card. Optional. |
 | `color_by` | `type` (the event type's color) or `calendar` (the calendar's color). Default `type` with one calendar, `calendar` with several. |
+| `panel` | `auto` (the panel with today, next event, small month and the calendars) or `off`. Default `off` with one calendar, `auto` with several. |
 | `days_back` | Days before today the list shows. Default 1. |
 | `days_ahead` | Days after today the list shows. Default 7. |
 | `types` | Keys of the event types to show. Empty shows all. |
@@ -206,6 +208,25 @@ person adds only its icon), the pictures at the lower right and the type as
 the icon before the title; its label names the people. The day view is one
 area like a day of the week, overlapping events side by side. Tapping a
 merged block opens the event of the first Cunning Plan calendar in it.
+
+**Panel.** With several calendars (or `panel: auto`) the card has a panel.
+It shows the event running now or coming next, also past the shown period
+(up to 7 days ahead, all-day, skipped and done events do not count), a
+small month with today and the shown days marked, and every calendar with
+its picture, name and a switch. Tapping a day of the small month shows that
+day in the current view; the month view has no small month. A calendar
+switched off disappears from every view, also from merged events; the
+choice is kept until the page is reloaded, nothing is stored.
+
+- From a card width of 900 px the panel is a column on the left, with
+  today's date on top and "Add event" at the bottom.
+- In a narrower card it is a row above the calendar: the pictures (tap one
+  to switch that calendar off or on) and the next event. Tapping the name
+  of the shown period opens the small month and the full list of switches,
+  tapping it again closes it.
+
+The width of the card decides, not the screen's, and it follows a change
+at once.
 
 The week starts on the first weekday of your Home Assistant profile.
 "Previous", "Today" and "Next" move by a month, week, `days_count` days, a
