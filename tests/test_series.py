@@ -8,6 +8,8 @@ a running and a skipped occurrence and a planned one moved on its own.
 from __future__ import annotations
 
 import datetime
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -598,3 +600,359 @@ async def test_all_day_series(
     assert done.start == datetime.date(2027, 1, DONE)
     assert (done.recurrence_id is None) == (edit.rrule is not None)
     _assert_file(hass)
+
+
+# --- recorded through the actions (#51) --------------------------------------
+#
+# The tests above write their overrides by hand. On ical 14.x the store adds
+# an EXDATE for every occurrence it edits on its own, so a file the
+# integration wrote itself looks different: each recorded day is an override
+# *and* an EXDATE of the series.
+
+MOW_UID = "series-mow"
+MOW_FIELDS = {"note": "front", "mood": "good"}
+
+
+@dataclass(frozen=True)
+class Variant:
+    """A five-occurrence mowing series."""
+
+    rrule: str
+    days: tuple[datetime.date, ...]
+    all_day: bool = False
+
+    @property
+    def longer(self) -> str:
+        """A new repetition: the same frequency, seven times."""
+        frequency = self.rrule.split(";")[0]
+        return f"{frequency};COUNT=7"
+
+    def rid(self, index: int) -> str:
+        day = self.days[index]
+        return day.strftime("%Y%m%d" if self.all_day else "%Y%m%dT090000")
+
+    def day(self, index: int) -> str:
+        return self.days[index].isoformat()
+
+
+def _dates(*days: tuple[int, int]) -> tuple[datetime.date, ...]:
+    return tuple(datetime.date(2027, month, day) for month, day in days)
+
+
+DAILY = _dates((1, 11), (1, 12), (1, 13), (1, 14), (1, 15))
+VARIANTS = {
+    "daily": Variant("FREQ=DAILY;COUNT=5", DAILY),
+    "weekly": Variant(
+        "FREQ=WEEKLY;COUNT=5", _dates((1, 11), (1, 18), (1, 25), (2, 1), (2, 8))
+    ),
+    "all_day": Variant("FREQ=DAILY;COUNT=5", DAILY, all_day=True),
+    "until": Variant("FREQ=DAILY;UNTIL=20270115T090000", DAILY),
+}
+BY_VARIANT = pytest.mark.parametrize("variant", VARIANTS)
+
+
+@pytest.fixture
+async def mowing(hass: HomeAssistant, variant: str) -> Variant:
+    """Alex's calendar with only the mowing series, before anything is recorded."""
+    shape = VARIANTS[variant]
+    await hass.config.async_set_time_zone("UTC")
+    entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
+    entry.add_to_hass(hass)
+    for subentry in (
+        _subentry(
+            "t_mowing",
+            "event_type",
+            "Mowing",
+            key="mowing",
+            name="Mowing",
+            fields=[
+                {"key": "note", "name": "Note", "kind": "text"},
+                {
+                    "key": "mood",
+                    "name": "Mood",
+                    "kind": "choice",
+                    "options": ["good", "tired"],
+                },
+            ],
+        ),
+        _subentry(
+            ALEX_ID,
+            "calendar",
+            "Alex",
+            name="Alex",
+            types=["mowing"],
+            default_type="mowing",
+        ),
+    ):
+        hass.config_entries.async_add_subentry(entry, subentry)
+    first = shape.days[0]
+    if shape.all_day:
+        start: Any = first
+        end: Any = first + datetime.timedelta(days=1)
+    else:
+        start = DT.combine(first, datetime.time(9))
+        end = DT.combine(first, datetime.time(10))
+    meta = Metadata(event_type="mowing", fields=dict(MOW_FIELDS))
+    _write(
+        hass,
+        Event(
+            uid=MOW_UID,
+            summary="Mow",
+            start=start,
+            end=end,
+            rrule=Recur.from_rrule(shape.rrule),
+            extras=[
+                FOREIGN,
+                ExtraProperty(name=METADATA_PROPERTY, value=dump_metadata(meta)),
+            ],
+        ),
+    )
+    await _setup(hass, entry)
+    return shape
+
+
+async def _action(hass: HomeAssistant, service: str, **data: Any) -> Any:
+    return await hass.services.async_call(
+        DOMAIN,
+        service,
+        {"entity_id": ALEX, **data},
+        blocking=True,
+        return_response=service in ("get_events", "start_event", "finish_event"),
+    )
+
+
+async def _all(hass: HomeAssistant) -> list[dict[str, Any]]:
+    response = await _action(
+        hass,
+        "get_events",
+        start_date_time="2027-01-01 00:00:00",
+        end_date_time="2027-03-01 00:00:00",
+    )
+    return response[ALEX]["events"]
+
+
+def _key(event: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Title, times, progress, plan, reason and fields of one occurrence."""
+    return (
+        event["summary"],
+        event["start"][:16],
+        event["end"][:16],
+        event["progress"],
+        (event["planned_start"] or "")[:16],
+        (event["planned_end"] or "")[:16],
+        event["reason"],
+        tuple(sorted(event["fields"].items())),
+    )
+
+
+def _at(shape: Variant, index: int, clock: str) -> str:
+    return f"{shape.day(index)}T{clock}:00+00:00"
+
+
+async def _record(hass: HomeAssistant, freezer, shape: Variant) -> None:
+    """The first done, the second running, the third skipped, the fourth moved."""
+    freezer.move_to(_at(shape, 0, "09:05"))
+    await _action(hass, "start_event", uid=MOW_UID, recurrence_id=shape.rid(0))
+    freezer.move_to(_at(shape, 0, "09:50"))
+    await _action(hass, "finish_event", uid=MOW_UID, recurrence_id=shape.rid(0))
+    await _action(
+        hass, "skip_event", uid=MOW_UID, recurrence_id=shape.rid(2), reason="rain"
+    )
+    await _action(
+        hass,
+        "update_event",
+        uid=MOW_UID,
+        recurrence_id=shape.rid(3),
+        start_date_time=f"{shape.day(3)} 15:00:00",
+        end_date_time=f"{shape.day(3)} 16:00:00",
+    )
+    freezer.move_to(_at(shape, 1, "09:03"))
+    await _action(hass, "start_event", uid=MOW_UID, recurrence_id=shape.rid(1))
+
+
+def _new_times(shape: Variant, index: int) -> dict[str, str]:
+    return {
+        "start_date_time": f"{shape.day(index)} 10:00:00",
+        "end_date_time": f"{shape.day(index)} 11:00:00",
+    }
+
+
+async def _assert_reloaded_the_same(
+    hass: HomeAssistant, after: list[dict[str, Any]]
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert sorted(map(_key, await _all(hass))) == sorted(map(_key, after))
+
+
+# anchor occurrence (None = all), what is changed
+CASES = {
+    "all-title": (None, "title"),
+    "all-fields": (None, "fields"),
+    "all-times": (None, "times"),
+    "all-rrule": (None, "rrule"),
+    "tf1-title": (0, "title"),
+    "tf2-title": (1, "title"),
+    "tf2-times": (1, "times"),
+    "tf3-title": (2, "title"),
+    "tf3-times": (2, "times"),
+    "tf4-title": (3, "title"),
+    "tf4-times": (3, "times"),
+    "tf1-times": (0, "times"),
+    "tf5-times": (4, "times"),
+}
+
+
+async def _edit_recorded_by_action(
+    hass: HomeAssistant, shape: Variant, anchor: int | None, what: str
+) -> None:
+    index = anchor or 0
+    data: dict[str, Any] = {
+        "title": {"summary": "New"},
+        "fields": {"fields": {"mood": "tired"}},
+        "times": _new_times(shape, index),
+        "rrule": {"rrule": shape.longer},
+    }[what]
+    if anchor is not None:
+        data |= {
+            "recurrence_id": shape.rid(anchor),
+            "recurrence_range": "THISANDFUTURE",
+        }
+    await _action(hass, "update_event", uid=MOW_UID, **data)
+
+
+async def _edit_recorded_in_panel(
+    hass: HomeAssistant, shape: Variant, anchor: int | None, what: str
+) -> None:
+    """The panel sends the series' times and repetition as it shows them."""
+    day = shape.days[anchor or 0]
+    if what == "times":
+        start: Any = DT.combine(day, datetime.time(10))
+        end: Any = DT.combine(day, datetime.time(11))
+    elif shape.all_day:
+        start, end = day, day + datetime.timedelta(days=1)
+    else:
+        start = DT.combine(day, datetime.time(9))
+        end = DT.combine(day, datetime.time(10))
+    event = {
+        "summary": "New" if what == "title" else "Mow",
+        "dtstart": start,
+        "dtend": end,
+        "rrule": shape.longer if what == "rrule" else shape.rrule,
+    }
+    entity = hass.data[DATA_COMPONENT].get_entity(ALEX)
+    await entity.async_update_event(
+        MOW_UID,
+        event,
+        recurrence_id=None if anchor is None else shape.rid(anchor),
+        recurrence_range=None if anchor is None else "THISANDFUTURE",
+    )
+    await hass.async_block_till_done()
+
+
+@BY_VARIANT
+@VIA
+@pytest.mark.parametrize("case", CASES)
+async def test_recorded_by_actions_survive_a_series_edit(
+    hass: HomeAssistant, mowing: Variant, freezer, case: str, via: str
+) -> None:
+    shape = mowing
+    anchor, what = CASES[case]
+    if via == "panel" and what == "fields":
+        pytest.skip("the panel has no fields")
+    await _record(hass, freezer, shape)
+    before = {e["start"][:10]: e for e in await _all(hass)}
+    assert [before[shape.day(i)]["progress"] for i in range(5)] == [
+        "done",
+        "running",
+        "skipped",
+        "planned",
+        "planned",
+    ]
+
+    if via == "action":
+        await _edit_recorded_by_action(hass, shape, anchor, what)
+    else:
+        await _edit_recorded_in_panel(hass, shape, anchor, what)
+
+    after = await _all(hass)
+    per_day = Counter(e["start"][:10] for e in after)
+    assert max(per_day.values()) == 1, per_day
+    assert len(after) == (7 if what == "rrule" else 5)
+    shown = {e["start"][:10]: e for e in after}
+    for index in range(3):
+        day = shape.day(index)
+        old, new = _key(before[day]), _key(shown[day])
+        assert old[1:7] == new[1:7], (day, old, new)
+        if index != anchor:
+            assert old == new or (what == "fields" and old[:7] == new[:7]), (
+                day,
+                old,
+                new,
+            )
+    for event in [shown[day] for day in sorted(shown)][3:]:
+        assert event["progress"] == "planned", event
+        assert not event["planned_start"], event
+        assert not event["reason"], event
+    moved = _key(shown[shape.day(3)])[1:3]
+    if what in ("title", "fields") and anchor != 3:
+        assert moved == (f"{shape.day(3)}T15:00", f"{shape.day(3)}T16:00")
+    if what == "title":
+        assert shown[shape.day(4)]["summary"] == "New"
+    if what == "times":
+        assert shown[shape.day(4)]["start"][11:16] == "10:00"
+    assert "X-OTHER-APP" in _path(hass).read_text(encoding="utf-8").upper()
+    await _assert_reloaded_the_same(hass, after)
+
+
+@BY_VARIANT
+@pytest.mark.parametrize("what", ["title", "times", "rrule"])
+async def test_all_after_a_split_keeps_every_day(
+    hass: HomeAssistant, mowing: Variant, freezer, what: str
+) -> None:
+    """ "All" on a series that "this and future" had split before."""
+    shape = mowing
+    await _record(hass, freezer, shape)
+    await _action(
+        hass,
+        "update_event",
+        uid=MOW_UID,
+        recurrence_id=shape.rid(4),
+        recurrence_range="THISANDFUTURE",
+        summary="Late",
+    )
+    assert len(await _all(hass)) == 5
+    data = {
+        "title": {"summary": "New"},
+        "times": _new_times(shape, 0),
+        "rrule": {"rrule": shape.longer},
+    }[what]
+    await _action(hass, "update_event", uid=MOW_UID, **data)
+
+    after = await _all(hass)
+    per_day = Counter(e["start"][:10] for e in after)
+    assert {shape.day(i) for i in range(5)} <= set(per_day), per_day
+    assert max(per_day.values()) == 1, per_day
+    assert [e["progress"] for e in after[:3]] == ["done", "running", "skipped"]
+    if what == "title":
+        last = next(e for e in after if e["start"][:10] == shape.day(4))
+        assert last["summary"] == "New"
+    await _assert_reloaded_the_same(hass, after)
+
+
+@BY_VARIANT
+async def test_deleted_days_stay_deleted(
+    hass: HomeAssistant, mowing: Variant, freezer
+) -> None:
+    """An EXDATE without an override is a deleted day, also after a move."""
+    shape = mowing
+    await _record(hass, freezer, shape)
+    await _action(hass, "delete_event", uid=MOW_UID, recurrence_id=shape.rid(4))
+    expected = [shape.day(i) for i in range(4)]
+
+    await _action(hass, "update_event", uid=MOW_UID, summary="New")
+    assert [e["start"][:10] for e in await _all(hass)] == expected
+
+    await _action(hass, "update_event", uid=MOW_UID, **_new_times(shape, 0))
+    assert [e["start"][:10] for e in await _all(hass)] == expected
