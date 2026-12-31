@@ -89,7 +89,7 @@ An event type is shared by all calendars. Examples: *Sleep*, *School*,
   done once its end has passed, which suits things nobody reports (school);
 - **Daily routine**: events of this type repeat nearly every day, such as
   getting up or school. The list of the card sums them up in one row per
-  day (the month does not do this yet);
+  day, the month in one small line;
 - a list of **fields**. Each field has a name and a kind: *text*, *choice*
   (with its options), *person* or *area*.
 
@@ -171,9 +171,28 @@ days_count: 3
 The card has five views, switched with the buttons above the events
 (hidden when only one view is offered):
 
-- **Month**: whole weeks, each day with its events as short lines (color,
-  start time, title) and "+2" for what does not fit. On a narrow card the
-  lines become colored bars. Tapping a day opens it in the day view.
+- **Month**: whole weeks, readable without opening anything. Each day has
+  its events as lines with start time and title on the event's color (one
+  band per person when several share it) and "+2 more" for what does not
+  fit. All-day events of two days or more are one bar per week across their
+  days, with icon and title, above the lines; several at once lie below each
+  other, and every day of that week keeps room for them. Events of types
+  with *Daily routine* get no line: below the lines stand up to three of
+  their icons and "Daily routine", once per day. On a narrow card lines and
+  bars become thin colored bars, at most three per day, without the daily
+  routine.
+
+  **Choosing a day.** Tapping a day chooses it and marks it with a ring;
+  today is chosen at the start, and another month starts without a choice
+  (today if it has it, else its 1st). The days are buttons, also for the
+  keyboard. In a card of 900 px or more with the panel, a chosen day takes
+  the panel's place: its heading, every event of the day with time, color,
+  icon, title and pictures (those of the daily routine too) and "Add event"
+  for that day. Tapping an event opens it there and marks its line; back
+  leads to the day, and from there to today and the next event. Otherwise
+  (narrow card, `panel: off`, one calendar) the chosen day stands below the
+  month with the rows of the list. Tapping the day's heading opens the day
+  view, if `views` has it.
 - **Week**: a time grid of seven days from 0 to 24 h, the whole day at
   once. Each event is a block in its type's color; overlapping events share
   the column, a night is drawn in both days, all-day events sit in a row

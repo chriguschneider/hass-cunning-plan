@@ -999,6 +999,84 @@ export function fitLines(items, max = MONTH_MAX_LINES) {
   return { shown: items.slice(0, max - 1), more: items.length - max + 1 };
 }
 
+// --- Month: bars, lines and a chosen day (issue #77) ------------------------
+// ADR-0007 and ADR-0009 with their amendments of 2026-12-31.
+
+/** At most this many type icons stand in a month day's daily routine. */
+export const MONTH_ROUTINE_ICONS = 3;
+
+/** An all-day event of two days or more: one bar across its days in the month. */
+export function isMultiDay(event) {
+  return Boolean(event.allDay) && event.endDay > addDays(event.startDay, 1);
+}
+
+const dayIndex = (first, day) => Math.round((utcDate(day) - utcDate(first)) / (24 * 60 * MINUTE_MS));
+
+/**
+ * The bars of one week (seven day keys): every event over several days that
+ * touches it, cut to the week. `from` is its first column, `span` the number
+ * of columns, `lane` the row it lies in; bars at once lie below each other.
+ * `lanes` is how many rows the week needs; all its days keep that room.
+ */
+export function monthBars(week, events) {
+  const first = week[0];
+  const after = addDays(week[week.length - 1], 1);
+  const items = events
+    .filter((e) => isMultiDay(e) && e.startDay < after && e.endDay > first)
+    .sort((a, b) => a.startDay.localeCompare(b.startDay) || b.endDay.localeCompare(a.endDay) || compareEvents(a, b));
+  // The first free column of each lane.
+  const free = [];
+  const bars = items.map((event) => {
+    const from = event.startDay < first ? 0 : dayIndex(first, event.startDay);
+    const to = event.endDay > after ? week.length : dayIndex(first, event.endDay);
+    let lane = free.findIndex((column) => column <= from);
+    if (lane < 0) lane = free.push(0) - 1;
+    free[lane] = to;
+    return {
+      event,
+      from,
+      span: to - from,
+      lane,
+      continuesBefore: event.startDay < first,
+      continuesAfter: event.endDay > after,
+    };
+  });
+  return { bars, lanes: free.length };
+}
+
+/**
+ * What a month day shows below its bars: lines of the events that start on
+ * it (all-day ones of one day too), "+n" for the rest, and the daily
+ * routine summed up once (null without one). Events over several days are
+ * bars; events of the daily routine get no line.
+ */
+export function monthCell(events, day, ctx, max = MONTH_MAX_LINES) {
+  const own = monthDayEvents(events, day).filter((e) => !isMultiDay(e));
+  const routine = own.filter((e) => isRoutine(e, ctx));
+  const { shown, more } = fitLines(
+    own.filter((e) => !routine.includes(e)),
+    max,
+  );
+  return { lines: shown, more, routine: routine.length ? routineSummary(routine, ctx) : null };
+}
+
+/**
+ * The chosen day of a month: the one the user chose if the shown weeks have
+ * it, else today if they have it, else the month's 1st. `chosen` tells
+ * whether the user chose it; only then the panel shows that day.
+ */
+export function monthChoice(chosen, period, today) {
+  const shown = (day) => Boolean(day) && period.firstDay <= day && day <= period.lastDay;
+  if (shown(chosen)) return { day: chosen, chosen: true };
+  if (shown(today)) return { day: today, chosen: false };
+  return { day: period.month ? `${period.month}-01` : period.firstDay, chosen: false };
+}
+
+/** The events of a chosen day: all-day ones that cover it, timed ones that start on it. */
+export function chosenDayGroup(events, day, today) {
+  return { day, isToday: day === today, events: monthDayEvents(events, day) };
+}
+
 /**
  * Black or white, whichever contrasts more with a "#rrggbb" type color, by
  * the relative luminance of WCAG 2.1
@@ -1562,7 +1640,66 @@ export function renderTimeGrid(doc, period, events, ctx) {
   return grid;
 }
 
-/** Month: weeks as rows, short event lines per day, "+n" for the rest. */
+/** The event's color on a node: plain, or bands with several people. */
+function paint(node, view) {
+  node.style.backgroundColor = view.color || 'var(--primary-color)';
+  node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
+  if (view.bands?.length > 1) {
+    node.style.backgroundImage = bandBackground(view.bands);
+    const text = bandText(view.bands);
+    node.style.color = text.color;
+    if (text.halo) node.setAttribute('data-halo', '');
+  }
+}
+
+/** A line of a month day: time and title on the event's color. */
+function monthLine(doc, event, ctx, time) {
+  const view = eventView(event, ctx);
+  const line = el(doc, 'div', 'month-event');
+  markEvent(line, view);
+  paint(line, view);
+  if (!event.allDay) line.appendChild(el(doc, 'span', 'line-time', time.format(event.start)));
+  line.appendChild(el(doc, 'span', 'line-title', view.title));
+  return line;
+}
+
+/** A bar over several days: icon and title on the event's color. */
+function monthSpan(doc, bar, ctx) {
+  const view = eventView(bar.event, ctx);
+  const node = el(doc, 'div', 'month-span');
+  markEvent(node, view);
+  paint(node, view);
+  node.style.left = `${(bar.from / 7) * 100}%`;
+  node.style.width = `calc(${(bar.span / 7) * 100}% - 2px)`;
+  node.style.top = `calc(var(--number-height) + 3px + ${bar.lane} * (var(--bar-height) + 1px))`;
+  if (bar.continuesBefore) node.setAttribute('data-continues-before', '');
+  if (bar.continuesAfter) node.setAttribute('data-continues-after', '');
+  const icon = el(doc, 'ha-icon', 'block-icon');
+  icon.setAttribute('icon', view.icon);
+  node.appendChild(icon);
+  node.appendChild(el(doc, 'span', 'block-title', view.title));
+  return node;
+}
+
+/** The daily routine of a month day: up to three small icons and "Daily routine". */
+function monthRoutine(doc, summary, ctx) {
+  const node = el(doc, 'div', 'month-routine');
+  node.setAttribute('title', summary.text);
+  for (const first of summary.firsts.slice(0, MONTH_ROUTINE_ICONS)) {
+    const icon = el(doc, 'ha-icon', 'routine-icon');
+    icon.setAttribute('icon', first.icon);
+    node.appendChild(icon);
+  }
+  node.appendChild(el(doc, 'span', 'routine-text', t(ctx.lang, 'daily_routine')));
+  return node;
+}
+
+/**
+ * Month (issue #77): weeks as rows; per week the events over several days as
+ * bars above the lines, per day lines with time and title, "+n more" and the
+ * daily routine. A tap on a day chooses it (`ctx.chosen`, ring and
+ * `aria-pressed`); the card then shows that day in the panel or below.
+ */
 export function renderMonth(doc, period, events, ctx) {
   const month = el(doc, 'div', 'month');
   const head = el(doc, 'div', 'month-row month-head');
@@ -1570,49 +1707,122 @@ export function renderMonth(doc, period, events, ctx) {
   for (const day of period.days.slice(0, 7)) head.appendChild(el(doc, 'div', 'month-weekday', weekday.format(utcDate(day))));
   month.appendChild(head);
   const time = timeFormat(ctx, { hour: '2-digit', minute: '2-digit' });
-  const canOpenDay = Boolean(ctx.views?.includes('day'));
+  const number = dayFormat(ctx, { day: 'numeric' });
   for (const week of monthWeeks(period, ctx.today)) {
+    const { bars, lanes } = monthBars(
+      week.map((cell) => cell.day),
+      events,
+    );
+    const box = el(doc, 'div', 'month-week');
     const row = el(doc, 'div', 'month-row');
     for (const cell of week) {
+      const chosen = cell.day === ctx.chosen;
       let className = 'month-day';
       if (!cell.inMonth) className += ' other';
       if (cell.isToday) className += ' today';
+      if (chosen) className += ' chosen';
       const node = el(doc, 'div', className);
-      const number = el(doc, 'div', 'day-number', dayFormat(ctx, { day: 'numeric' }).format(utcDate(cell.day)));
-      const title = dayTitle(cell.day, cell.isToday, ctx);
-      if (canOpenDay) {
-        node.setAttribute('data-day', cell.day);
-        number.setAttribute('data-day', cell.day);
-        number.setAttribute('role', 'button');
-        number.setAttribute('tabindex', '0');
-        number.setAttribute('aria-label', t(ctx.lang, 'show_day', { day: title }));
-      } else {
-        number.setAttribute('aria-label', title);
+      // The whole day is the place to tap; its number is the button for the keyboard.
+      node.setAttribute('data-choose', cell.day);
+      const button = el(doc, 'div', 'day-number', number.format(utcDate(cell.day)));
+      button.setAttribute('data-choose', cell.day);
+      button.setAttribute('role', 'button');
+      button.setAttribute('tabindex', '0');
+      button.setAttribute('aria-pressed', String(chosen));
+      button.setAttribute('aria-label', dayTitle(cell.day, cell.isToday, ctx));
+      if (cell.isToday) button.setAttribute('aria-current', 'date');
+      node.appendChild(button);
+      if (lanes) {
+        // Every day of the week keeps the room of all its bars.
+        const space = el(doc, 'div', 'bar-space');
+        space.style.height = `calc(${lanes} * (var(--bar-height) + 1px) - 1px)`;
+        node.appendChild(space);
       }
-      node.appendChild(number);
-      const { shown, more } = fitLines(monthDayEvents(events, cell.day));
-      for (const event of shown) {
-        const view = eventView(event, ctx);
-        const line = el(doc, 'div', 'month-event');
-        markEvent(line, view);
-        const bar = el(doc, 'span', 'bar');
-        bar.style.backgroundColor = view.color || 'var(--primary-color)';
-        if (view.bands?.length > 1) bar.style.backgroundImage = bandBackground(view.bands);
-        line.appendChild(bar);
-        if (!event.allDay) line.appendChild(el(doc, 'span', 'line-time', time.format(event.start)));
-        line.appendChild(el(doc, 'span', 'line-title', view.title));
-        node.appendChild(line);
-      }
+      const { lines, more, routine } = monthCell(events, cell.day, ctx);
+      for (const event of lines) node.appendChild(monthLine(doc, event, ctx, time));
       if (more) {
-        const rest = el(doc, 'div', 'more', `+${more}`);
+        const rest = el(doc, 'div', 'more');
         rest.setAttribute('title', t(ctx.lang, 'more_events', { count: more }));
+        rest.appendChild(el(doc, 'span', 'more-long', `+${t(ctx.lang, 'more_events', { count: more })}`));
+        rest.appendChild(el(doc, 'span', 'more-short', `+${more}`));
         node.appendChild(rest);
       }
+      if (routine) node.appendChild(monthRoutine(doc, routine, ctx));
       row.appendChild(node);
     }
-    month.appendChild(row);
+    box.appendChild(row);
+    for (const bar of bars) box.appendChild(monthSpan(doc, bar, ctx));
+    month.appendChild(box);
   }
   return month;
+}
+
+/**
+ * The chosen day below the month (narrow card or `panel: off`): its heading,
+ * which opens the day view if `views` has it, and the rows of the list.
+ */
+export function renderChosenDay(doc, group, ctx, open = new Set()) {
+  const [section] = renderDays(doc, [group], ctx, open);
+  section.className += ' chosen-day';
+  const header = section.children[0];
+  if (ctx.views?.includes('day')) {
+    header.setAttribute('data-day', group.day);
+    header.setAttribute('role', 'button');
+    header.setAttribute('tabindex', '0');
+    header.setAttribute('aria-label', t(ctx.lang, 'show_day', { day: header.textContent }));
+  }
+  return section;
+}
+
+export const DAY_PANEL_BACK = 'day-back';
+
+/**
+ * The chosen day in the panel beside the calendar: back (to today), the
+ * heading, which opens the day view if `views` has it, every event of the
+ * day as a row (those of the daily routine too) and "Add event" for it.
+ * `model`: `group` (of chosenDayGroup), `canAdd`.
+ */
+export function renderDayPanel(doc, model, ctx) {
+  const { group } = model;
+  const panel = el(doc, 'div', 'panel wide day-panel');
+  const head = el(doc, 'div', 'day-panel-head');
+  const back = el(doc, 'button', 'details-back');
+  back.setAttribute('type', 'button');
+  back.setAttribute('data-panel', 'back');
+  back.setAttribute('data-focus', DAY_PANEL_BACK);
+  back.setAttribute('aria-label', t(ctx.lang, 'back'));
+  back.setAttribute('title', t(ctx.lang, 'back'));
+  const arrow = el(doc, 'ha-icon');
+  arrow.setAttribute('icon', 'mdi:arrow-left');
+  back.appendChild(arrow);
+  head.appendChild(back);
+  const title = dayTitle(group.day, group.isToday, ctx);
+  if (ctx.views?.includes('day')) {
+    const open = el(doc, 'button', 'day-panel-title', title);
+    open.setAttribute('type', 'button');
+    open.setAttribute('data-day', group.day);
+    open.setAttribute('data-focus', 'day-title');
+    open.setAttribute('aria-label', t(ctx.lang, 'show_day', { day: title }));
+    head.appendChild(open);
+  } else {
+    head.appendChild(el(doc, 'div', 'day-panel-title', title));
+  }
+  panel.appendChild(head);
+  const list = el(doc, 'div', 'day-panel-events');
+  for (const event of group.events) {
+    const row = renderEvent(doc, eventView(event, ctx));
+    if (event.index != null) row.setAttribute('data-focus', `event:${event.index}`);
+    list.appendChild(row);
+  }
+  if (!group.events.length) list.appendChild(el(doc, 'div', 'empty', t(ctx.lang, 'nothing')));
+  panel.appendChild(list);
+  if (model.canAdd) {
+    const add = el(doc, 'ha-button', 'panel-add', t(ctx.lang, 'add_event'));
+    add.setAttribute('data-action', 'add');
+    add.setAttribute('data-focus', 'add');
+    panel.appendChild(add);
+  }
+  return panel;
 }
 
 // --- Panel ---------------------------------------------------------------
@@ -3317,7 +3527,8 @@ export const STYLES = `
     color: var(--text-primary-color, #fff);
   }
   .toolbar button:focus-visible, .block[data-index]:focus-visible, .chip[data-index]:focus-visible,
-  .month-event[data-index]:focus-visible, [data-day][role="button"]:focus-visible {
+  .month-event[data-index]:focus-visible, [data-day][role="button"]:focus-visible,
+  [data-choose][role="button"]:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 1px;
   }
 
@@ -3370,25 +3581,53 @@ export const STYLES = `
   .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--error-color, #db4437);
     pointer-events: none; z-index: 1; }
 
+  .calendar-view { container-type: inline-size; }
   .month { container-type: inline-size; font-size: 0.75em; }
   .month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .month-weekday { text-align: center; color: var(--secondary-text-color); overflow: hidden; }
-  .month-day { min-width: 0; min-height: 64px; padding: 1px; overflow: hidden;
+  .month-week { position: relative; --number-height: 18px; --bar-height: 16px; }
+  .month-day { min-width: 0; min-height: 64px; padding: 1px; overflow: hidden; cursor: pointer;
     border-top: 1px solid var(--divider-color); display: flex; flex-direction: column; gap: 1px; }
   .month-day + .month-day { border-left: 1px solid var(--divider-color); }
-  .month-day.other { opacity: 0.5; }
-  .day-number { align-self: center; min-width: 22px; text-align: center; border-radius: 11px; }
+  .month-day.other > * { opacity: 0.5; }
+  .month-day.chosen { box-shadow: inset 0 0 0 2px var(--primary-color); }
+  .day-number { flex: none; align-self: center; min-width: 22px; height: var(--number-height);
+    line-height: var(--number-height); text-align: center; border-radius: 9px; }
   .month-day.today .day-number { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .month-event { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; overflow: hidden; }
-  .bar { flex: none; width: 3px; align-self: stretch; border-radius: 2px; }
-  .line-time { flex: none; color: var(--secondary-text-color); }
+  .bar-space { flex: none; }
+  .month-event { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; overflow: hidden;
+    border-radius: 3px; padding: 0 2px; line-height: 1.4; }
+  .month-event[data-halo], .month-span[data-halo] { text-shadow: 0 0 2px #000, 0 0 3px #000; }
+  .line-time { flex: none; opacity: 0.85; }
   .line-title { overflow: hidden; text-overflow: ellipsis; }
-  .more { color: var(--secondary-text-color); text-align: center; }
+  .month-span { position: absolute; z-index: 1; margin-left: 1px; height: var(--bar-height); box-sizing: border-box;
+    display: flex; align-items: center; gap: 2px; padding: 0 3px; overflow: hidden; border-radius: 3px;
+    white-space: nowrap; }
+  .month-span[data-continues-before] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .month-span[data-continues-after] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .month-span[data-index] { cursor: pointer; }
+  .month-span[data-index]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .month-routine { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; overflow: hidden;
+    color: var(--secondary-text-color); --mdc-icon-size: 12px; }
+  .month-routine .routine-icon { flex: none; }
+  .routine-text { overflow: hidden; text-overflow: ellipsis; }
+  .more { color: var(--secondary-text-color); text-align: center; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  .more-short { display: none; }
+  .chosen-day { margin-top: 8px; }
+  .chosen-day .day-title[role="button"] { cursor: pointer; }
   @container (max-width: 420px) {
-    .month-event { height: 6px; }
-    .month-event .bar { width: 100%; }
-    .line-time, .line-title { display: none; }
+    .month-week { --bar-height: 4px; }
+    .month-event { height: 6px; padding: 0; }
+    .line-time, .line-title, .month-span > *, .month-routine, .more-long { display: none; }
+    .more-short { display: inline; }
+    /* Thin bars are too small to hit: a tap chooses the day, the list below opens the event. */
+    .month-event, .month-span { pointer-events: none; }
   }
+  .day-panel { container-type: inline-size; }
+  .day-panel-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .panel .day-panel-title { flex: 1; min-width: 0; text-align: start; font-size: 1.1em; font-weight: 500; }
+  .day-panel-events { display: flex; flex-direction: column; min-width: 0; }
 
   .layout, .calendar-main { min-width: 0; }
   .layout.wide { display: grid; grid-template-columns: ${PANEL_WIDTH_PX}px minmax(0, 1fr); gap: 16px; }
@@ -3599,6 +3838,8 @@ export class CunningPlanCard extends Base {
   _navigate(view, anchor) {
     this._view = view;
     this._anchor = anchor;
+    // Another month starts without a choice: today if it has it, else its 1st.
+    this._chosen = null;
     this._scrolled = false;
     this._load();
   }
@@ -3720,9 +3961,13 @@ export class CunningPlanCard extends Base {
     if (!calendars.length || this._edit) return;
     if (event && !targets.every((target) => canControl(this._calendars, target.entity))) return;
     const ctx = this._editContext();
-    // Week, day and month preset a new event to the day shown, if not today.
+    // Week, day and month preset a new event to the day shown (the chosen
+    // one in the month), if not today.
     const today = this._today();
-    const day = this._view !== 'list' && this._anchor && this._anchor !== today ? this._anchor : null;
+    let shown = null;
+    if (this._view === 'month') shown = this._choice?.day;
+    else if (this._view !== 'list') shown = this._anchor;
+    const day = shown && shown !== today ? shown : null;
     const form = event ? formFromEvent(event, ctx) : newForm(calendars[0], ctx, new Date(), day);
     this._edit = {
       event,
@@ -4059,7 +4304,7 @@ export class CunningPlanCard extends Base {
     }
   }
 
-  _renderPanel(layout, period, ctx) {
+  _renderPanel(layout, period, ctx, events) {
     if (layout === 'off') {
       this._panelHost.replaceChildren();
       return;
@@ -4068,6 +4313,15 @@ export class CunningPlanCard extends Base {
     const details = layout === 'wide' ? this._detailsNode(layout, ctx) : null;
     if (details) {
       this._fill(this._panelHost, [details], this._takeFocus());
+      return;
+    }
+    // So does a day chosen in the month (issue #77).
+    if (layout === 'wide' && this._view === 'month' && this._choice?.chosen) {
+      const model = {
+        group: chosenDayGroup(events, this._choice.day, ctx.today),
+        canAdd: this._controllable().length > 0,
+      };
+      this._fill(this._panelHost, [renderDayPanel(document, model, ctx)]);
       return;
     }
     // Undefined while loading; `_upcoming` is null when the period covers
@@ -4114,7 +4368,33 @@ export class CunningPlanCard extends Base {
       this._render();
       return;
     }
+    // The chosen day of the month (issue #77): back to today, its events,
+    // its heading to the day view.
+    if (target.closest?.('[data-panel="back"]')) {
+      this._chosen = null;
+      this._render();
+      this._timeline.querySelector('.month-day.chosen [role="button"]')?.focus();
+      return;
+    }
+    const row = target.closest?.('[data-index]');
+    if (row) {
+      this._openDetails(Number(row.getAttribute('data-index')));
+      return;
+    }
+    const open = target.closest?.('[data-day]')?.getAttribute('data-day');
+    if (open && this._config.views.includes('day')) {
+      this._navigate('day', open);
+      return;
+    }
+    // In the month a new event starts on the chosen day.
     if (target.closest?.('[data-action="add"]')) this._openDialog(null);
+  }
+
+  /** Choose a day of the month; it closes an opened event. */
+  _choose(day) {
+    this._chosen = day;
+    this._opened = null;
+    this._render();
   }
 
   // --- Opened event (issue #65) ---
@@ -4144,7 +4424,10 @@ export class CunningPlanCard extends Base {
     this._opened = null;
     this._render();
     const index = (findOpened(this._shown ?? [], opened.key) ?? opened.block)?.index;
-    if (index != null) this._timeline.querySelector(`[data-index="${index}"]`)?.focus();
+    if (index == null) return;
+    // Back to the chosen day in the panel, if the event stands there.
+    const selector = `[data-index="${index}"]`;
+    (this._panelHost.querySelector(selector) ?? this._timeline.querySelector(selector))?.focus();
   }
 
   _detailsClick(ev) {
@@ -4272,9 +4555,11 @@ export class CunningPlanCard extends Base {
     if (focused && this._timeline.contains(focused)) {
       const index = focused.getAttribute('data-index');
       const day = focused.getAttribute('data-day');
+      const choose = focused.getAttribute('data-choose');
       const routine = focused.getAttribute('data-routine');
       if (index != null) selector = `[data-index="${index}"]`;
       else if (day != null) selector = `[role="button"][data-day="${day}"]`;
+      else if (choose != null) selector = `[role="button"][data-choose="${choose}"]`;
       else if (routine != null) selector = `[data-routine="${routine}"]`;
     }
     this._timeline.replaceChildren(...nodes);
@@ -4308,6 +4593,12 @@ export class CunningPlanCard extends Base {
           this._openDetails(Number(row.getAttribute('data-index')));
           return true;
         }
+        // A day of the month is chosen, not opened (issue #77).
+        const chosen = ev.target.closest?.('[data-choose]')?.getAttribute('data-choose');
+        if (chosen) {
+          this._choose(chosen);
+          return true;
+        }
         const day = ev.target.closest?.('[data-day]')?.getAttribute('data-day');
         if (day && this._config.views.includes('day')) {
           this._navigate('day', day);
@@ -4324,6 +4615,13 @@ export class CunningPlanCard extends Base {
       });
       this._panelHost = el(document, 'div', 'panel-host');
       this._panelHost.addEventListener('click', (ev) => this._panelClick(ev));
+      // The rows of a chosen day are not real buttons; Enter and Space open them.
+      this._panelHost.addEventListener('keydown', (ev) => {
+        if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.getAttribute?.('role') === 'button') {
+          ev.preventDefault();
+          this._panelClick(ev);
+        }
+      });
       const main = el(document, 'div', 'calendar-main');
       main.append(this._toolbar, this._timeline);
       this._layoutBox = el(document, 'div', 'layout');
@@ -4403,17 +4701,30 @@ export class CunningPlanCard extends Base {
       this._opened.block = findOpened(events, this._opened.key);
       if (!this._opened.block) this._opened = null;
     }
-    this._renderPanel(layout, period, ctx);
+    // The month's chosen day (issue #77): today at the start.
+    this._choice = this._view === 'month' ? monthChoice(this._chosen, period, ctx.today) : null;
+    ctx.chosen = this._choice?.day ?? null;
+    this._renderPanel(layout, period, ctx, events);
     this._renderSheet(layout, ctx);
     if (!this._events || !this._window) {
       this._timeline.replaceChildren();
       return;
     }
     if (!loaded) this._messages.appendChild(el(document, 'div', 'message', t(ctx.lang, 'loading')));
+    if (this._view === 'month') {
+      this._timeline.className = 'calendar-view';
+      const nodes = [renderMonth(document, period, events, ctx)];
+      // Beside the calendar the panel shows the chosen day, else the list below.
+      if (layout !== 'wide' && loaded) {
+        const group = chosenDayGroup(events, this._choice.day, ctx.today);
+        nodes.push(renderChosenDay(document, group, ctx, this._routinesOpen));
+      }
+      this._replaceView(nodes);
+      return;
+    }
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';
-      const render = this._view === 'month' ? renderMonth : renderTimeGrid;
-      this._replaceView([render(document, period, events, ctx)]);
+      this._replaceView([renderTimeGrid(document, period, events, ctx)]);
       return;
     }
     this._timeline.className = 'timeline';
