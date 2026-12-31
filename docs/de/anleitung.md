@@ -10,10 +10,13 @@ müssen so nicht mehr den Titel lesen.
 
 Benötigt Home Assistant 2026.10.0 oder neuer.
 
-1. In HACS unter ⋮ → *Benutzerdefinierte Repositories* die Adresse
+1. Unter Einstellungen → Marketplace (vor Home Assistant 2026.11: HACS) → ⋮ →
+   *Benutzerdefinierte Repositories* die Adresse
    `https://github.com/chriguschneider/hass-cunning-plan` als Typ
    *Integration* eintragen.
-2. **Cunning Plan** herunterladen und Home Assistant neu starten.
+2. Es gibt erst eine Beta: im Menü ⋮ von Cunning Plan zuerst die
+   Vorabversionen einschalten (in HACS beim Herunterladen eine andere Version
+   wählen). Dann herunterladen und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → **Integration hinzufügen** →
    *Cunning Plan*.
 
