@@ -51,6 +51,8 @@ drag and rename events as usual. Everything stays on your system.
 
 ## Installation
 
+Requires Home Assistant 2026.10.0 or newer.
+
 ### HACS (recommended)
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
@@ -178,41 +180,49 @@ loaded by the integration, there is nothing to add as a dashboard resource.
 
 All actions take a typed calendar as target.
 
-| Action | What it does |
-|---|---|
-| `cunning_plan.create_event` | Adds an event; returns its `uid`. |
-| `cunning_plan.get_events` | Returns events with type, fields and progress, for one or more calendars. |
-| `cunning_plan.update_event` | Changes what is given; one occurrence or "this and future" of a series. |
-| `cunning_plan.delete_event` | Deletes an event, one occurrence or a series. |
-| `cunning_plan.start_event` | Records that an event started, now or at a past `time`. |
-| `cunning_plan.finish_event` | Records that an event ended. |
-| `cunning_plan.skip_event` | Marks an event as skipped, with an optional `reason`. |
+| Action | What it does | Fields (default) |
+|---|---|---|
+| `cunning_plan.create_event` | Adds an event; returns its `uid`. | `start_date_time` and `end_date_time`, or `start_date` (and `end_date`); `event_type` (the calendar's default type), `fields`, `summary` (the type's name), `description`, `location`, `rrule`, `progress`, `reason` |
+| `cunning_plan.get_events` | Returns the `events` of each calendar given, with all properties and the plan. | `start_date_time` (now), `end_date_time` or `duration` (one day); filters `event_type`, `fields`, `progress` |
+| `cunning_plan.update_event` | Changes what is given; the rest stays. | `uid`, `recurrence_id` (one occurrence), `recurrence_range: THISANDFUTURE` (and the following ones); the fields of create; `fields` are merged, one set to `null` is removed |
+| `cunning_plan.delete_event` | Deletes an event or series, one occurrence, or it and the following ones. | `uid`, `recurrence_id`, `recurrence_range` |
+| `cunning_plan.start_event` | Records that an event started. | `time` (now), `tolerance` (3 hours), `summary` |
+| `cunning_plan.finish_event` | Records that an event ended. | `time` (now) |
+| `cunning_plan.skip_event` | Marks a planned event as skipped. | `tolerance` (3 hours), `reason` |
+
+Start, finish and skip find the event by `uid` (and `recurrence_id`), or by
+`event_type` and `fields`: start and skip take the planned event starting
+closest to the time, within the `tolerance`, or one under way however long ago
+it began; finish takes the most recently started one. Starting with nothing
+planned adds a running event that ends an hour later, so `event_ended` fires
+then unless it is finished first. All three return the `uid`, `recurrence_id`
+and the updated `event`.
+
+Plan a mowing:
 
 ```yaml
-actions:
-  - action: cunning_plan.create_event
-    target:
-      entity_id: calendar.alex
-    data:
-      event_type: mowing
-      start_date_time: "2027-01-11 15:00:00"
-      end_date_time: "2027-01-11 16:00:00"
-      fields:
-        area: front_lawn
-    response_variable: mowing
-  - action: cunning_plan.start_event
-    target:
-      entity_id: calendar.alex
-    data:
-      event_type: mowing
-      fields:
-        area: front_lawn
+action: cunning_plan.create_event
+target:
+  entity_id: calendar.alex
+data:
+  event_type: mowing
+  start_date_time: "2027-01-11 15:00:00"
+  end_date_time: "2027-01-11 16:00:00"
+  fields:
+    area: front_lawn
 ```
 
-`start_event`, `finish_event` and `skip_event` find the event by `uid`, or by
-type and field values: start and skip take the planned event closest to now
-(within 3 hours, or the `tolerance` you give), finish takes the most recently
-started one. Starting with nothing planned adds a new running event.
+Record that it started:
+
+```yaml
+action: cunning_plan.start_event
+target:
+  entity_id: calendar.alex
+data:
+  event_type: mowing
+  fields:
+    area: front_lawn
+```
 
 ## Triggers
 
@@ -265,7 +275,9 @@ Import them from [`examples/`](examples/):
 
 Used together on the same switch they do not trigger each other in a loop: an
 event that is running already is not started again, and finishing one that is
-done does nothing.
+done does nothing. With nothing planned, switching on records a one-hour
+event: if the switch is still on after that hour, the first blueprint turns it
+off.
 
 ## Where the data is, backup and removal
 
@@ -282,6 +294,8 @@ Home Assistant backups include both.
   first if you want to keep them.
 - A file that cannot be read makes only that calendar unavailable. It is
   never overwritten.
+
+The diagnostics download holds counts only, no event text, names or times.
 
 ## Limits
 

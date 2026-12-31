@@ -101,6 +101,21 @@ def test_readme_links_the_german_guide() -> None:
     assert "docs/de/anleitung.md" in (ROOT / "README.md").read_text()
 
 
+def test_german_texts_use_one_set_of_words() -> None:
+    """Termin, Terminart and überspringen, in the card, dialogs and guide."""
+    card = (COMPONENT / "frontend" / "cunning-plan-card.js").read_text()
+    german_card = re.search(r"^  de: \{\n(.*?)^  \},", card, re.M | re.S)
+    assert german_card, "the card has no German texts any more"
+    texts = {
+        "card": german_card.group(1),
+        "de.json": (COMPONENT / "translations" / "de.json").read_text(),
+        "guide": GUIDES[1].read_text(),
+    }
+    for name, text in texts.items():
+        for word in ("Ereignis", "Termintyp", "Standardtyp", "uslassen"):
+            assert word not in text, (name, word)
+
+
 # --- the blueprints ----------------------------------------------------------
 
 
@@ -401,3 +416,23 @@ async def test_together_a_switch_without_plan_records_one_event(
     runs = hass.states.async_all("automation")
     assert len(runs) == 2
     assert all(int(state.attributes["current"]) == 0 for state in runs)
+
+
+async def test_together_a_switch_without_plan_turns_off_after_an_hour(
+    hass: HomeAssistant, use: Setup, freezer
+) -> None:
+    await use(SWITCH_DURING_EVENT, RECORD_FROM_STATE)
+
+    await hass.services.async_call(
+        "input_boolean", "turn_on", {"entity_id": LAMP}, blocking=True
+    )
+    await hass.async_block_till_done()
+    # The unplanned event ends an hour after it started; its end turns the
+    # switch off, and that finishes the event.
+    await _at(hass, freezer, "2027-01-12T08:59:00+00:00")
+    assert _lamp(hass) == "on"
+    await _at(hass, freezer, "2027-01-12T09:00:00+00:00")
+    assert _lamp(hass) == "off"
+    [event] = await _events(hass)
+    assert event["progress"] == "done"
+    assert event["end"].startswith("2027-01-12T09:00:00")

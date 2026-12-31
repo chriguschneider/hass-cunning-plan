@@ -2,11 +2,13 @@
 
 Englische Fassung: [README](../../README.md).
 
-Cunning Plan bringt Home-Assistant-Kalender, deren Termine einen Typ,
+Cunning Plan bringt Home-Assistant-Kalender, deren Termine eine Terminart,
 eigene Felder sowie geplante und tatsächliche Zeiten haben. Automationen
 müssen so nicht mehr den Titel lesen.
 
 ## Installation
+
+Benötigt Home Assistant 2026.10.0 oder neuer.
 
 1. In HACS unter ⋮ → *Benutzerdefinierte Repositories* die Adresse
    `https://github.com/chriguschneider/hass-cunning-plan` als Typ
@@ -21,42 +23,42 @@ Von Hand: den Ordner `custom_components/cunning_plan/` nach
 ## Einrichtung
 
 Alles geschieht auf der Seite der Integration, ohne YAML. Es gibt zwei Arten
-von Einträgen: Ereignistypen und Kalender.
+von Einträgen: Terminarten und Kalender.
 
-### Ereignistypen
+### Terminarten
 
-Ein Ereignistyp gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
-*Rasenmähen*. Er hat:
+Eine Terminart gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
+*Rasenmähen*. Sie hat:
 
 - einen **Namen**, ein **Symbol** und eine **Farbe**, die in der Karte
   erscheinen;
-- die Option **Gilt als erledigt, wenn vorbei**: ein geplanter Termin dieses
-  Typs zählt als erledigt, sobald sein Ende erreicht ist. Das passt für
+- die Option **Gilt als erledigt, wenn er vorbei ist**: ein geplanter Termin
+  dieser Art zählt als erledigt, sobald sein Ende erreicht ist. Das passt für
   Dinge, die niemand meldet (Schule);
 - eine Liste von **Feldern**. Jedes Feld hat einen Namen und eine Art: *Text*,
   *Auswahl* (mit Optionen), *Person* oder *Bereich*.
 
-Typ und Felder bekommen einen **Schlüssel**, der aus dem Namen erzeugt wird
-(`mowing`, `area`). Automationen verwenden den Schlüssel. Er ändert sich nie,
-auch wenn du den Typ oder ein Feld umbenennst.
+Terminart und Felder bekommen einen **Schlüssel**, der aus dem Namen erzeugt
+wird (`mowing`, `area`). Automationen verwenden den Schlüssel. Er ändert sich
+nie, auch wenn du die Terminart oder ein Feld umbenennst.
 
-Beispiel: der Typ *Rasenmähen* mit den Feldern *Fläche* (Auswahl:
+Beispiel: die Terminart *Rasenmähen* mit den Feldern *Fläche* (Auswahl:
 `front_lawn`, `back_lawn`) und *Notiz* (Text).
 
 ### Kalender
 
-Ein Kalender hat einen Namen, die erlaubten Ereignistypen (keine Auswahl
-heisst alle) und einen Standardtyp für Termine, die ohne Typ angelegt werden,
-etwa im Kalender-Bereich von Home Assistant. Jeder Kalender wird zu einer
+Ein Kalender hat einen Namen, die erlaubten Terminarten (keine Auswahl
+heisst alle) und eine Standard-Terminart für Termine, die ohne Terminart
+angelegt werden, etwa im Kalender-Bereich von Home Assistant. Jeder Kalender wird zu einer
 Kalender-Entität wie `calendar.alex` und erscheint im Kalender-Bereich. Dort
-kannst du Termine wie gewohnt verschieben und umbenennen; Typ, Felder und
+kannst du Termine wie gewohnt verschieben und umbenennen; Terminart, Felder und
 Fortschritt bleiben erhalten.
 
 ### Lokalen Kalender importieren
 
 Beim Hinzufügen eines Kalenders **Aus einem lokalen Kalender importieren**
-wählen, einen geladenen Kalender auswählen und Name, erlaubte Typen und
-Standardtyp angeben. Alle Termine werden mit Serien, ausgelassenen Tagen,
+wählen, einen geladenen Kalender auswählen und Name, erlaubte Terminarten und
+Standard-Terminart angeben. Alle Termine werden mit Serien, ausgelassenen Tagen,
 verschobenen Terminen, Beschreibung, Ort und zusätzlichen Eigenschaften
 kopiert. Der lokale Kalender wird nur gelesen und bleibt unverändert. Gibt es
 keinen lokalen Kalender, wird die Auswahl nicht angeboten.
@@ -94,7 +96,7 @@ days_count: 3
 | `title` | Titel der Karte. Optional. |
 | `days_back` | Tage vor heute in der Liste. Standard 1. |
 | `days_ahead` | Tage nach heute in der Liste. Standard 7. |
-| `types` | Schlüssel der anzuzeigenden Typen. Leer zeigt alle. |
+| `types` | Schlüssel der anzuzeigenden Terminarten. Leer zeigt alle. |
 | `views` | Die angebotenen Ansichten, in dieser Reihenfolge: `month`, `week`, `days`, `day`, `list`. Standard: alle fünf. |
 | `default_view` | Die zuerst gezeigte Ansicht. Standard: `list`, oder die erste aus `views`, wenn `list` fehlt. |
 | `days_count` | Wie viele Tage die Ansicht `days` zeigt, 2 bis 7. Standard 3. |
@@ -107,7 +109,7 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   schmalen Karte werden die Zeilen zu farbigen Balken. Antippen eines Tages
   öffnet ihn in der Tagesansicht.
 - **Woche**: ein Zeitraster über sieben Tage von 0 bis 24 Uhr, der ganze
-  Tag auf einmal. Jeder Termin ist ein Block in der Farbe seines Typs;
+  Tag auf einmal. Jeder Termin ist ein Block in der Farbe seiner Terminart;
   überlappende Termine teilen sich die Spalte, eine Nacht erscheint in
   beiden Tagen, ganztägige Termine stehen in einer Zeile darüber, und eine
   Linie zeigt die aktuelle Zeit. Antippen eines Tageskopfs öffnet die
@@ -137,42 +139,51 @@ lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 Alle Aktionen haben einen Cunning-Plan-Kalender als Ziel.
 
-| Aktion | Wirkung |
-|---|---|
-| `cunning_plan.create_event` | Legt einen Termin an und gibt seine `uid` zurück. |
-| `cunning_plan.get_events` | Gibt Termine mit Typ, Feldern und Fortschritt zurück, für einen oder mehrere Kalender. |
-| `cunning_plan.update_event` | Ändert nur das Angegebene; ein einzelner Termin oder "diesen und alle folgenden" einer Serie. |
-| `cunning_plan.delete_event` | Löscht einen Termin, einen einzelnen oder eine Serie. |
-| `cunning_plan.start_event` | Meldet, dass ein Termin begonnen hat, jetzt oder zu einer vergangenen `time`. |
-| `cunning_plan.finish_event` | Meldet, dass ein Termin zu Ende ist. |
-| `cunning_plan.skip_event` | Markiert einen Termin als übersprungen, mit optionalem `reason`. |
+| Aktion | Wirkung | Felder (Standard) |
+|---|---|---|
+| `cunning_plan.create_event` | Legt einen Termin an und gibt seine `uid` zurück. | `start_date_time` und `end_date_time`, oder `start_date` (und `end_date`); `event_type` (die Standard-Terminart des Kalenders), `fields`, `summary` (der Name der Terminart), `description`, `location`, `rrule`, `progress`, `reason` |
+| `cunning_plan.get_events` | Gibt die `events` jedes angegebenen Kalenders zurück, mit allen Eigenschaften und dem Plan. | `start_date_time` (jetzt), `end_date_time` oder `duration` (ein Tag); Filter `event_type`, `fields`, `progress` |
+| `cunning_plan.update_event` | Ändert das Angegebene; der Rest bleibt. | `uid`, `recurrence_id` (ein Vorkommen), `recurrence_range: THISANDFUTURE` (und die folgenden); die Felder von create; `fields` werden zusammengeführt, eines mit `null` wird entfernt |
+| `cunning_plan.delete_event` | Löscht einen Termin oder eine Serie, ein Vorkommen oder dieses und die folgenden. | `uid`, `recurrence_id`, `recurrence_range` |
+| `cunning_plan.start_event` | Meldet, dass ein Termin begonnen hat. | `time` (jetzt), `tolerance` (3 Stunden), `summary` |
+| `cunning_plan.finish_event` | Meldet, dass ein Termin zu Ende ist. | `time` (jetzt) |
+| `cunning_plan.skip_event` | Markiert einen geplanten Termin als übersprungen. | `tolerance` (3 Stunden), `reason` |
+
+Beginnen, Beenden und Überspringen finden den Termin über die `uid` (und
+`recurrence_id`) oder über `event_type` und `fields`: Beginnen und
+Überspringen nehmen den geplanten Termin, dessen Beginn dem Zeitpunkt am
+nächsten liegt, innerhalb der `tolerance`, oder einen, der gerade im Gang ist,
+wie lange sein Beginn auch zurückliegt; Beenden nimmt den zuletzt begonnenen.
+Gibt es nichts Geplantes, legt Beginnen einen laufenden Termin an, der eine
+Stunde später endet; `event_ended` löst also nach einer Stunde aus, wenn ihn
+niemand vorher beendet. Alle drei geben `uid`, `recurrence_id` und den
+aktualisierten `event` zurück.
+
+Einen Mähtermin planen:
 
 ```yaml
-actions:
-  - action: cunning_plan.create_event
-    target:
-      entity_id: calendar.alex
-    data:
-      event_type: mowing
-      start_date_time: "2027-01-11 15:00:00"
-      end_date_time: "2027-01-11 16:00:00"
-      fields:
-        area: front_lawn
-    response_variable: mowing
-  - action: cunning_plan.start_event
-    target:
-      entity_id: calendar.alex
-    data:
-      event_type: mowing
-      fields:
-        area: front_lawn
+action: cunning_plan.create_event
+target:
+  entity_id: calendar.alex
+data:
+  event_type: mowing
+  start_date_time: "2027-01-11 15:00:00"
+  end_date_time: "2027-01-11 16:00:00"
+  fields:
+    area: front_lawn
 ```
 
-`start_event`, `finish_event` und `skip_event` finden den Termin über die
-`uid` oder über Typ und Feldwerte: Start und Überspringen nehmen den
-geplanten Termin, der jetzt am nächsten liegt (innerhalb von 3 Stunden oder
-der angegebenen `tolerance`), Beenden nimmt den zuletzt begonnenen. Gibt es
-nichts Geplantes, legt ein Start einen neuen laufenden Termin an.
+Festhalten, dass er begonnen hat:
+
+```yaml
+action: cunning_plan.start_event
+target:
+  entity_id: calendar.alex
+data:
+  event_type: mowing
+  fields:
+    area: front_lawn
+```
 
 ## Auslöser
 
@@ -219,7 +230,7 @@ Der Termin steht in `trigger.calendar_event`, mit `event_type`, `fields` und
 Zum Importieren, im Ordner [`examples/`](../../examples/):
 
 - [`set_switch_during_event.yaml`](../../examples/set_switch_during_event.yaml)
-  schaltet einen `input_boolean` ein, wenn ein Termin eines Typs (und mit
+  schaltet einen `input_boolean` ein, wenn ein Termin einer Terminart (und mit
   bestimmten Feldwerten) beginnt, und aus, wenn er endet.
 - [`record_from_state.yaml`](../../examples/record_from_state.yaml) startet
   und beendet einen Termin, wenn eine Entität ein- und ausschaltet. So wird
@@ -227,15 +238,17 @@ Zum Importieren, im Ordner [`examples/`](../../examples/):
 
 Zusammen am selben Schalter verwendet lösen sie sich nicht gegenseitig in
 einer Schleife aus: Ein bereits laufender Termin wird nicht nochmals
-gestartet, und das Beenden eines erledigten Termins bewirkt nichts.
+gestartet, und das Beenden eines erledigten Termins bewirkt nichts. Ist
+nichts geplant, hält das Einschalten einen Termin von einer Stunde fest: Ist
+der Schalter nach dieser Stunde noch an, schaltet ihn der erste Blueprint aus.
 
 ## Wo die Daten liegen, Sicherung und Entfernen
 
 Jeder Kalender ist eine normale iCalendar-Datei,
 `.storage/cunning_plan.<id>.ics`, im Konfigurationsordner von Home
-Assistant. Typ, Felder und Fortschritt eines Termins stehen in einer
+Assistant. Terminart, Felder und Fortschritt eines Termins stehen in einer
 zusätzlichen Eigenschaft `X-CUNNING-PLAN`; andere Programme ignorieren sie
-und behalten sie. Die Ereignistypen und die Liste der Kalender gehören zur
+und behalten sie. Die Terminarten und die Liste der Kalender gehören zur
 Konfiguration der Integration. Die Sicherungen von Home Assistant enthalten
 beides.
 
@@ -245,6 +258,9 @@ beides.
   Sicherung, wenn du sie behalten willst.
 - Eine Datei, die nicht gelesen werden kann, macht nur diesen Kalender
   nicht verfügbar. Sie wird nie überschrieben.
+
+Der Diagnose-Download enthält nur Zählungen, keine Termintexte, Namen oder
+Zeiten.
 
 ## Grenzen
 
