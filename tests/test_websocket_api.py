@@ -63,7 +63,11 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
             name="Alex",
             types=["sleep"],
             default_type="sleep",
+            person="person.alex",
+            color="#ff8800",
+            icon="mdi:bed",
         ),
+        # Stored before person, color and icon existed.
         _subentry("subentry_sam", "calendar", "Sam", name="Sam", types=[]),
     ):
         hass.config_entries.async_add_subentry(entry, subentry)
@@ -117,9 +121,20 @@ async def test_config_returns_types_and_calendars(
             "name": "Alex",
             "types": ["sleep"],
             "default_type": "sleep",
+            "person": "person.alex",
+            "color": "#ff8800",
+            "icon": "mdi:bed",
             "control": True,
         },
-        SAM: {"name": "Sam", "types": [], "default_type": None, "control": True},
+        SAM: {
+            "name": "Sam",
+            "types": [],
+            "default_type": None,
+            "person": None,
+            "color": None,
+            "icon": None,
+            "control": True,
+        },
     }
 
 

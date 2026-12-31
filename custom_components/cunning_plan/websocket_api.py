@@ -53,6 +53,9 @@ def ws_config(
             "name": entity.name,
             "types": entity.allowed_types,
             "default_type": entity.default_type,
+            "person": entity.person,
+            "color": entity.color,
+            "icon": entity.icon_name,
             # The card offers no buttons to users who may only read.
             "control": permissions.check_entity(entity_id, POLICY_CONTROL),
         }

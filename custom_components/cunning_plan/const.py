@@ -23,6 +23,8 @@ CONF_OPTIONS = "options"
 # calendar subentry data, next to CONF_NAME.
 CONF_TYPES = "types"
 CONF_DEFAULT_TYPE = "default_type"
+# Optional too, and shared with the event type: CONF_ICON and CONF_COLOR.
+CONF_PERSON = "person"
 
 # Field kinds (ADR-0003); CONF_OPTIONS is only used by KIND_CHOICE.
 KIND_TEXT = "text"

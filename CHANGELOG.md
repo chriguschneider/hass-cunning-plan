@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+
+- A calendar can have a person, a color and an icon, all optional, in the form to add, import or edit it. The card does not use them yet; requires restart.
+
 ## [v0.1.0-beta.1] — 2026-12-31
 
 ![A week of an invented calendar with sleep, school, vacuum and training next to the list view, where a night planned 21:00 to 07:00 also shows it really was 21:25 to 07:10](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-week-and-list.png)

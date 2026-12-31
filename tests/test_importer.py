@@ -225,3 +225,25 @@ async def test_import_not_offered_without_local_calendar(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "calendar"
     assert "source" not in result["data_schema"].schema
+
+
+async def test_import_keeps_person_color_and_icon(
+    hass: HomeAssistant, entry: MockConfigEntry, local_calendar: MockConfigEntry
+) -> None:
+    await _import(
+        hass,
+        entry,
+        {
+            "source": local_calendar.entry_id,
+            "name": "Alex",
+            "person": "person.alex",
+            "color": [255, 136, 0],
+            "icon": "mdi:bed",
+        },
+    )
+    sub = next(
+        s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_CALENDAR
+    )
+    assert sub.data["person"] == "person.alex"
+    assert sub.data["color"] == "#ff8800"
+    assert sub.data["icon"] == "mdi:bed"
