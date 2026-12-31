@@ -46,3 +46,15 @@ false): events of this type repeat nearly every day, such as school or
 getting up. The card sums them up in the month and in the list (ADR-0009);
 nothing else changes for them. A type stored without the value counts as
 false, no migration. Decided by: owner.
+
+## Amendment 2027-01-01 (#83)
+
+An event type has one more optional value, `presence` (`away` or `home`):
+where the person is during such an event. Every single event can override it
+with the optional key `presence` in its metadata (`away`, `home` or `none`,
+which says nothing although the type does); a new key is compatible
+(ADR-0002). Without its own value an event follows its type. What applies is
+worked out when reading and never copied into the event, so changing a type
+changes all events that follow it. The integration only states the presence:
+it never compares it with a person, checks it or acts on it. A type or event
+stored without the value says nothing, no migration. Decided by: owner.
