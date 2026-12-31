@@ -224,6 +224,55 @@ async def test_new_field_does_not_take_an_existing_key(
     assert keys == ["room_2", "room"]
 
 
+async def test_reconfigure_refuses_a_changed_field_key(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    sub = await _add_type(hass, entry, "Sleep", fields=SLEEP_FIELDS)
+    rows = [dict(field) for field in sub.data["fields"]]
+    rows[0]["key"] = "sleeper"
+
+    result = await _reconfigure(
+        hass,
+        entry,
+        SUBENTRY_EVENT_TYPE,
+        sub.subentry_id,
+        {"name": "Sleep", "fields": rows},
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"fields": "field_key_changed"}
+    assert [f["key"] for f in entry.subentries[sub.subentry_id].data["fields"]] == [
+        "person",
+        "room",
+        "quality",
+    ]
+
+
+async def test_reconfigure_accepts_rename_add_remove_and_reorder(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    sub = await _add_type(hass, entry, "Sleep", fields=SLEEP_FIELDS)
+    person, room, quality = (dict(f) for f in sub.data["fields"])
+    room["name"] = "Bedroom"
+    rows = [quality, room, {"name": "Note", "kind": "text"}]  # person removed
+
+    result = await _reconfigure(
+        hass,
+        entry,
+        SUBENTRY_EVENT_TYPE,
+        sub.subentry_id,
+        {"name": "Sleep", "fields": rows},
+    )
+
+    assert result["reason"] == "reconfigure_successful"
+    fields = entry.subentries[sub.subentry_id].data["fields"]
+    assert [(f["key"], f["name"]) for f in fields] == [
+        ("quality", "Quality"),
+        ("room", "Bedroom"),
+        ("note", "Note"),
+    ]
+
+
 @pytest.mark.parametrize(
     ("fields", "error"),
     [

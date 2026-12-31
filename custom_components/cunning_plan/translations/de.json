@@ -55,6 +55,7 @@
       },
       "error": {
         "duplicate_field_key": "Zwei Felder haben denselben Schlüssel. Jedes Feld einer Terminart braucht einen eigenen.",
+        "field_key_changed": "Der Schlüssel eines Feldes bleibt, wie er ist (Automationen und gespeicherte Werte benutzen ihn). Ändere stattdessen den Namen oder lege ein neues Feld an.",
         "choice_without_options": "Ein Feld der Art Auswahl braucht mindestens eine Option."
       }
     },
