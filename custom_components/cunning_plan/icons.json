@@ -20,6 +20,12 @@
     },
     "skip_event": {
       "service": "mdi:skip-next"
+    },
+    "link_event": {
+      "service": "mdi:link-variant"
+    },
+    "unlink_event": {
+      "service": "mdi:link-variant-off"
     }
   },
   "triggers": {

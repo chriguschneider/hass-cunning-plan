@@ -92,6 +92,14 @@ def test_only_v_is_required() -> None:
         '{"v":1,"progress":"maybe"}',
         '{"v":1,"progress":["done"]}',
         '{"v":1,"planned":{"start":"yesterday"}}',
+        '{"v":1,"source":"calendar.family"}',
+        '{"v":1,"source":{"uid":"a"}}',
+        '{"v":1,"source":{"calendar":"","uid":"a"}}',
+        '{"v":1,"source":{"calendar":"c","uid":3}}',
+        '{"v":1,"source":{"calendar":"c","uid":"a","recurrence_id":5}}',
+        '{"v":1,"source":{"calendar":"c","uid":"a","missing":"no"}}',
+        '{"v":1,"group":7}',
+        '{"v":1,"group":""}',
     ],
 )
 def test_unreadable_metadata_gives_an_untyped_event(raw: str) -> None:
@@ -108,6 +116,79 @@ def test_unreadable_metadata_gives_an_untyped_event(raw: str) -> None:
     assert event.event_type is None
     assert event.progress is None
     assert event.fields == {}
+
+
+LINKS = {
+    "source": {
+        "calendar": "0f9e8d7c6b5a",
+        "uid": "abc123@google.com",
+        "recurrence_id": "abc123_20270112T090000Z",
+        "missing": False,
+    },
+    "group": "4b1c2d",
+}
+
+
+def test_links_survive_reading_and_writing() -> None:
+    """``source`` and ``group`` of ADR-0008; ``v`` stays 1."""
+    metadata = Metadata(
+        event_type="sleep",
+        source=dict(LINKS["source"]),
+        group=LINKS["group"],
+    )
+    extras = _round_trip_through_file(replace_metadata([], metadata))
+    assert read_metadata(extras) == metadata
+    written = json.loads(dump_metadata(metadata))
+    assert written["v"] == 1
+    assert written["source"] == LINKS["source"]
+    assert written["group"] == LINKS["group"]
+
+    plain = json.loads(dump_metadata(Metadata(event_type="sleep")))
+    assert "source" not in plain
+    assert "group" not in plain
+
+
+def test_unknown_keys_of_a_source_are_kept() -> None:
+    raw = json.dumps(
+        {"v": 1, "source": {"calendar": "c", "uid": "a", "later": [1]}, "new": 2}
+    )
+    metadata = parse_metadata(raw)
+    assert metadata is not None
+    assert metadata.source == {"calendar": "c", "uid": "a", "later": [1]}
+    assert metadata.unknown == {"new": 2}
+    written = json.loads(dump_metadata(metadata))
+    assert written["source"]["later"] == [1]
+    assert written["new"] == 2
+
+
+def test_a_wrong_source_stays_raw_in_the_file() -> None:
+    raw = '{"v":1,"type":"sleep","source":"calendar.family"}'
+    extras = _round_trip_through_file(
+        [ExtraProperty(name=METADATA_PROPERTY, value=raw)]
+    )
+    assert read_metadata(extras) is None
+    assert extras[0].value == raw
+
+
+def test_links_reach_the_event_and_its_trigger_dict() -> None:
+    """Triggers see ``source`` as a mapping, not as text."""
+    metadata = Metadata(source=dict(LINKS["source"]), group=LINKS["group"])
+    event = typed_event(
+        metadata,
+        auto_done_types=set(),
+        now=START,
+        summary="Dentist",
+        start=START,
+        end=END,
+    )
+    assert event.source == LINKS["source"]
+    assert event.group == LINKS["group"]
+    event.source["calendar"] = "calendar.family"
+    assert metadata.source["calendar"] == LINKS["source"]["calendar"]
+
+    as_dict = event.as_dict()
+    assert as_dict["source"] == {**LINKS["source"], "calendar": "calendar.family"}
+    assert as_dict["group"] == LINKS["group"]
 
 
 def test_newer_version_stays_raw_in_the_file() -> None:

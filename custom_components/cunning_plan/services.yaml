@@ -325,3 +325,53 @@ skip_event:
       example: "Rain"
       selector:
         text:
+
+link_event:
+  target:
+    entity:
+      integration: cunning_plan
+      domain: calendar
+  fields:
+    uid:
+      required: true
+      example: "dentist-alex"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:
+    with_calendar:
+      required: true
+      example: "calendar.family"
+      selector:
+        entity:
+          domain: calendar
+    with_uid:
+      required: true
+      example: "abc123@google.com"
+      selector:
+        text:
+    with_recurrence_id:
+      required: false
+      example: "abc123_20270112T200000Z"
+      selector:
+        text:
+
+unlink_event:
+  target:
+    entity:
+      integration: cunning_plan
+      domain: calendar
+  fields:
+    uid:
+      required: true
+      example: "dentist-alex"
+      selector:
+        text:
+    recurrence_id:
+      required: false
+      example: "20270112T210000"
+      selector:
+        text:

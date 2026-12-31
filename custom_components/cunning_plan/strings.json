@@ -447,6 +447,46 @@
           "description": "Why the event was skipped."
         }
       }
+    },
+    "link_event": {
+      "name": "Link event",
+      "description": "Links an event with an event of another calendar. A foreign calendar (Google, CalDAV) leads its times; events of two typed calendars share a group.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "The event of the targeted calendar."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Links only this occurrence. Without it the whole series is linked."
+        },
+        "with_calendar": {
+          "name": "With calendar",
+          "description": "The calendar of the other event."
+        },
+        "with_uid": {
+          "name": "With UID",
+          "description": "The UID of the other event."
+        },
+        "with_recurrence_id": {
+          "name": "With recurrence ID",
+          "description": "One occurrence of the other event. Without it the whole series."
+        }
+      }
+    },
+    "unlink_event": {
+      "name": "Unlink event",
+      "description": "Removes the link of an event. It keeps its last times.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "The linked event."
+        },
+        "recurrence_id": {
+          "name": "Recurrence ID",
+          "description": "Unlinks only this occurrence. Without it the whole series."
+        }
+      }
     }
   },
   "exceptions": {
@@ -524,6 +564,18 @@
     },
     "nothing_to_skip": {
       "message": "No planned event of the type \"{event_type}\" with these fields near the current time to skip."
+    },
+    "unknown_calendar": {
+      "message": "There is no calendar {entity_id}."
+    },
+    "event_not_found": {
+      "message": "The calendar {calendar} has no event {uid}, or not this occurrence."
+    },
+    "link_to_itself": {
+      "message": "The event {uid} cannot be linked with itself."
+    },
+    "linked_times": {
+      "message": "This event takes its times from the calendar {calendar}. Change them there, or unlink the event first."
     }
   },
   "triggers": {

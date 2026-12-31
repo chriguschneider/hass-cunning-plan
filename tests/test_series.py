@@ -1251,3 +1251,119 @@ async def test_the_night_of_a_clock_change_keeps_wall_clock_times(
         assert _clock(night)[1] == "07:00", (start, night["end"])
     if step == "start":
         assert shown["2027-03-27 21:30"]["planned_end"][11:16] == "07:00"
+
+
+# --- links (ADR-0008) ----------------------------------------------------------
+
+FAMILY = "calendar.family"
+
+
+def _without_links(event: Any) -> tuple[Any, ...]:
+    return (
+        event.start,
+        event.end,
+        event.summary,
+        event.progress,
+        event.reason,
+        event.planned_start,
+        event.planned_end,
+        event.fields,
+    )
+
+
+async def _link(hass: HomeAssistant, **data: Any) -> None:
+    hass.states.async_set(FAMILY, "off")
+    await _action(
+        hass, "link_event", with_calendar=FAMILY, with_uid="abc123@google.com", **data
+    )
+
+
+async def test_link_and_unlink_a_whole_series(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    """Every occurrence follows, the recorded ones too; their record stays."""
+    before = [_without_links(e) for e in await _events(hass)]
+    await _link(hass, uid=UID)
+
+    events = await _events(hass)
+    assert [_without_links(e) for e in events] == before
+    assert len(events) == 9
+    for event in events:
+        assert event.source is not None
+        assert event.source["calendar"] == FAMILY
+        assert event.source["recurrence_id"] is None
+    progress = {e.start.day: e.progress for e in events}
+    assert progress[DONE] == PROGRESS_DONE
+    assert progress[SKIPPED] == PROGRESS_SKIPPED
+    _assert_file(hass)
+
+    await _action(hass, "unlink_event", uid=UID)
+    events = await _events(hass)
+    assert [_without_links(e) for e in events] == before
+    assert all(e.source is None and e.group is None for e in events)
+    _assert_file(hass)
+
+
+@pytest.mark.parametrize("day", [12, DONE, MOVED])
+async def test_link_and_unlink_only_one_occurrence(
+    hass: HomeAssistant, entity: CunningPlanEntity, day: int
+) -> None:
+    before = [_without_links(e) for e in await _events(hass)]
+    await _link(hass, uid=UID, recurrence_id=_rid(day), with_recurrence_id="g_12")
+
+    events = await _events(hass)
+    assert [_without_links(e) for e in events] == before
+    linked = [e for e in events if e.source is not None]
+    assert [e.recurrence_id for e in linked] == [_rid(day)]
+    assert linked[0].source["recurrence_id"] == "g_12"
+
+    await _action(hass, "unlink_event", uid=UID, recurrence_id=_rid(day))
+    events = await _events(hass)
+    assert [_without_links(e) for e in events] == before
+    assert all(e.source is None for e in events)
+
+
+async def test_unlink_one_occurrence_of_a_linked_series(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    await _link(hass, uid=UID)
+    before = [_without_links(e) for e in await _events(hass)]
+
+    await _action(hass, "unlink_event", uid=UID, recurrence_id=_rid(DONE))
+
+    events = await _events(hass)
+    assert [_without_links(e) for e in events] == before
+    unlinked = [e.recurrence_id for e in events if e.source is None]
+    assert unlinked == [_rid(DONE)]
+    done = next(e for e in events if e.recurrence_id == _rid(DONE))
+    assert done.progress == PROGRESS_DONE
+    assert done.planned_start == _night(DONE)
+
+
+async def test_a_linked_series_refuses_new_times_for_one_night(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    await _link(hass, uid=UID)
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(
+            hass,
+            "update_event",
+            uid=UID,
+            recurrence_id=_rid(12),
+            start_date_time="2027-01-12 22:00:00",
+            end_date_time="2027-01-13 07:00:00",
+        )
+    assert err.value.translation_key == "linked_times"
+    # A state without friendly_name is named after its object id.
+    assert err.value.translation_placeholders == {"calendar": "family"}
+    with pytest.raises(ServiceValidationError):
+        await _action(
+            hass,
+            "update_event",
+            uid=UID,
+            recurrence_id=_rid(12),
+            recurrence_range="THISANDFUTURE",
+            start_date_time="2027-01-12 22:00:00",
+        )
+    await _action(hass, "update_event", uid=UID, fields=NEW_FIELDS)
+    assert {e.fields["note"] for e in await _events(hass)} >= {NEW_FIELDS["note"]}

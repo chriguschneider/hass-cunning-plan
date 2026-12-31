@@ -12,6 +12,7 @@ release notes.
 ### Added
 
 - A calendar can have a person, a color and an icon, all optional, in the form to add, import or edit it. The card does not use them yet; requires restart.
+- Actions `cunning_plan.link_event` and `cunning_plan.unlink_event` link an event with an event of another calendar, such as Google, or of another typed calendar. An event linked to a foreign calendar refuses new times, in the actions and the calendar panel; following the foreign times comes later. `get_events`, the calendar API and triggers show `source` and `group`; requires restart.
 
 ## [v0.1.0-beta.1] — 2026-12-31
 

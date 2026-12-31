@@ -9,6 +9,7 @@ reading never is.
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -30,6 +31,7 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_extract_entity_ids
 from homeassistant.util import dt as dt_util
 from ical.exceptions import EventStoreError
@@ -54,6 +56,7 @@ from .model import (
     PROGRESS_VALUES,
     Metadata,
     TypedEvent,
+    new_source,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +69,8 @@ SERVICE_DELETE_EVENT = "delete_event"
 SERVICE_START_EVENT = "start_event"
 SERVICE_FINISH_EVENT = "finish_event"
 SERVICE_SKIP_EVENT = "skip_event"
+SERVICE_LINK_EVENT = "link_event"
+SERVICE_UNLINK_EVENT = "unlink_event"
 
 ATTR_SUMMARY = "summary"
 ATTR_DESCRIPTION = "description"
@@ -86,6 +91,9 @@ ATTR_RECURRENCE_RANGE = "recurrence_range"
 ATTR_TIME = "time"
 ATTR_TOLERANCE = "tolerance"
 ATTR_EVENT = "event"
+ATTR_WITH_CALENDAR = "with_calendar"
+ATTR_WITH_UID = "with_uid"
+ATTR_WITH_RECURRENCE_ID = "with_recurrence_id"
 
 # Same value as ical's Range.THIS_AND_FUTURE; leaving the range out changes
 # only the occurrence named by ``recurrence_id``, or the whole series without
@@ -181,6 +189,23 @@ SKIP_SCHEMA = cv.make_entity_service_schema(
         vol.Optional(ATTR_REASON): cv.string,
     }
 )
+LINK_SCHEMA = cv.make_entity_service_schema(
+    {
+        vol.Required(ATTR_UID): cv.string,
+        vol.Optional(ATTR_RECURRENCE_ID): cv.string,
+        vol.Required(ATTR_WITH_CALENDAR): vol.All(
+            cv.entity_id, cv.entity_domain("calendar")
+        ),
+        vol.Required(ATTR_WITH_UID): cv.string,
+        vol.Optional(ATTR_WITH_RECURRENCE_ID): cv.string,
+    }
+)
+UNLINK_SCHEMA = cv.make_entity_service_schema(
+    {
+        vol.Required(ATTR_UID): cv.string,
+        vol.Optional(ATTR_RECURRENCE_ID): cv.string,
+    }
+)
 
 
 def async_setup_services(hass: HomeAssistant) -> None:
@@ -222,6 +247,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
             SKIP_SCHEMA,
             _async_skip_event,
             SupportsResponse.OPTIONAL,
+        ),
+        (SERVICE_LINK_EVENT, LINK_SCHEMA, _async_link_event, SupportsResponse.NONE),
+        (
+            SERVICE_UNLINK_EVENT,
+            UNLINK_SCHEMA,
+            _async_unlink_event,
+            SupportsResponse.NONE,
         ),
     ):
         hass.services.async_register(
@@ -708,3 +740,123 @@ async def _async_skip_event(call: ServiceCall) -> ServiceResponse:
         return str(event.uid), event.recurrence_id
 
     return _occurrence_response(await entity.async_record(record))
+
+
+# --- link_event, unlink_event (ADR-0008) -------------------------------------
+
+
+async def _async_require(call: ServiceCall, entity_id: str, policy: str) -> None:
+    """Raise unless the caller has ``policy`` on ``entity_id``."""
+    check = await _async_entity_permission(call)
+    if check is not None and not check(entity_id, policy):
+        raise Unauthorized(context=call.context, entity_id=entity_id, permission=policy)
+
+
+def _loaded(hass: HomeAssistant) -> Mapping[str, CunningPlanEntity]:
+    return hass.data.get(DATA_ENTITIES, {})
+
+
+async def _async_link_event(call: ServiceCall) -> None:
+    hass = call.hass
+    data = call.data
+    entity = await _async_single_target(call)
+    uid, recurrence_id = data[ATTR_UID], data.get(ATTR_RECURRENCE_ID)
+    with_calendar = data[ATTR_WITH_CALENDAR]
+    with_uid = data[ATTR_WITH_UID]
+    with_recurrence_id = data.get(ATTR_WITH_RECURRENCE_ID)
+    registry_entry = er.async_get(hass).async_get(with_calendar)
+
+    if (other := _loaded(hass).get(with_calendar)) is None:
+        if registry_entry is not None and registry_entry.platform == DOMAIN:
+            await _async_require(call, with_calendar, POLICY_CONTROL)
+            raise _error("calendar_not_loaded", entity_id=with_calendar)
+        await _async_require(call, with_calendar, POLICY_READ)
+        if registry_entry is None and hass.states.get(with_calendar) is None:
+            raise _error("unknown_calendar", entity_id=with_calendar)
+        await entity.async_check_event(uid, recurrence_id)
+        # By registry id, so a renamed entity keeps the link (ADR-0008).
+        source = new_source(
+            registry_entry.id if registry_entry is not None else with_calendar,
+            with_uid,
+            with_recurrence_id,
+        )
+
+        def set_source(metadata: Metadata) -> None:
+            metadata.source = dict(source)
+
+        await entity.async_change_links(uid, recurrence_id, set_source, create=True)
+        return
+
+    await _async_require(call, with_calendar, POLICY_CONTROL)
+    if (other.entity_id, with_uid) == (entity.entity_id, uid):
+        raise _error("link_to_itself", uid=uid)
+    await entity.async_check_event(uid, recurrence_id)
+    await other.async_check_event(with_uid, with_recurrence_id)
+    groups = [
+        metadata.group
+        for metadata in (
+            _links_of(entity, uid, recurrence_id),
+            _links_of(other, with_uid, with_recurrence_id),
+        )
+        if metadata is not None and metadata.group is not None
+    ]
+    group = groups[0] if groups else uuid.uuid4().hex
+    merged = {g for g in groups if g != group}
+    if merged:
+        # Every calendar that holds a member of the other group is written.
+        holders = [
+            (calendar, old)
+            for calendar in _loaded(hass).values()
+            for old in merged
+            if await calendar.async_group_uids(old)
+        ]
+        for calendar, _ in holders:
+            await _async_require(call, calendar.entity_id, POLICY_CONTROL)
+        for calendar, old in holders:
+            await calendar.async_change_group(old, group)
+
+    def set_group(metadata: Metadata) -> None:
+        metadata.group = group
+
+    await entity.async_change_links(uid, recurrence_id, set_group, create=True)
+    await other.async_change_links(with_uid, with_recurrence_id, set_group, create=True)
+
+
+def _links_of(
+    entity: CunningPlanEntity, uid: str, recurrence_id: str | None
+) -> Metadata | None:
+    try:
+        return entity.stored_metadata(uid, recurrence_id)
+    except EventStoreError as err:
+        raise _error("event_not_found", uid=uid, calendar=entity.entity_id) from err
+
+
+async def _async_unlink_event(call: ServiceCall) -> None:
+    hass = call.hass
+    data = call.data
+    entity = await _async_single_target(call)
+    uid, recurrence_id = data[ATTR_UID], data.get(ATTR_RECURRENCE_ID)
+    await entity.async_check_event(uid, recurrence_id)
+    current = _links_of(entity, uid, recurrence_id)
+    group = current.group if current is not None else None
+
+    def clear(metadata: Metadata) -> None:
+        metadata.source = None
+        metadata.group = None
+
+    await entity.async_change_links(uid, recurrence_id, clear, create=False)
+    if group is None:
+        return
+    members = [
+        (calendar, member)
+        for calendar in _loaded(hass).values()
+        for member in await calendar.async_group_uids(group)
+    ]
+    if len(members) == 1:
+        # A group of one links nothing; it goes as well. Only where the caller
+        # may write: the unlink itself is already done, and a leftover group
+        # of one is harmless.
+        [(calendar, _)] = members
+        check = await _async_entity_permission(call)
+        if check is None or check(calendar.entity_id, POLICY_CONTROL):
+            await calendar.async_change_group(group, None)

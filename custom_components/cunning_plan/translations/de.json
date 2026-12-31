@@ -447,6 +447,46 @@
           "description": "Warum der Termin übersprungen wurde."
         }
       }
+    },
+    "link_event": {
+      "name": "Termin verknüpfen",
+      "description": "Verknüpft einen Termin mit einem Termin eines anderen Kalenders. Ein fremder Kalender (Google, CalDAV) gibt die Zeiten vor; Termine zweier typisierter Kalender teilen eine Gruppe.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Der Termin des gewählten Kalenders."
+        },
+        "recurrence_id": {
+          "name": "Recurrence-ID",
+          "description": "Verknüpft nur dieses Vorkommen. Ohne sie wird die ganze Serie verknüpft."
+        },
+        "with_calendar": {
+          "name": "Mit Kalender",
+          "description": "Der Kalender des anderen Termins."
+        },
+        "with_uid": {
+          "name": "Mit UID",
+          "description": "Die UID des anderen Termins."
+        },
+        "with_recurrence_id": {
+          "name": "Mit Recurrence-ID",
+          "description": "Ein Vorkommen des anderen Termins. Ohne sie die ganze Serie."
+        }
+      }
+    },
+    "unlink_event": {
+      "name": "Verknüpfung lösen",
+      "description": "Entfernt die Verknüpfung eines Termins. Er behält seine letzten Zeiten.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Der verknüpfte Termin."
+        },
+        "recurrence_id": {
+          "name": "Recurrence-ID",
+          "description": "Löst nur dieses Vorkommen. Ohne sie die ganze Serie."
+        }
+      }
     }
   },
   "exceptions": {
@@ -524,6 +564,18 @@
     },
     "nothing_to_skip": {
       "message": "Kein geplanter Termin der Terminart \"{event_type}\" mit diesen Feldern um die aktuelle Zeit zum Überspringen."
+    },
+    "unknown_calendar": {
+      "message": "Es gibt keinen Kalender {entity_id}."
+    },
+    "event_not_found": {
+      "message": "Der Kalender {calendar} hat keinen Termin {uid}, oder nicht dieses Vorkommen."
+    },
+    "link_to_itself": {
+      "message": "Der Termin {uid} kann nicht mit sich selbst verknüpft werden."
+    },
+    "linked_times": {
+      "message": "Dieser Termin übernimmt seine Zeiten aus dem Kalender {calendar}. Ändere sie dort, oder löse zuerst die Verknüpfung."
     }
   },
   "triggers": {

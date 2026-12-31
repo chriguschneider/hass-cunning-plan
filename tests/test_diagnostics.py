@@ -20,6 +20,9 @@ from custom_components.cunning_plan.model import Metadata
 PRIVATE = "Alex bedroom"
 EVENT_TEXT = "Alex sleeps over at Sam's"
 FIELD_VALUE = "Front lawn tent"
+FOREIGN_CALENDAR = "calendar.alex_private_google"
+FOREIGN_NAME = "Alex private Google"
+FOREIGN_UID = "alex-dentist@google.com"
 
 
 async def test_diagnostics_carry_counts_not_names(
@@ -58,6 +61,18 @@ async def test_diagnostics_carry_counts_not_names(
     await entity.async_set_metadata(
         event.uid, Metadata(event_type="sleep", fields={"room": FIELD_VALUE})
     )
+    hass.states.async_set(FOREIGN_CALENDAR, "off", {"friendly_name": FOREIGN_NAME})
+    await hass.services.async_call(
+        "cunning_plan",
+        "link_event",
+        {
+            "entity_id": "calendar.alex_bedroom",
+            "uid": event.uid,
+            "with_calendar": FOREIGN_CALENDAR,
+            "with_uid": FOREIGN_UID,
+        },
+        blocking=True,
+    )
 
     result = await get_diagnostics_for_config_entry(hass, hass_client, config_entry)
 
@@ -69,6 +84,11 @@ async def test_diagnostics_carry_counts_not_names(
         "12ab34",
         EVENT_TEXT,
         FIELD_VALUE,
+        "alex_private_google",
+        FOREIGN_NAME,
+        FOREIGN_UID,
+        event.uid,
+        "@",
         "21:17",
         "06:43",
         "2027",
