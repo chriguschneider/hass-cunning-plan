@@ -211,7 +211,7 @@ class _EdgeListener:
                     ATTR_ENTITY_ID: entity_id,
                     "calendar_event": event.as_dict(),
                 },
-                f"typed calendar event {self._edge}",
+                f"Cunning Plan event {self._edge}",
             )
 
     async def _async_moments(
@@ -302,7 +302,7 @@ class _ProgressListener:
                     "from_progress": change.from_progress,
                     "to_progress": change.to_progress,
                 },
-                "typed calendar progress changed",
+                "Cunning Plan progress changed",
             )
 
 

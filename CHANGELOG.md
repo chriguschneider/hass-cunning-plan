@@ -37,9 +37,11 @@ release notes.
 - Actions `cunning_plan.start_event`, `finish_event` and `skip_event`
   record what really happened, while the plan is kept next to it. An event
   is found by its uid, or by its type and field values: start and skip take
-  the planned event closest to now (within 3 hours, or a tolerance you set),
-  finish takes the most recently started one. Starting with nothing planned
-  adds a new running event. Start and finish accept a time in the past, and
+  the planned event starting closest to now (within 3 hours, or a tolerance
+  you set) or one that is under way, however long ago it began; finish takes
+  the most recently started one. Starting with nothing planned adds a new
+  running event that ends an hour later, so "event ended" fires after an hour
+  unless it is finished first. Start and finish accept a time in the past, and
   only the one occurrence of a series changes. Each action returns the event
   as it is now. *Requires restart.*
 - Triggers "Typed event started", "Typed event ended" and "Typed event
@@ -101,13 +103,16 @@ release notes.
   works with the keyboard. *Frontend only (browser reload).*
 - A guide in the README and in German (`docs/de/anleitung.md`): setting up
   types, fields and calendars, importing a Local Calendar, the card's
-  options, every action and trigger with an example, where the calendar
-  files are and how to back them up, what removing a calendar or the
-  integration does, and the limits. Two importable blueprints in
-  `examples/`: turn an `input_boolean` on while an event of a type and field
-  value runs, and record an event from a switch turning on and off. Used
-  together on one switch they do not loop or add a second event.
-  Documentation and examples only, nothing to restart or reload.
+  options, a table of every action with its fields and defaults, every
+  trigger with its options, examples for creating and starting an event and
+  for a trigger, where the calendar files are and how to back them up, what
+  removing a calendar or the integration does, and the limits. Two
+  importable blueprints in `examples/`: turn an `input_boolean` on while an
+  event of a type and field value runs, and record an event from a switch
+  turning on and off. Used together on one switch they do not loop or add a
+  second event; with nothing planned, the recorded event lasts an hour, so
+  a switch still on after that hour is turned off. Documentation and
+  examples only, nothing to restart or reload.
 
 ## [v0.0.1] — 2026-12-26
 

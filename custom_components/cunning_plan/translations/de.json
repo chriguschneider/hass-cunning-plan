@@ -164,6 +164,11 @@
         "done": "Erledigt",
         "skipped": "Übersprungen"
       }
+    },
+    "recurrence_range": {
+      "options": {
+        "thisandfuture": "Diesen und die folgenden"
+      }
     }
   },
   "services": {
@@ -265,11 +270,11 @@
         },
         "recurrence_range": {
           "name": "Bereich",
-          "description": "Dieses und künftige: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
+          "description": "Diesen und die folgenden: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
         },
         "summary": {
           "name": "Titel",
-          "description": "Titel des Termins. Ohne Angabe der Name der Terminart."
+          "description": "Titel des Termins. Ohne Angabe unverändert."
         },
         "description": {
           "name": "Beschreibung",
@@ -309,7 +314,7 @@
         },
         "end_date": {
           "name": "Enddatum",
-          "description": "Tag nach dem letzten Tag eines ganztägigen Termins. Ohne Angabe ein Tag."
+          "description": "Tag nach dem letzten Tag eines ganztägigen Termins."
         },
         "fields": {
           "name": "Felder",
@@ -331,13 +336,13 @@
         },
         "recurrence_range": {
           "name": "Bereich",
-          "description": "Dieses und künftige: auch die folgenden Vorkommen ändern. Braucht eine Wiederholungs-ID."
+          "description": "Diesen und die folgenden: auch die folgenden Vorkommen löschen. Braucht eine Wiederholungs-ID."
         }
       }
     },
     "start_event": {
       "name": "Termin beginnen",
-      "description": "Hält fest, dass ein Termin begonnen hat. Der Plan bleibt neben dem tatsächlichen Beginn erhalten. Ohne geplanten Termin wird ein neuer, laufender angelegt.",
+      "description": "Hält fest, dass ein Termin begonnen hat. Der Plan bleibt neben dem tatsächlichen Beginn erhalten. Ohne geplanten Termin wird ein neuer, laufender angelegt, der eine Stunde später endet, wenn ihn niemand beendet.",
       "fields": {
         "uid": {
           "name": "UID",
@@ -361,7 +366,7 @@
         },
         "tolerance": {
           "name": "Toleranz",
-          "description": "Wie weit der geplante Beginn vom Zeitpunkt entfernt sein darf. Ohne Angabe 3 Stunden."
+          "description": "Wie weit der geplante Beginn vom Zeitpunkt entfernt sein darf. Ohne Angabe 3 Stunden. Ein geplanter Termin, der zu diesem Zeitpunkt im Gang ist, wird gefunden, wie lange sein Beginn auch zurückliegt."
         },
         "summary": {
           "name": "Titel",
@@ -417,7 +422,7 @@
         },
         "tolerance": {
           "name": "Toleranz",
-          "description": "Wie weit der geplante Beginn von jetzt entfernt sein darf. Ohne Angabe 3 Stunden."
+          "description": "Wie weit der geplante Beginn von jetzt entfernt sein darf. Ohne Angabe 3 Stunden. Ein geplanter Termin, der jetzt im Gang ist, wird gefunden, wie lange sein Beginn auch zurückliegt."
         },
         "reason": {
           "name": "Grund",
@@ -503,11 +508,11 @@
   "triggers": {
     "event_started": {
       "name": "Typisierter Termin beginnt",
-      "description": "Löst aus, wenn ein Termin eines Typs beginnt: zum geplanten Beginn, oder früher, wenn er früher gestartet wurde. Übersprungene Termine lösen nie aus.",
+      "description": "Löst aus, wenn ein Termin einer Terminart beginnt: zum geplanten Beginn, oder früher, wenn er früher gestartet wurde. Übersprungene Termine lösen nie aus.",
       "fields": {
         "event_type": {
-          "name": "Termintyp",
-          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+          "name": "Terminart",
+          "description": "Nur Termine dieser Terminart (ihr Schlüssel). Termine ohne Terminart passen nie."
         },
         "fields": {
           "name": "Felder",
@@ -521,11 +526,11 @@
     },
     "event_ended": {
       "name": "Typisierter Termin endet",
-      "description": "Löst aus, wenn ein Termin eines Typs endet: zum geplanten Ende, oder früher, wenn er früher beendet wurde. Übersprungene Termine lösen nie aus.",
+      "description": "Löst aus, wenn ein Termin einer Terminart endet: zum geplanten Ende, oder früher, wenn er früher beendet wurde. Übersprungene Termine lösen nie aus.",
       "fields": {
         "event_type": {
-          "name": "Termintyp",
-          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+          "name": "Terminart",
+          "description": "Nur Termine dieser Terminart (ihr Schlüssel). Termine ohne Terminart passen nie."
         },
         "fields": {
           "name": "Felder",
@@ -539,11 +544,11 @@
     },
     "progress_changed": {
       "name": "Fortschritt eines typisierten Termins geändert",
-      "description": "Löst aus, wenn ein Termin gestartet, beendet oder übersprungen wird oder sein Fortschritt gesetzt wird. Nicht, wenn ein Typ, der nach dem Ende als erledigt gilt, von selbst erledigt wird.",
+      "description": "Löst aus, wenn ein Termin gestartet, beendet oder übersprungen wird oder sein Fortschritt gesetzt wird. Nicht, wenn ein Termin einer Terminart, die nach dem Ende als erledigt gilt, von selbst erledigt wird.",
       "fields": {
         "event_type": {
-          "name": "Termintyp",
-          "description": "Nur Termine dieses Typs (sein Schlüssel). Termine ohne Typ passen nie."
+          "name": "Terminart",
+          "description": "Nur Termine dieser Terminart (ihr Schlüssel). Termine ohne Terminart passen nie."
         },
         "fields": {
           "name": "Felder",
