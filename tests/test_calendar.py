@@ -7,6 +7,7 @@ from http import HTTPStatus
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.calendar import DATA_COMPONENT
@@ -28,7 +29,10 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.cunning_plan.calendar import CunningPlanEntity
-from custom_components.cunning_plan.const import signal_calendar_changed
+from custom_components.cunning_plan.const import (
+    signal_calendar_changed,
+    signal_progress_changed,
+)
 from custom_components.cunning_plan.model import (
     METADATA_PROPERTY,
     PROGRESS_DONE,
@@ -391,6 +395,92 @@ async def test_every_change_bumps_revision_and_notifies(
     assert len(signals) == 1
     # Sam's calendar did not change.
     assert hass.states.get(SAM).attributes["revision"] == 0
+
+
+async def test_failed_write_keeps_the_event_in_memory_and_file(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _write_series(hass)
+    await _setup(hass, config_entry)
+    entity = _entity(hass, ALEX)
+    before = _file_text(hass)
+    signals: list[None] = []
+    async_dispatcher_connect(
+        hass, signal_calendar_changed(ALEX_ID), lambda: signals.append(None)
+    )
+
+    with (
+        patch("custom_components.cunning_plan.store.os.replace", side_effect=OSError),
+        pytest.raises(OSError),
+    ):
+        await entity.async_delete_event(SERIES_UID)
+    await hass.async_block_till_done()
+
+    assert _file_text(hass) == before
+    assert not signals
+    assert hass.states.get(ALEX).attributes["revision"] == 0
+    assert [e.uid for e in entity._store.calendar.events] == [SERIES_UID]
+
+    # A later successful change does not carry the failed delete along.
+    await entity.async_create_event(
+        summary="Nap",
+        dtstart=datetime.datetime(2027, 1, 12, 13, 0),
+        dtend=datetime.datetime(2027, 1, 12, 14, 0),
+    )
+    assert SERIES_UID in {e.uid for e in entity._store.calendar.events}
+    assert _file_text(hass).count("BEGIN:VEVENT") == 2
+
+
+async def test_change_that_raises_leaves_memory_and_file_untouched(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _write_series(hass)
+    await _setup(hass, config_entry)
+    entity = _entity(hass, ALEX)
+    before = _file_text(hass)
+    progress: list[Any] = []
+    async_dispatcher_connect(
+        hass, signal_progress_changed(ALEX_ID), lambda changes: progress.append(changes)
+    )
+    live = entity._store.calendar
+    snapshot = IcsCalendarStream.calendar_to_ics(live)
+
+    def change(calendar: Calendar) -> None:
+        calendar.events[0].summary = "Changed"
+        raise RuntimeError("half way")
+
+    with pytest.raises(RuntimeError):
+        await entity._store.async_change(change)
+    with pytest.raises(RuntimeError):
+        await entity.async_record(
+            lambda occurrences: (_ for _ in ()).throw(RuntimeError("half way"))
+        )
+    await hass.async_block_till_done()
+
+    assert entity._store.calendar is live
+    assert IcsCalendarStream.calendar_to_ics(live) == snapshot
+    assert _file_text(hass) == before
+    assert not progress
+    assert hass.states.get(ALEX).attributes["revision"] == 0
+
+
+async def test_successful_change_replaces_the_calendar_object(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _write_series(hass)
+    await _setup(hass, config_entry)
+    entity = _entity(hass, ALEX)
+    old = entity._store.calendar
+
+    await entity.async_create_event(
+        summary="Nap",
+        dtstart=datetime.datetime(2027, 1, 12, 13, 0),
+        dtend=datetime.datetime(2027, 1, 12, 14, 0),
+    )
+
+    assert entity._store.calendar is not old
+    assert len(old.events) == 1
+    assert len(entity._store.calendar.events) == 2
 
 
 async def test_revision_is_not_recorded(

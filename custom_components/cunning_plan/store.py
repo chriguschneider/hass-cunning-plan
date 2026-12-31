@@ -89,8 +89,13 @@ class CalendarStore:
         return calendar
 
     def _change[T](self, calendar: Calendar, change: Callable[[Calendar], T]) -> T:
-        result = change(calendar)
-        self._write(IcsCalendarStream.calendar_to_ics(calendar))
+        # Change and write a copy; it replaces the live calendar only once the
+        # file is written, so a failure leaves memory as it was and readers
+        # never see a half-applied change.
+        working = calendar.model_copy(deep=True)
+        result = change(working)
+        self._write(IcsCalendarStream.calendar_to_ics(working))
+        self.calendar = working
         return result
 
     def _write(self, content: str) -> None:
