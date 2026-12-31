@@ -133,7 +133,7 @@ update_event:
         select:
           translation_key: recurrence_range
           options:
-            - THISANDFUTURE
+            - thisandfuture
     summary:
       required: false
       selector:
@@ -213,7 +213,7 @@ delete_event:
         select:
           translation_key: recurrence_range
           options:
-            - THISANDFUTURE
+            - thisandfuture
 
 start_event:
   target:

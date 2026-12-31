@@ -486,13 +486,16 @@ async def test_delete_one_occurrence(hass: HomeAssistant, loaded: None) -> None:
 
 
 async def test_delete_this_and_future(hass: HomeAssistant, loaded: None) -> None:
-    """The range deletes the following occurrences too."""
+    """The range deletes the following occurrences too.
+
+    The UI selector sends the range in lower case (its translation key).
+    """
     await _call(
         hass,
         "delete_event",
         uid=SERIES_UID,
         recurrence_id="20270113T090000",
-        recurrence_range="THISANDFUTURE",
+        recurrence_range="thisandfuture",
     )
     assert len((await _events(hass))[ALEX]["events"]) == 2
 

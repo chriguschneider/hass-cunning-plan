@@ -106,7 +106,10 @@ _PROGRESS_SCHEMA = {
 _OCCURRENCE_SCHEMA = {
     vol.Required(ATTR_UID): cv.string,
     vol.Optional(ATTR_RECURRENCE_ID): cv.string,
-    vol.Optional(ATTR_RECURRENCE_RANGE): vol.In([RANGE_THIS_AND_FUTURE]),
+    # The UI selector sends "thisandfuture": translation keys must be lower case.
+    vol.Optional(ATTR_RECURRENCE_RANGE): vol.All(
+        cv.string, vol.Upper, vol.In([RANGE_THIS_AND_FUTURE])
+    ),
 }
 
 CREATE_SCHEMA = cv.make_entity_service_schema(

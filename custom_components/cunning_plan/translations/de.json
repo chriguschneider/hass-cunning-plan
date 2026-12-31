@@ -167,7 +167,7 @@
     },
     "recurrence_range": {
       "options": {
-        "THISANDFUTURE": "Diesen und die folgenden"
+        "thisandfuture": "Diesen und die folgenden"
       }
     }
   },
