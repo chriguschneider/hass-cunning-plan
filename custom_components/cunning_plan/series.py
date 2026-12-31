@@ -19,8 +19,8 @@ An ``EXDATE`` of a part on the day of an override means "replaced by the
 override"; any other ``EXDATE`` means the user deleted that day, and it stays
 with the series even where the rule has no occurrence.
 
-Lengths are wall-clock time (``duration``): ``computed_duration`` is elapsed
-time from ical 15.0.0 on (docs/upstream.md).
+Lengths are wall-clock time (``duration``); the length ical computes itself
+is elapsed time from 15.0.0 on (docs/upstream.md).
 
 Imports nothing from Home Assistant; every time is compared as floating
 local time, like the store keeps them.

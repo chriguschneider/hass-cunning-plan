@@ -179,6 +179,36 @@ There is no external service. The upstreams are Home Assistant core and the
     `RECURRENCE-ID` and `RRULE`, as 14.x writes it; "all" after such a split
     is handled now (ADR-0004 amendment of 2026-12-31). Single occurrences
     and deletes still go through the store.
+- **Measured 2026-12-31, ical 14.3.1** (#55; `tests/test_series_random.py`
+  against the model in `tests/series_model.py`, the reproductions in
+  `tests/test_series.py`, and the source of `ical/store.py`). What going
+  through the store for single occurrences and deletes still lost:
+  - **`_match_item` matches a split-off part and an override alike.** A
+    part split off by "this and future" carries `RECURRENCE-ID` *and*
+    `RRULE`, so its id equals that of the override of its first day. An edit
+    of that day matched both; the store rebuilt the override from the part
+    and the record was gone.
+  - **"This and future" delete matches only the override** when the named
+    day has one (an `EXDATE` next to an override): the part was not cut, and
+    the later days stayed.
+  - The component without `RECURRENCE-ID` is the *first* part of a split
+    series, not the one that holds a later occurrence; reading type, fields
+    and length from it gave a single change the wrong ones.
+  - A move by days keeps the `RRULE` as it is: a `BYDAY` rule kept the old
+    weekday, and only `DTSTART` moved.
+  - `EXDATE` values that are no occurrence of the new rule were dropped
+    (also by `_prune_invalid_exdates` in the store), so a day deleted before
+    came back when the series moved back.
+  - From 15.0.0 the length ical computes for an event (`computed_duration`)
+    is elapsed time over a clock change (entry of 2026-12-26 above); taken
+    as the length of a split-off part, every later night got an hour
+    shorter. The suite runs on 14.3.1, so `tests/test_series.py` patches it
+    to elapsed time to reproduce that; 15.0.0 itself could not be installed
+    in that run.
+  - The integration now calls `EventStore` only to add events and to change
+    events without a series. `series.py` edits and deletes single
+    occurrences of a series as well, and computes every length on the wall
+    clock, also the end of each shown occurrence of a series.
 
 ## Test harness
 
