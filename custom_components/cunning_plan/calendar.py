@@ -11,6 +11,7 @@ from typing import Any
 
 from homeassistant.components.calendar import (
     EVENT_END,
+    EVENT_LOCATION,
     EVENT_RRULE,
     EVENT_START,
     EVENT_SUMMARY,
@@ -47,10 +48,15 @@ from .const import (
     signal_calendar_changed,
     signal_progress_changed,
 )
+from .follower import Follow, FollowKind, Linked
 from .lifecycle import Change, ProgressChange, as_datetime
 from .model import (
     PROGRESS_PLANNED,
+    PROGRESS_SKIPPED,
     SOURCE_CALENDAR,
+    SOURCE_MISSING,
+    SOURCE_RECURRENCE_ID,
+    SOURCE_UID,
     Metadata,
     TypedEvent,
     find_metadata_property,
@@ -552,6 +558,87 @@ class CunningPlanEntity(CalendarEntity):
 
         await self._async_change(change)
 
+    async def async_sources(self) -> set[tuple[str, str, str | None]]:
+        """Every ``source`` in this calendar: stored calendar id, uid, rid."""
+        if (calendar := self._store.calendar) is None:
+            return set()
+
+        def sources() -> set[tuple[str, str, str | None]]:
+            return {
+                (
+                    metadata.source[SOURCE_CALENDAR],
+                    metadata.source[SOURCE_UID],
+                    metadata.source.get(SOURCE_RECURRENCE_ID),
+                )
+                for event in calendar.events
+                if (metadata := read_metadata(event.extras)) is not None
+                and metadata.source is not None
+            }
+
+        return await self.hass.async_add_executor_job(sources)
+
+    async def async_linked(
+        self, foreign_id: str, start: datetime, end: datetime
+    ) -> list[Linked]:
+        """The occurrences in ``[start, end)`` that follow ``foreign_id``."""
+        if (calendar := self._store.calendar) is None:
+            return []
+        return await self.hass.async_add_executor_job(
+            _linked, Occurrences(calendar, self._typed_event), foreign_id, start, end
+        )
+
+    async def async_follow(
+        self,
+        foreign_id: str,
+        start: datetime,
+        end: datetime,
+        compute: Callable[
+            [list[Linked]], tuple[list[Follow], dict[tuple[str, str | None], datetime]]
+        ],
+        reason: str,
+    ) -> dict[tuple[str, str | None], datetime]:
+        """Let the occurrences that follow ``foreign_id`` follow (ADR-0008).
+
+        ``compute`` runs with the calendar locked, on the occurrences as they
+        are then; its changes are written in one step. Returns what
+        ``compute`` says is still missing.
+        """
+        progress: list[ProgressChange] = []
+
+        def change(calendar: Calendar) -> dict[tuple[str, str | None], datetime]:
+            occurrences = Occurrences(calendar, self._typed_event)
+            changes, still_missing = compute(
+                _linked(occurrences, foreign_id, start, end)
+            )
+            if not changes:
+                # Changed in between; raising keeps the file unwritten.
+                raise _NothingToFollow(still_missing)
+            for follow in changes:
+                before = _follow_occurrence(calendar, follow, reason)
+                if follow.kind is FollowKind.MOVE:
+                    continue
+                progress.append(
+                    ProgressChange(
+                        event=Occurrences(calendar, self._typed_event).get(
+                            follow.uid, follow.recurrence_id
+                        ),
+                        from_progress=before,
+                        to_progress=(
+                            PROGRESS_SKIPPED
+                            if follow.kind is FollowKind.SKIP
+                            else PROGRESS_PLANNED
+                        ),
+                    )
+                )
+            return still_missing
+
+        try:
+            still_missing = await self._async_change(change)
+        except _NothingToFollow as nothing:
+            return nothing.still_missing
+        self._send_progress(progress)
+        return still_missing
+
     def _refuse_new_times(
         self,
         calendar: Calendar,
@@ -676,6 +763,14 @@ class UnreadableMetadataError(ServiceValidationError):
             translation_key="metadata_unreadable",
             translation_placeholders={"uid": uid},
         )
+
+
+class _NothingToFollow(Exception):
+    """A follow found nothing to change once the calendar was locked."""
+
+    def __init__(self, still_missing: dict[tuple[str, str | None], datetime]):
+        super().__init__()
+        self.still_missing = still_missing
 
 
 class OccurrenceRequiredError(ServiceValidationError):
@@ -811,6 +906,72 @@ class Occurrences:
 
 
 _DAY = timedelta(days=1)
+
+
+def _linked(
+    occurrences: Occurrences, foreign_id: str, start: datetime, end: datetime
+) -> list[Linked]:
+    """The occurrences in ``[start, end)`` whose source is ``foreign_id``."""
+    return [
+        Linked(
+            uid=str(event.uid),
+            recurrence_id=event.recurrence_id,
+            start=event.start,
+            end=event.end,
+            location=event.location,
+            progress=event.progress,
+            missing=bool(event.source.get(SOURCE_MISSING)),
+            source_uid=event.source[SOURCE_UID],
+            source_recurrence_id=event.source.get(SOURCE_RECURRENCE_ID),
+        )
+        for event in occurrences.overlapping(start, end)
+        if event.source is not None and event.source[SOURCE_CALENDAR] == foreign_id
+    ]
+
+
+def _follow_occurrence(calendar: Calendar, follow: Follow, reason: str) -> str:
+    """Write one ``Follow`` to its occurrence; return the progress before.
+
+    Type, fields, title and foreign ``X-`` properties stay; the plan block
+    goes with a return to ``planned`` (ADR-0004 amendment).
+    """
+    uid, recurrence_id = follow.uid, follow.recurrence_id
+    current = stored_event(calendar, uid, recurrence_id, _tz())
+    metadata = read_metadata(current.extras)
+    if metadata is None or metadata.source is None:
+        raise EventStoreError(f"Event {uid} follows no calendar")
+    before = metadata.progress
+    source = dict(metadata.source)
+    times: dict[str, Any] = {}
+    if follow.kind is FollowKind.SKIP:
+        metadata.progress = PROGRESS_SKIPPED
+        metadata.reason = reason
+        source[SOURCE_MISSING] = True
+    else:
+        metadata.progress = PROGRESS_PLANNED
+        metadata.reason = None
+        metadata.planned_start = metadata.planned_end = None
+        source[SOURCE_MISSING] = False
+        assert follow.start is not None and follow.end is not None
+        times = _event_kwargs({EVENT_START: follow.start, EVENT_END: follow.end})
+        times[EVENT_LOCATION] = follow.location
+    metadata.source = source
+    extras = replace_metadata(current.extras, metadata)
+    if recurrence_id is not None and has_series(calendar, uid):
+        edit_occurrence(calendar, uid, recurrence_id, times, tz=_tz(), extras=extras)
+        return before
+    for index, event in enumerate(calendar.events):
+        if event.uid != uid or event.recurrence_id != recurrence_id:
+            continue
+        update: dict[str, Any] = {**times, "extras": extras}
+        if EVENT_END in times and event.dtend is None:
+            update["duration"] = None
+        try:
+            calendar.events[index] = event.copy_and_validate(update=update)
+        except (CalendarParseError, ValueError) as err:
+            raise EventStoreError(f"Invalid event: {err}") from err
+        return before
+    raise EventStoreError(f"No existing event with uid {uid}")
 
 
 def _recurrence_start(recurrence_id: str) -> datetime | date:
