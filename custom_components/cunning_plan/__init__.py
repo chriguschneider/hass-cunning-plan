@@ -16,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_AUTO_DONE, CONF_KEY, DOMAIN, SUBENTRY_EVENT_TYPE, VERSION
+from .follower import Follower
 from .services import async_setup_services
 from .store import remove_all_files
 from .websocket_api import async_setup_websocket_api
@@ -36,6 +37,7 @@ class CunningPlanData:
 
     # Event type subentry data by type key (ADR-0003).
     types: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    follower: Follower | None = None
 
     @property
     def auto_done_types(self) -> frozenset[str]:
@@ -78,6 +80,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) 
     # changing or removing one calls this listener too.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Linked events follow their foreign calendar (ADR-0008); started once
+    # our calendars exist, stopped before they go.
+    follower = entry.runtime_data.follower = Follower(hass, entry)
+    follower.async_start()
+    entry.async_on_unload(follower.async_stop)
     return True
 
 
@@ -85,6 +93,8 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    if (follower := entry.runtime_data.follower) is not None:
+        follower.async_stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
