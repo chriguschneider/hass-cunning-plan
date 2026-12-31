@@ -83,4 +83,5 @@ An edit of a series must not touch what is recorded. An occurrence is
 - Setting the progress back to `planned` removes the `planned` block and the
   `reason`: `start` and `end` are the plan again.
 
-Decided by: owner.
+Decided by: the review for v0.1.0; the owner approved fixing the data loss, the
+rules above are the detail.
