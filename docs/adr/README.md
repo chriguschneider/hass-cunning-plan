@@ -48,3 +48,5 @@ becomes `Superseded by ADR-NNNN`.
 - [0005 — Own triggers, filtered by type and field](0005-triggers-by-type-and-field.md)
 - [0006 — One bundled card shows the timeline and edits events](0006-one-card-for-timeline-and-editing.md)
 - [0007 — The card has month, week, day and list views](0007-card-views.md)
+- [0008 — Events can be linked; a foreign calendar leads the time](0008-linked-events.md)
+- [0009 — One card for several calendars and people](0009-several-calendars-in-one-card.md)

@@ -143,7 +143,9 @@ what happened.
 
 It is **not** a device scheduler (it reports times, automations act), not a
 replacement for Home Assistant's history, and not a sync client for Google
-or CalDAV. Core's Local Calendar stays untouched next to it.
+or CalDAV: a linked event follows a calendar Home Assistant already has,
+nothing is written back (ADR-0008). Core's Local Calendar stays untouched next
+to it.
 
 **No personal data in this repo.** It is public. Examples, tests, fixtures
 and screenshots use invented people, rooms and times ("Alex", "Front

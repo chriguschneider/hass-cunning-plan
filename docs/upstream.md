@@ -58,6 +58,30 @@ There is no external service. The upstreams are Home Assistant core and the
   from its own translations (`async_get_translations`) and sets them
   explicitly.
 
+## Foreign calendars in Home Assistant
+
+- **Measured:** 2026-12-31, live Home Assistant 2026.12.4 with a Google
+  calendar (`GET /api/calendars/<entity_id>`, read only), and by reading the
+  source of 2026.10.4 (`google/calendar.py`, `caldav/`, `calendar/__init__.py`)
+- **Every Google event has a `uid`** (`ical_uuid`). All occurrences of a
+  series share it. An occurrence also has a `recurrence_id`, Google's own
+  event id of that occurrence (`<id>_20270104T090000Z`, or
+  `<id>_R20270104T090000_20270111T090000Z` after a split). It is not a date;
+  compare it, do not parse it. A single event has `recurrence_id` null.
+- **Google can create and delete, not update**: `GoogleCalendarEntity` has
+  `CREATE_EVENT | DELETE_EVENT` and no `async_update_event`.
+  `async_create_event` returns nothing, so a new event's `uid` is unknown
+  until it is read back. CalDAV has `CREATE_EVENT` only and passes the `uid`.
+- **Errors:** a calendar that cannot be read raises `HomeAssistantError` in
+  `async_get_events`; the REST view turns it into status 500.
+- **Person:** the state of a `person` entity has `entity_picture`, a relative
+  URL (`/api/image/serve/<id>/512x512`), or none.
+- **Subentry flows need an administrator:**
+  `POST /api/config/config_entries/subentries/flow` (handler
+  `[entry_id, subentry_type]`) and its `/<flow_id>` are `@require_admin`.
+  Adding a subentry reloads our config entry, so all our calendars are
+  unavailable for a moment.
+
 ## Home Assistant local_calendar
 
 - **Read:** 2026-12-26, source of 2026.12.3
