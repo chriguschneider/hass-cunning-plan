@@ -177,6 +177,14 @@ class EventTypeSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             data, errors = _event_type_data(user_input)
+            # A row that arrives with a key nobody stored has had its key typed
+            # over; a new row comes without one and is given one from its name.
+            stored = {field[CONF_KEY] for field in subentry.data.get(CONF_FIELDS, [])}
+            if not errors and any(
+                (key := slugify(field.get(CONF_KEY) or "")) and key not in stored
+                for field in user_input.get(CONF_FIELDS) or []
+            ):
+                errors = {CONF_FIELDS: "field_key_changed"}
             if not errors:
                 data = {CONF_KEY: subentry.data[CONF_KEY], **data}
                 return self.async_update_and_abort(

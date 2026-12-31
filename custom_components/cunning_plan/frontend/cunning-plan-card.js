@@ -1645,10 +1645,11 @@ export function withScope(data, event, scope) {
  * skipped, a running one finished. Done and skipped ones have none; untyped
  * and new events neither.
  */
-export function lifecycleActions(event) {
+export function lifecycleActions(event, now = new Date(), typeDef) {
   if (!event?.uid) return [];
-  if (event.progress === 'planned') return ['start', 'skip'];
-  if (event.progress === 'running') return ['finish'];
+  const state = progressState(event, now, typeDef);
+  if (state === 'planned' || state === 'not_recorded') return ['start', 'skip'];
+  if (state === 'running' || state === 'overrun') return ['finish'];
   return [];
 }
 
@@ -2105,7 +2106,7 @@ export class CunningPlanCard extends Base {
     if (editing) {
       if (edit.event) {
         left.appendChild(this._button(t(lang, 'delete'), () => this._delete(), { danger: true }));
-        for (const action of lifecycleActions(edit.event)) {
+        for (const action of lifecycleActions(edit.event, new Date(), typeInfo(edit.event, ctx.types).def)) {
           const key = { start: 'start_now', finish: 'finish_now', skip: 'skip' }[action];
           left.appendChild(this._button(t(lang, key), () => this._lifecycle(action)));
         }

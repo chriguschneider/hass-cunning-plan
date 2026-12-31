@@ -1592,6 +1592,19 @@ describe('progress buttons', () => {
     expect(lifecycleActions(null)).toEqual([]);
   });
 
+  it('uses the effective progress: auto_done events that are over have no buttons', () => {
+    const planned = event({ uid: 'u1' });
+    const before = at('2027-01-12T08:00:00+01:00');
+    const after = at('2027-01-12T11:00:00+01:00');
+    const auto = { auto_done: true };
+    expect(lifecycleActions(planned, before, auto)).toEqual(['start', 'skip']);
+    expect(lifecycleActions(planned, after, auto)).toEqual([]);
+    expect(lifecycleActions(planned, after, { auto_done: false })).toEqual(['start', 'skip']);
+    expect(lifecycleActions(planned, after, null)).toEqual(['start', 'skip']);
+    const running = event({ uid: 'u1', progress: 'running' });
+    expect(lifecycleActions(running, after, auto)).toEqual(['finish']);
+  });
+
   it('reports exactly this occurrence, with the reason for skipping', () => {
     const occurrence = event({ uid: 'u1', recurrence_id: '20270112T090000' });
     expect(lifecycleCall(occurrence, 'start')).toEqual({

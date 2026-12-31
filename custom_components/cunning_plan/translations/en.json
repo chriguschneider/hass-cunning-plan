@@ -55,6 +55,7 @@
       },
       "error": {
         "duplicate_field_key": "Two fields have the same key. Every field of a type needs its own key.",
+        "field_key_changed": "The key of a field stays as it is (automations and stored values use it). Change the name instead, or add a new field.",
         "choice_without_options": "A field of kind Choice needs at least one option."
       }
     },
