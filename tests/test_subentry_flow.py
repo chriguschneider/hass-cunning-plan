@@ -376,9 +376,7 @@ async def test_rename_calendar_keeps_entity_and_events(
         "default_type": "school",
     }
     assert (
-        entity_registry.async_get_entity_id(
-            "calendar", "cunning_plan", sub.subentry_id
-        )
+        entity_registry.async_get_entity_id("calendar", "cunning_plan", sub.subentry_id)
         == "calendar.alex"
     )
     state = hass.states.get("calendar.alex")

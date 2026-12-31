@@ -141,9 +141,9 @@ async def _events(hass: HomeAssistant, entity_id: Any = ALEX, **data: Any):
 
 
 def _file(hass: HomeAssistant) -> str:
-    return Path(
-        hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics")
-    ).read_text(encoding="utf-8")
+    return Path(hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics")).read_text(
+        encoding="utf-8"
+    )
 
 
 # --- create_event ----------------------------------------------------------

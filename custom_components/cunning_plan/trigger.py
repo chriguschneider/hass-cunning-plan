@@ -222,9 +222,7 @@ class _EdgeListener:
         spread = abs(self._offset)
         start = min(self._scanned_until, now) - _LOOKBACK - spread
         end = now + _LOOKAHEAD + spread
-        loaded: Mapping[str, CunningPlanEntity] = self._hass.data.get(
-            DATA_ENTITIES, {}
-        )
+        loaded: Mapping[str, CunningPlanEntity] = self._hass.data.get(DATA_ENTITIES, {})
         moments: dict[_Key, tuple[datetime, str, TypedEvent]] = {}
         for entity_id in sorted(self._entity_ids):
             if (entity := loaded.get(entity_id)) is None:

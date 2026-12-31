@@ -61,9 +61,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: CunningPlanConfigEntry
-) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) -> bool:
     """Set up Cunning Plan from a config entry."""
     await _async_register_card(hass)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
