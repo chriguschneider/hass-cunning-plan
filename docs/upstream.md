@@ -74,7 +74,7 @@ There is no external service. The upstreams are Home Assistant core and the
 - An unknown `X-` property survives reading and writing the file. The value
   comes back unchanged with quotes, commas, semicolons, backslashes, emoji
   and lines over 75 characters. Names are lower case after parsing
-  (`x-typed-calendar`).
+  (`x-cunning-plan`).
 - `EventStore.edit` with an `Event` that sets no `extras` keeps the existing
   ones, for a whole series and for one occurrence
   (`recurrence_id`). Editing one occurrence creates an override that carries

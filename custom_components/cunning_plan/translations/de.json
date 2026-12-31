@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Typed Calendar",
-        "description": "Typed Calendar einrichten. Terminarten und Kalender fügst du danach auf der Seite der Integration hinzu."
+        "title": "Cunning Plan",
+        "description": "Cunning Plan einrichten. Terminarten und Kalender fügst du danach auf der Seite der Integration hinzu."
       }
     },
     "abort": {
@@ -427,10 +427,10 @@
   },
   "exceptions": {
     "calendar_not_loaded": {
-      "message": "Der Kalender {entity_id} ist nicht geladen. Prüfe, ob Typed Calendar eingerichtet ist und der Kalender existiert."
+      "message": "Der Kalender {entity_id} ist nicht geladen. Prüfe, ob Cunning Plan eingerichtet ist und der Kalender existiert."
     },
     "no_calendar_targeted": {
-      "message": "Die Aktion braucht einen Typed-Calendar-Kalender als Ziel."
+      "message": "Die Aktion braucht einen Cunning-Plan-Kalender als Ziel."
     },
     "single_calendar_required": {
       "message": "Diese Aktion arbeitet mit genau einem Kalender. Nur get_events akzeptiert mehrere."

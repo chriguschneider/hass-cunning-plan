@@ -1,7 +1,7 @@
 .edge_trigger: &edge_trigger
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     event_type: &event_type
@@ -32,7 +32,7 @@ event_ended: *edge_trigger
 progress_changed:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     event_type: *event_type

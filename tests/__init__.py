@@ -1,1 +1,1 @@
-"""Tests for Typed Calendar."""
+"""Tests for Cunning Plan."""

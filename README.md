@@ -1,26 +1,26 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/chriguschneider/hass-typed-calendar/master/docs/images/icon.svg" alt="Typed Calendar icon: a calendar sheet with one typed event" width="120" />
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/icon.svg" alt="Cunning Plan icon: a calendar sheet that is a sly fox, with ears and a tail" width="120" />
 </p>
 
-<h1 align="center">Typed Calendar</h1>
+<h1 align="center">Cunning Plan</h1>
 
 <p align="center"><strong>Home Assistant calendars whose events have a type, custom fields, and both planned and actual times.</strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
   <a href="https://hacs.xyz/"><img alt="HACS Custom" src="https://img.shields.io/badge/HACS-Custom-orange.svg" /></a>
-  <a href="https://github.com/chriguschneider/hass-typed-calendar/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/chriguschneider/hass-typed-calendar/total" /></a>
-  <a href="https://github.com/chriguschneider/hass-typed-calendar/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/chriguschneider/hass-typed-calendar/ci.yml?branch=master&label=CI" /></a>
-  <a href="https://github.com/chriguschneider/hass-typed-calendar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-typed-calendar" /></a>
-  <a href="https://github.com/chriguschneider/hass-typed-calendar/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/chriguschneider/hass-typed-calendar" /></a>
+  <a href="https://github.com/chriguschneider/hass-cunning-plan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/chriguschneider/hass-cunning-plan/total" /></a>
+  <a href="https://github.com/chriguschneider/hass-cunning-plan/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/chriguschneider/hass-cunning-plan/ci.yml?branch=master&label=CI" /></a>
+  <a href="https://github.com/chriguschneider/hass-cunning-plan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/chriguschneider/hass-cunning-plan" /></a>
+  <a href="https://github.com/chriguschneider/hass-cunning-plan/commits/master"><img alt="Last commit" src="https://img.shields.io/github/last-commit/chriguschneider/hass-cunning-plan" /></a>
   <a href="https://buymeacoffee.com/chriguschneider"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg" /></a>
   <a href="#ai-assisted-development"><img alt="AI Assisted" src="https://img.shields.io/badge/AI-assisted-2196F3.svg" /></a>
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-typed-calendar&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS" /></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=chriguschneider&repository=hass-cunning-plan&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS" /></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/chriguschneider/hass-typed-calendar/issues">Issues</a>
+  <a href="https://github.com/chriguschneider/hass-cunning-plan/issues">Issues</a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -31,7 +31,7 @@ Home Assistant's calendar knows titles and times. If an automation should
 react to "school" but not to "holiday", it has to read the title, and
 breaks as soon as somebody edits it.
 
-Typed Calendar adds calendars whose events know what they are:
+Cunning Plan adds calendars whose events know what they are:
 
 - **Types with fields.** You define types such as *Sleep*, *School* or
   *Mowing*, each with its own fields: a person, a room, a choice, free text.
@@ -47,20 +47,20 @@ drag and rename events as usual. Everything stays on your system.
 
 > **Status:** in development, not usable yet. The first release will be
 > v0.1.0; progress is in the
-> [issues](https://github.com/chriguschneider/hass-typed-calendar/issues).
+> [issues](https://github.com/chriguschneider/hass-cunning-plan/issues).
 
 ## Installation
 
 ### HACS (recommended)
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
-   `https://github.com/chriguschneider/hass-typed-calendar` as type *Integration*.
-2. Download **Typed Calendar** and restart Home Assistant.
-3. Settings → Devices & services → **Add integration** → *Typed Calendar*.
+   `https://github.com/chriguschneider/hass-cunning-plan` as type *Integration*.
+2. Download **Cunning Plan** and restart Home Assistant.
+3. Settings → Devices & services → **Add integration** → *Cunning Plan*.
 
 ### Manual
 
-Copy `custom_components/typed_calendar/` into your Home Assistant
+Copy `custom_components/cunning_plan/` into your Home Assistant
 `config/custom_components/` folder and restart.
 
 Deutsche Anleitung: [`docs/de/anleitung.md`](docs/de/anleitung.md).
@@ -68,7 +68,7 @@ Deutsche Anleitung: [`docs/de/anleitung.md`](docs/de/anleitung.md).
 ## Configuration
 
 Everything is set up on the integration page (Settings → Devices & services
-→ Typed Calendar), without YAML. There are two kinds of entries, both added
+→ Cunning Plan), without YAML. There are two kinds of entries, both added
 with **Add** next to the integration: event types and calendars.
 
 ### Event types
@@ -113,11 +113,11 @@ planned 21:00 – 07:00 and recorded 21:25 – 06:50 keeps both.
 
 ## The card
 
-Add the card to a dashboard from the card picker ("Typed Calendar"), or in
+Add the card to a dashboard from the card picker ("Cunning Plan"), or in
 YAML:
 
 ```yaml
-type: custom:typed-calendar-card
+type: custom:cunning-plan-card
 entities:
   - calendar.alex
 title: Alex
@@ -180,17 +180,17 @@ All actions take a typed calendar as target.
 
 | Action | What it does |
 |---|---|
-| `typed_calendar.create_event` | Adds an event; returns its `uid`. |
-| `typed_calendar.get_events` | Returns events with type, fields and progress, for one or more calendars. |
-| `typed_calendar.update_event` | Changes what is given; one occurrence or "this and future" of a series. |
-| `typed_calendar.delete_event` | Deletes an event, one occurrence or a series. |
-| `typed_calendar.start_event` | Records that an event started, now or at a past `time`. |
-| `typed_calendar.finish_event` | Records that an event ended. |
-| `typed_calendar.skip_event` | Marks an event as skipped, with an optional `reason`. |
+| `cunning_plan.create_event` | Adds an event; returns its `uid`. |
+| `cunning_plan.get_events` | Returns events with type, fields and progress, for one or more calendars. |
+| `cunning_plan.update_event` | Changes what is given; one occurrence or "this and future" of a series. |
+| `cunning_plan.delete_event` | Deletes an event, one occurrence or a series. |
+| `cunning_plan.start_event` | Records that an event started, now or at a past `time`. |
+| `cunning_plan.finish_event` | Records that an event ended. |
+| `cunning_plan.skip_event` | Marks an event as skipped, with an optional `reason`. |
 
 ```yaml
 actions:
-  - action: typed_calendar.create_event
+  - action: cunning_plan.create_event
     target:
       entity_id: calendar.alex
     data:
@@ -200,7 +200,7 @@ actions:
       fields:
         area: front_lawn
     response_variable: mowing
-  - action: typed_calendar.start_event
+  - action: cunning_plan.start_event
     target:
       entity_id: calendar.alex
     data:
@@ -218,9 +218,9 @@ started one. Starting with nothing planned adds a new running event.
 
 | Trigger | Fires |
 |---|---|
-| `typed_calendar.event_started` | When an event starts. |
-| `typed_calendar.event_ended` | When an event ends. |
-| `typed_calendar.progress_changed` | When an event is started, finished, skipped or its progress is set. |
+| `cunning_plan.event_started` | When an event starts. |
+| `cunning_plan.event_ended` | When an event ends. |
+| `cunning_plan.progress_changed` | When an event is started, finished, skipped or its progress is set. |
 
 All three take a typed calendar as target and the options `event_type` and
 `fields` (only events with these field values). Start and end also take an
@@ -232,7 +232,7 @@ or finished early, and never twice. Skipped events fire neither.
 
 ```yaml
 triggers:
-  - trigger: typed_calendar.event_started
+  - trigger: cunning_plan.event_started
     target:
       entity_id: calendar.alex
     options:
@@ -270,9 +270,9 @@ done does nothing.
 ## Where the data is, backup and removal
 
 Each calendar is one standard iCalendar file,
-`.storage/typed_calendar.<id>.ics`, in your Home Assistant configuration
+`.storage/cunning_plan.<id>.ics`, in your Home Assistant configuration
 folder. The type, fields and progress of an event are in one extra property
-`X-TYPED-CALENDAR`; other tools ignore it and keep it. Event types and the
+`X-CUNNING-PLAN`; other tools ignore it and keep it. Event types and the
 list of calendars are part of the integration's configuration entry.
 Home Assistant backups include both.
 

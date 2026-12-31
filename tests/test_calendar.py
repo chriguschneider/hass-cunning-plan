@@ -27,9 +27,9 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.typed_calendar.calendar import TypedCalendarEntity
-from custom_components.typed_calendar.const import signal_calendar_changed
-from custom_components.typed_calendar.model import (
+from custom_components.cunning_plan.calendar import CunningPlanEntity
+from custom_components.cunning_plan.const import signal_calendar_changed
+from custom_components.cunning_plan.model import (
     METADATA_PROPERTY,
     PROGRESS_DONE,
     PROGRESS_PLANNED,
@@ -59,7 +59,7 @@ def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Two types and two calendars; Alex's calendar defaults to sleep."""
-    entry = MockConfigEntry(domain="typed_calendar", title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain="cunning_plan", title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
         _subentry("type_sleep", "event_type", "Sleep", key="sleep", name="Sleep"),
@@ -86,7 +86,7 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
 
 
 def _path(hass: HomeAssistant, subentry_id: str) -> Path:
-    return Path(hass.config.path(".storage", f"typed_calendar.{subentry_id}.ics"))
+    return Path(hass.config.path(".storage", f"cunning_plan.{subentry_id}.ics"))
 
 
 def _write_series(hass: HomeAssistant) -> None:
@@ -138,9 +138,9 @@ async def _january(hass_client) -> list[dict[str, Any]]:
     )
 
 
-def _entity(hass: HomeAssistant, entity_id: str) -> TypedCalendarEntity:
+def _entity(hass: HomeAssistant, entity_id: str) -> CunningPlanEntity:
     entity = hass.data[DATA_COMPONENT].get_entity(entity_id)
-    assert isinstance(entity, TypedCalendarEntity)
+    assert isinstance(entity, CunningPlanEntity)
     return entity
 
 

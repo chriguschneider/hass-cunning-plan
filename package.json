@@ -1,12 +1,12 @@
 {
-  "name": "hass-typed-calendar-card-tests",
+  "name": "hass-cunning-plan-card-tests",
   "version": "0.0.1",
   "private": true,
-  "description": "Tests for the card bundled in custom_components/typed_calendar/frontend/. Nothing here is built or shipped.",
+  "description": "Tests for the card bundled in custom_components/cunning_plan/frontend/. Nothing here is built or shipped.",
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "check": "node --check custom_components/typed_calendar/frontend/typed-calendar-card.js",
+    "check": "node --check custom_components/cunning_plan/frontend/cunning-plan-card.js",
     "test": "vitest run"
   },
   "devDependencies": {

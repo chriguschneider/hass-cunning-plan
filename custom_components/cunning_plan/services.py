@@ -43,10 +43,10 @@ from .const import (
     KIND_PERSON,
     KIND_TEXT,
 )
-from .model import PROGRESS_RUNNING, PROGRESS_VALUES, Metadata, TypedCalendarEvent
+from .model import PROGRESS_RUNNING, PROGRESS_VALUES, Metadata, TypedEvent
 
 if TYPE_CHECKING:
-    from .calendar import Occurrences, TypedCalendarEntity
+    from .calendar import CunningPlanEntity, Occurrences
 
 SERVICE_CREATE_EVENT = "create_event"
 SERVICE_GET_EVENTS = "get_events"
@@ -227,9 +227,9 @@ def _listing(values: Any) -> str:
     return ", ".join(sorted(str(value) for value in values)) or "-"
 
 
-async def _async_targets(call: ServiceCall) -> list[TypedCalendarEntity]:
+async def _async_targets(call: ServiceCall) -> list[CunningPlanEntity]:
     """Return the loaded calendar entities the call targets."""
-    loaded: Mapping[str, TypedCalendarEntity] = call.hass.data.get(DATA_ENTITIES, {})
+    loaded: Mapping[str, CunningPlanEntity] = call.hass.data.get(DATA_ENTITIES, {})
     explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or []))
     for entity_id in sorted(explicit - {"all", "none"} - loaded.keys()):
         raise _error("calendar_not_loaded", entity_id=entity_id)
@@ -240,7 +240,7 @@ async def _async_targets(call: ServiceCall) -> list[TypedCalendarEntity]:
     return targets
 
 
-async def _async_single_target(call: ServiceCall) -> TypedCalendarEntity:
+async def _async_single_target(call: ServiceCall) -> CunningPlanEntity:
     targets = await _async_targets(call)
     if len(targets) != 1:
         raise _error("single_calendar_required")
@@ -250,7 +250,7 @@ async def _async_single_target(call: ServiceCall) -> TypedCalendarEntity:
 # --- validation against the type definition (ADR-0003) --------------------
 
 
-def _check_type(entity: TypedCalendarEntity, type_key: str) -> Mapping[str, Any]:
+def _check_type(entity: CunningPlanEntity, type_key: str) -> Mapping[str, Any]:
     """Return the definition of a type this calendar may use."""
     if (definition := entity.types.get(type_key)) is None:
         raise _error(
@@ -400,7 +400,7 @@ async def _async_create_event(call: ServiceCall) -> ServiceResponse:
 # --- get_events --------------------------------------------------------------
 
 
-def _event_to_dict(event: TypedCalendarEvent) -> dict[str, Any]:
+def _event_to_dict(event: TypedEvent) -> dict[str, Any]:
     """Every attribute of the event, in plain JSON types."""
     result: dict[str, Any] = {}
     for item in dataclasses.fields(event):
@@ -413,7 +413,7 @@ def _event_to_dict(event: TypedCalendarEvent) -> dict[str, Any]:
     return result
 
 
-def _matches(event: TypedCalendarEvent, data: Mapping[str, Any]) -> bool:
+def _matches(event: TypedEvent, data: Mapping[str, Any]) -> bool:
     if (wanted := data.get(ATTR_EVENT_TYPE)) is not None:
         if event.event_type != wanted:
             return False
@@ -531,11 +531,11 @@ class _Selection:
     fields: dict[str, str]
     type_name: str | None
 
-    def matching(self, events: list[TypedCalendarEvent]) -> list[TypedCalendarEvent]:
+    def matching(self, events: list[TypedEvent]) -> list[TypedEvent]:
         return [e for e in events if lifecycle.matches(e, self.event_type, self.fields)]
 
 
-def _selection(call: ServiceCall, entity: TypedCalendarEntity) -> _Selection:
+def _selection(call: ServiceCall, entity: CunningPlanEntity) -> _Selection:
     """Read and check how the call names its occurrence.
 
     With a ``uid`` the type and fields are ignored: the uid wins.
@@ -563,7 +563,7 @@ def _when(data: Mapping[str, Any]) -> datetime:
     return at
 
 
-def _occurrence_response(event: TypedCalendarEvent) -> ServiceResponse:
+def _occurrence_response(event: TypedEvent) -> ServiceResponse:
     return {
         ATTR_UID: event.uid,
         ATTR_RECURRENCE_ID: event.recurrence_id,
@@ -573,7 +573,7 @@ def _occurrence_response(event: TypedCalendarEvent) -> ServiceResponse:
 
 def _around(
     occurrences: Occurrences, at: datetime, tolerance: timedelta
-) -> list[TypedCalendarEvent]:
+) -> list[TypedEvent]:
     """Occurrences that start within ``tolerance`` of ``at`` or cover it."""
     # overlapping() excludes its end; an event starting exactly at
     # at + tolerance is still within tolerance.

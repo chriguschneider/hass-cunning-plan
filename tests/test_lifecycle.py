@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta
 import pytest
 from homeassistant.util import dt as dt_util
 
-from custom_components.typed_calendar import lifecycle
-from custom_components.typed_calendar.model import TypedCalendarEvent
+from custom_components.cunning_plan import lifecycle
+from custom_components.cunning_plan.model import TypedEvent
 
 UTC = dt_util.UTC
 
@@ -28,8 +28,8 @@ def _event(
     planned_start: datetime | date | None = None,
     planned_end: datetime | date | None = None,
     reason: str | None = None,
-) -> TypedCalendarEvent:
-    return TypedCalendarEvent(
+) -> TypedEvent:
+    return TypedEvent(
         start=start,
         end=end,
         summary="Sleep",
@@ -278,14 +278,14 @@ def test_matches_type_and_fields() -> None:
 # --- trigger edges (ADR-0005) ----------------------------------------------
 
 
-def _edges(event: TypedCalendarEvent) -> tuple[datetime | None, datetime | None]:
+def _edges(event: TypedEvent) -> tuple[datetime | None, datetime | None]:
     return (
         lifecycle.edge_time(event, lifecycle.EDGE_START),
         lifecycle.edge_time(event, lifecycle.EDGE_END),
     )
 
 
-def _applied(change: lifecycle.Change | None) -> TypedCalendarEvent:
+def _applied(change: lifecycle.Change | None) -> TypedEvent:
     assert change is not None
     return _event(
         change.start,

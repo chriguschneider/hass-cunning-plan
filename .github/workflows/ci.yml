@@ -38,7 +38,7 @@ jobs:
         with:
           # No `ignore:` on purpose: HACS default-store inclusion requires
           # this action to pass "without any errors or ignores". The brands
-          # check is satisfied by custom_components/typed_calendar/brand/.
+          # check is satisfied by custom_components/cunning_plan/brand/.
           category: integration
 
   python:

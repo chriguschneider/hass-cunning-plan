@@ -1,4 +1,4 @@
-"""Config flow for Typed Calendar.
+"""Config flow for Cunning Plan.
 
 The entry itself holds nothing; event types and calendars are its subentries
 (ADR-0003), each with an add and a reconfigure step.
@@ -117,7 +117,7 @@ async def async_field_kind_labels(hass: HomeAssistant) -> dict[str, str]:
     }
 
 
-class TypedCalendarConfigFlow(ConfigFlow, domain=DOMAIN):
+class CunningPlanConfigFlow(ConfigFlow, domain=DOMAIN):
     """Create the single entry; types and calendars are its subentries."""
 
     VERSION = 1
@@ -138,7 +138,7 @@ class TypedCalendarConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Confirm the setup. There is nothing to ask at this level."""
         if user_input is not None:
-            return self.async_create_entry(title="Typed Calendar", data={})
+            return self.async_create_entry(title="Cunning Plan", data={})
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
 

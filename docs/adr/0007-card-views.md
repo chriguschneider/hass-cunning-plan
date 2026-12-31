@@ -12,7 +12,7 @@ dashboards (#32). The card is often used in pop-ups about 320 px wide.
 
 ## Decision
 
-- `custom:typed-calendar-card` offers five views: `month`, `week`, `days`,
+- `custom:cunning-plan-card` offers five views: `month`, `week`, `days`,
   `day` and `list`. Two new public options choose them: `views` (which, in which
   order; default all five) and `default_view` (default `list`, or the first
   of `views` without it). An unknown view, an empty `views` or a

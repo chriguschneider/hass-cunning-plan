@@ -27,11 +27,11 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-from custom_components.typed_calendar.const import DOMAIN
+from custom_components.cunning_plan.const import DOMAIN
 
 ALEX = "calendar.alex"
 SAM = "calendar.sam"
-COMPONENT = Path(__file__).parent.parent / "custom_components" / "typed_calendar"
+COMPONENT = Path(__file__).parent.parent / "custom_components" / "cunning_plan"
 TRIGGERS = ("event_started", "event_ended", "progress_changed")
 
 MOWING_FIELDS = [
@@ -56,7 +56,7 @@ def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Mowing and sleep for Alex; Sam allows every type, school is auto_done."""
-    entry = MockConfigEntry(domain=DOMAIN, title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
         _subentry("t_sleep", "event_type", "Sleep", key="sleep", name="Sleep"),

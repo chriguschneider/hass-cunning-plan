@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.typed_calendar.const import (
+from custom_components.cunning_plan.const import (
     SUBENTRY_CALENDAR,
     SUBENTRY_EVENT_TYPE,
 )
@@ -130,7 +130,7 @@ async def test_import_keeps_foreign_properties(
         s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_CALENDAR
     )
     text = Path(
-        hass.config.path(".storage", f"typed_calendar.{sub.subentry_id}.ics")
+        hass.config.path(".storage", f"cunning_plan.{sub.subentry_id}.ics")
     ).read_text(encoding="utf-8")
     assert text.count("X-ROOM-NOTE:Garden, east side") == 2  # series + override
     assert "RECURRENCE-ID:20270315T090000" in text
@@ -169,7 +169,7 @@ async def test_import_applies_default_type(
 
 async def _event_types(hass: HomeAssistant, entity_id: str) -> list[str | None]:
     response = await hass.services.async_call(
-        "typed_calendar",
+        "cunning_plan",
         "get_events",
         {
             "entity_id": entity_id,
@@ -210,7 +210,7 @@ async def test_unreadable_source_creates_nothing(
     assert not [
         s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_CALENDAR
     ]
-    assert not list(Path(hass.config.path(".storage")).glob("typed_calendar.*.ics"))
+    assert not list(Path(hass.config.path(".storage")).glob("cunning_plan.*.ics"))
     assert hass.states.get("calendar.copy") is None
     if before is not None:
         assert source.read_bytes() == before

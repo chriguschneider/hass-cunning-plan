@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.typed_calendar.const import DOMAIN
+from custom_components.cunning_plan.const import DOMAIN
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +28,6 @@ def hass_config_dir(hass_tmp_config_dir: str) -> str:
 @pytest.fixture
 def config_entry(hass) -> MockConfigEntry:
     """A config entry as the config flow creates it, added but not set up."""
-    entry = MockConfigEntry(domain=DOMAIN, title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     return entry

@@ -29,7 +29,7 @@ from ical.store import EventStore, EventStoreError
 from ical.timeline import Timeline, materialize_timeline
 from ical.types import Range, Recur, RecurrenceId
 
-from . import TypedCalendarConfigEntry
+from . import CunningPlanConfigEntry
 from .const import (
     ATTR_REVISION,
     CONF_DEFAULT_TYPE,
@@ -44,7 +44,7 @@ from .const import (
 from .lifecycle import Change, ProgressChange, as_datetime
 from .model import (
     Metadata,
-    TypedCalendarEvent,
+    TypedEvent,
     find_metadata_property,
     read_metadata,
     replace_metadata,
@@ -62,7 +62,7 @@ MAX_LOOKAHEAD_TIME = timedelta(days=365)
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: TypedCalendarConfigEntry,
+    entry: CunningPlanConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add one entity per calendar subentry."""
@@ -76,13 +76,13 @@ async def async_setup_entry(
             # Only this calendar becomes unavailable; its file stays as it is.
             _LOGGER.error("Calendar %s is unavailable: %s", subentry.title, err)
         async_add_entities(
-            [TypedCalendarEntity(entry, subentry, store)],
+            [CunningPlanEntity(entry, subentry, store)],
             update_before_add=True,
             config_subentry_id=subentry.subentry_id,
         )
 
 
-class TypedCalendarEntity(CalendarEntity):
+class CunningPlanEntity(CalendarEntity):
     """A calendar whose events carry a type, fields and progress."""
 
     _attr_has_entity_name = True
@@ -96,7 +96,7 @@ class TypedCalendarEntity(CalendarEntity):
 
     def __init__(
         self,
-        entry: TypedCalendarConfigEntry,
+        entry: CunningPlanConfigEntry,
         subentry: ConfigSubentry,
         store: CalendarStore,
     ) -> None:
@@ -113,7 +113,7 @@ class TypedCalendarEntity(CalendarEntity):
         self._attr_available = store.calendar is not None
 
     @property
-    def event(self) -> TypedCalendarEvent | None:
+    def event(self) -> TypedEvent | None:
         """Return the current or next upcoming event."""
         if self._timeline is None:
             return None
@@ -133,11 +133,11 @@ class TypedCalendarEntity(CalendarEntity):
 
     async def async_get_events(
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
-    ) -> list[TypedCalendarEvent]:
+    ) -> list[TypedEvent]:
         """Return all events in a time frame."""
         calendar = self._loaded_calendar()
 
-        def events_in_range() -> list[TypedCalendarEvent]:
+        def events_in_range() -> list[TypedEvent]:
             now = dt_util.now()
             events = calendar.timeline_tz(start_date.tzinfo).overlapping(
                 start_date, end_date
@@ -344,7 +344,7 @@ class TypedCalendarEntity(CalendarEntity):
 
     async def async_record(
         self, record: Callable[[Occurrences], tuple[str, str | None]]
-    ) -> TypedCalendarEvent:
+    ) -> TypedEvent:
         """Find, change and read back one occurrence in a single locked step.
 
         ``record`` runs in the executor and returns the uid and recurrence id
@@ -354,7 +354,7 @@ class TypedCalendarEntity(CalendarEntity):
 
         progress: list[ProgressChange] = []
 
-        def change(calendar: Calendar) -> TypedCalendarEvent:
+        def change(calendar: Calendar) -> TypedEvent:
             occurrences = Occurrences(calendar, self._typed_event)
             uid, recurrence_id = record(occurrences)
             event = occurrences.get(uid, recurrence_id)
@@ -395,7 +395,7 @@ class TypedCalendarEntity(CalendarEntity):
         async_dispatcher_send(self.hass, signal_calendar_changed(self._subentry_id))
         return result
 
-    def _typed_event(self, event: Event, now: datetime) -> TypedCalendarEvent:
+    def _typed_event(self, event: Event, now: datetime) -> TypedEvent:
         return _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
 
 
@@ -433,7 +433,7 @@ class Occurrences:
     def __init__(
         self,
         calendar: Calendar,
-        typed_event: Callable[[Event, datetime], TypedCalendarEvent],
+        typed_event: Callable[[Event, datetime], TypedEvent],
     ) -> None:
         """Wrap the loaded calendar; ``now`` is fixed for the whole step."""
         self._calendar = calendar
@@ -442,7 +442,7 @@ class Occurrences:
         # (from, to) of every stored progress that apply() or add() changed.
         self.progress_changes: list[tuple[str | None, str]] = []
 
-    def overlapping(self, start: datetime, end: datetime) -> list[TypedCalendarEvent]:
+    def overlapping(self, start: datetime, end: datetime) -> list[TypedEvent]:
         """Return the occurrences active in ``[start, end)``."""
         timeline = self._calendar.timeline_tz(self.now.tzinfo)
         return [
@@ -450,7 +450,7 @@ class Occurrences:
             for event in timeline.overlapping(start, end)
         ]
 
-    def started_until(self, instant: datetime) -> list[TypedCalendarEvent]:
+    def started_until(self, instant: datetime) -> list[TypedEvent]:
         """Return every occurrence that starts at or before ``instant``."""
         result = []
         for event in self._calendar.timeline_tz(self.now.tzinfo):
@@ -460,7 +460,7 @@ class Occurrences:
             result.append(typed)
         return result
 
-    def get(self, uid: str, recurrence_id: str | None) -> TypedCalendarEvent:
+    def get(self, uid: str, recurrence_id: str | None) -> TypedEvent:
         """Return one occurrence as the calendar shows it.
 
         Raises ``EventStoreError`` for an unknown uid or occurrence and
@@ -487,7 +487,7 @@ class Occurrences:
                 return event
         raise EventStoreError(f"No occurrence {recurrence_id} of the event {uid}")
 
-    def apply(self, event: TypedCalendarEvent, change: Change) -> None:
+    def apply(self, event: TypedEvent, change: Change) -> None:
         """Write a lifecycle change to exactly this occurrence.
 
         Type, fields, unknown metadata keys and foreign ``X-`` properties
@@ -664,7 +664,7 @@ def _get_status(event: Event) -> CalendarEventStatus | None:
 
 def _get_typed_event(
     event: Event, auto_done_types: frozenset[str], now: datetime
-) -> TypedCalendarEvent:
+) -> TypedEvent:
     """Return the entity's event for a timeline event, as local_calendar does."""
     start: datetime | date
     end: datetime | date

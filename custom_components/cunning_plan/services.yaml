@@ -1,7 +1,7 @@
 create_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     summary:
@@ -72,7 +72,7 @@ create_event:
 get_events:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     start_date_time:
@@ -114,7 +114,7 @@ get_events:
 update_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     uid:
@@ -194,7 +194,7 @@ update_event:
 delete_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     uid:
@@ -218,7 +218,7 @@ delete_event:
 start_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     uid:
@@ -260,7 +260,7 @@ start_event:
 finish_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     uid:
@@ -292,7 +292,7 @@ finish_event:
 skip_event:
   target:
     entity:
-      integration: typed_calendar
+      integration: cunning_plan
       domain: calendar
   fields:
     uid:

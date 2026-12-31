@@ -5,7 +5,7 @@ description: Before any `git commit` in this repo, verify that staged changes do
 
 # Commit Guardian
 
-Pre-commit ADR and convention check for Typed Calendar. Runs before any
+Pre-commit ADR and convention check for Cunning Plan. Runs before any
 `git commit` to catch violations of accepted decisions in `docs/adr/` and
 conventions in [`AGENTS.md`](../../../AGENTS.md).
 
@@ -43,7 +43,7 @@ triggers when a commit is *imminent*.
 
 From AGENTS.md:
 
-- **Kept in sync** — `manifest.json` `version`, `const.py` `VERSION`, `CARD_VERSION` in `custom_components/typed_calendar/frontend/typed-calendar-card.js` and `package.json` `version` must match. Flag a diff that changes one without the others.
+- **Kept in sync** — `manifest.json` `version`, `const.py` `VERSION`, `CARD_VERSION` in `custom_components/cunning_plan/frontend/cunning-plan-card.js` and `package.json` `version` must match. Flag a diff that changes one without the others.
 - **Changelog** — a user-visible change adds an entry under
   `## [Unreleased]` that ends with *frontend only (browser reload)* or
   *requires restart*.
@@ -62,7 +62,7 @@ From the ADRs:
 
 - **ADR-0002** — no HTTP client or URL in `custom_components/` Python code
   other than documentation links; no write to a path outside
-  `.storage/typed_calendar.*`; metadata only in `X-TYPED-CALENDAR`; `ical`
+  `.storage/cunning_plan.*`; metadata only in `X-CUNNING-PLAN`; `ical`
   in the manifest without `==`; no event text in `diagnostics.py`.
 - **ADR-0003** — a type's or field's `key` is never changed after creation.
 - **ADR-0004** — `planned` is written only when it does not exist yet;

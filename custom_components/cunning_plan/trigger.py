@@ -49,10 +49,10 @@ from .const import (
     signal_progress_changed,
 )
 from .lifecycle import EDGE_END, EDGE_START, ProgressChange, edge_time, matches
-from .model import PROGRESS_VALUES, TypedCalendarEvent
+from .model import PROGRESS_VALUES, TypedEvent
 
 if TYPE_CHECKING:
-    from .calendar import TypedCalendarEntity
+    from .calendar import CunningPlanEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -216,16 +216,14 @@ class _EdgeListener:
 
     async def _async_moments(
         self,
-    ) -> dict[_Key, tuple[datetime, str, TypedCalendarEvent]]:
+    ) -> dict[_Key, tuple[datetime, str, TypedEvent]]:
         """When each matching occurrence of the targets triggers."""
         now = dt_util.now()
         spread = abs(self._offset)
         start = min(self._scanned_until, now) - _LOOKBACK - spread
         end = now + _LOOKAHEAD + spread
-        loaded: Mapping[str, TypedCalendarEntity] = self._hass.data.get(
-            DATA_ENTITIES, {}
-        )
-        moments: dict[_Key, tuple[datetime, str, TypedCalendarEvent]] = {}
+        loaded: Mapping[str, CunningPlanEntity] = self._hass.data.get(DATA_ENTITIES, {})
+        moments: dict[_Key, tuple[datetime, str, TypedEvent]] = {}
         for entity_id in sorted(self._entity_ids):
             if (entity := loaded.get(entity_id)) is None:
                 continue
@@ -442,5 +440,5 @@ TRIGGERS: dict[str, type[Trigger]] = {
 
 
 async def async_get_triggers(hass: HomeAssistant) -> dict[str, type[Trigger]]:
-    """Return the triggers of Typed Calendar."""
+    """Return the triggers of Cunning Plan."""
     return TRIGGERS

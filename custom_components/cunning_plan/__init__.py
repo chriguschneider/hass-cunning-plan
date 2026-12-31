@@ -1,4 +1,4 @@
-"""The Typed Calendar integration, with its own dashboard card."""
+"""The Cunning Plan integration, with its own dashboard card."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .websocket_api import async_setup_websocket_api
 
 PLATFORMS: list[Platform] = [Platform.CALENDAR]
 
-CARD_FILENAME = "typed-calendar-card.js"
+CARD_FILENAME = "cunning-plan-card.js"
 CARD_URL_BASE = f"/{DOMAIN}/frontend"
 # The file is read from disk on every request; ?v= makes browsers fetch it
 # again after an update instead of running a cached old card.
@@ -31,7 +31,7 @@ _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
 
 
 @dataclass
-class TypedCalendarData:
+class CunningPlanData:
     """Everything a loaded entry needs, stored on ``entry.runtime_data``."""
 
     # Event type subentry data by type key (ADR-0003).
@@ -45,7 +45,7 @@ class TypedCalendarData:
         )
 
 
-type TypedCalendarConfigEntry = ConfigEntry[TypedCalendarData]
+type CunningPlanConfigEntry = ConfigEntry[CunningPlanData]
 
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -61,14 +61,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(
-    hass: HomeAssistant, entry: TypedCalendarConfigEntry
-) -> bool:
-    """Set up Typed Calendar from a config entry."""
+async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) -> bool:
+    """Set up Cunning Plan from a config entry."""
     await _async_register_card(hass)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
 
-    entry.runtime_data = TypedCalendarData(
+    entry.runtime_data = CunningPlanData(
         types={
             sub.data[CONF_KEY]: sub.data
             for sub in entry.subentries.values()
@@ -84,14 +82,14 @@ async def async_setup_entry(
 
 
 async def async_unload_entry(
-    hass: HomeAssistant, entry: TypedCalendarConfigEntry
+    hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(
-    hass: HomeAssistant, entry: TypedCalendarConfigEntry
+    hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> None:
     """Delete the calendar files once the whole integration is removed.
 
@@ -122,7 +120,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 
 async def _async_update_listener(
-    hass: HomeAssistant, entry: TypedCalendarConfigEntry
+    hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> None:
     """Reload the entry so changed types and calendars take effect."""
     await hass.config_entries.async_reload(entry.entry_id)

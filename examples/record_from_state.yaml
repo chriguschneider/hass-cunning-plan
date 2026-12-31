@@ -1,5 +1,5 @@
 blueprint:
-  name: Typed Calendar - record an event from a switch
+  name: Cunning Plan - record an event from a switch
   description: >
     Reports what really happened: when the chosen switch turns on, an event
     of the chosen type is started, and when it turns off the running one is
@@ -9,14 +9,14 @@ blueprint:
     switch: an event that is already running is not started a second time,
     and finishing one that is done is ignored.
   domain: automation
-  author: hass-typed-calendar
+  author: hass-cunning-plan
   input:
     calendar:
       name: Calendar
       description: The typed calendar to record in.
       selector:
         entity:
-          integration: typed_calendar
+          integration: cunning_plan
           domain: calendar
     event_type:
       name: Event type key
@@ -63,7 +63,7 @@ actions:
         sequence:
           # The event may be running already, started in the card or by the
           # other blueprint; starting again would add a second one.
-          - action: typed_calendar.get_events
+          - action: cunning_plan.get_events
             target:
               entity_id: !input calendar
             data:
@@ -78,7 +78,7 @@ actions:
               - condition: template
                 value_template: "{{ running[calendar].events | length == 0 }}"
             then:
-              - action: typed_calendar.start_event
+              - action: cunning_plan.start_event
                 target:
                   entity_id: !input calendar
                 data:
@@ -90,7 +90,7 @@ actions:
         sequence:
           # Nothing running is not an error here: the event may be finished
           # in the card already.
-          - action: typed_calendar.finish_event
+          - action: cunning_plan.finish_event
             target:
               entity_id: !input calendar
             data:

@@ -23,7 +23,7 @@ from ical.exceptions import CalendarParseError
 
 from .const import STORAGE_DIR, STORAGE_FILE, STORAGE_GLOB
 
-PRODID = "-//hass-typed-calendar//typed_calendar 1.0//EN"
+PRODID = "-//hass-cunning-plan//cunning_plan 1.0//EN"
 
 
 class CalendarFileError(HomeAssistantError):

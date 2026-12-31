@@ -59,7 +59,7 @@ Route the model to the difficulty, not the other way round:
 - **Issue claiming**: `gh issue edit <N> --add-assignee @me` before
   starting, so parallel contributors (and the autopilot) see it is taken.
 - **Worktrees**: parallelize along module boundaries, one worktree each:
-  `git worktree add ../hass-typed-calendar-<issue> <branch>`. One file, one lane.
+  `git worktree add ../hass-cunning-plan-<issue> <branch>`. One file, one lane.
 
 ### Draft PRs
 
@@ -127,7 +127,7 @@ when the issue asks for it, and say in the PR why.
 
 ---
 
-## Repo-Specific: Typed Calendar
+## Repo-Specific: Cunning Plan
 
 ### What this is
 
@@ -149,21 +149,21 @@ lawn"), never a real household's.
 ### Repo structure (target)
 
 ```
-custom_components/typed_calendar/
+custom_components/cunning_plan/
 ├── __init__.py          # entry setup/unload, card registration
-├── model.py             # TypedCalendarEvent, metadata JSON (pure Python)
+├── model.py             # TypedEvent, metadata JSON (pure Python)
 ├── store.py             # one .ics file per calendar, locking, atomic writes
 ├── calendar.py          # calendar entities
 ├── lifecycle.py         # planned -> running -> done / skipped (pure Python)
 ├── services.py / services.yaml   # actions
 ├── trigger.py / triggers.yaml    # triggers by type and field
 ├── importer.py          # copy an existing Local Calendar
-├── websocket_api.py     # typed_calendar/config for the card
+├── websocket_api.py     # cunning_plan/config for the card
 ├── config_flow.py       # setup, subentry flows for types and calendars
 ├── diagnostics.py       # counts only, no event text
 ├── const.py             # DOMAIN, VERSION, constants
 ├── frontend/
-│   └── typed-calendar-card.js  # the card: plain ES module, no build step
+│   └── cunning-plan-card.js  # the card: plain ES module, no build step
 ├── brand/               # icon.png, icon@2x.png
 ├── strings.json / translations/
 └── manifest.json
@@ -185,7 +185,7 @@ fill it in.
 - **No event is ever lost.** Unreadable metadata makes an event untyped,
   never an exception; a file that cannot be parsed is never overwritten;
   foreign `X-` properties survive every write (ADR-0002).
-- **Metadata lives in one property**, `X-TYPED-CALENDAR` (ADR-0002).
+- **Metadata lives in one property**, `X-CUNNING-PLAN` (ADR-0002).
 - **Keys never change** when a name changes (ADR-0003).
 - **The plan is stored once** and never overwritten by actual times
   (ADR-0004).
@@ -208,9 +208,9 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 
    | File | Field |
    |---|---|
-   | `custom_components/typed_calendar/manifest.json` | `version` |
-   | `custom_components/typed_calendar/const.py` | `VERSION` |
-   | `custom_components/typed_calendar/frontend/typed-calendar-card.js` | `CARD_VERSION` |
+   | `custom_components/cunning_plan/manifest.json` | `version` |
+   | `custom_components/cunning_plan/const.py` | `VERSION` |
+   | `custom_components/cunning_plan/frontend/cunning-plan-card.js` | `CARD_VERSION` |
    | `package.json` (and `package-lock.json`) | `version` |
 
    For the last row use `npm version X.Y.Z --no-git-tag-version`, which
@@ -227,7 +227,7 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
 4. **Tag** with an **annotated** tag whose message is the release title:
    `git tag -a vX.Y.Z -m "what changed"`.
 5. **Push**: `git push origin vX.Y.Z`. The workflow verifies the tag
-   against the manifest, extracts the notes, packages `typed_calendar.zip`
+   against the manifest, extracts the notes, packages `cunning_plan.zip`
    and creates the release. HACS reads it.
 
 ### Testing
@@ -270,7 +270,7 @@ Lessons from real integrations; several shipped with every test green.
 
 ### The bundled card
 
-The card lives in `custom_components/typed_calendar/frontend/typed-calendar-card.js`
+The card lives in `custom_components/cunning_plan/frontend/cunning-plan-card.js`
 and ships in the release zip with the integration. It is a plain ES module
 with **no build step**: the committed file is what browsers run. The root
 `package.json` exists only for the card's tests (vitest); nothing from npm

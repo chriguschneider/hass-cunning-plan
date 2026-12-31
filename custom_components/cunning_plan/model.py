@@ -1,4 +1,4 @@
-"""Typed events and the ``X-TYPED-CALENDAR`` metadata (ADR-0002, ADR-0004).
+"""Typed events and the ``X-CUNNING-PLAN`` metadata (ADR-0002, ADR-0004).
 
 Imports nothing from Home Assistant except ``CalendarEvent`` and
 ``homeassistant.util.dt``, so it is tested without a running instance.
@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from ical.types import ExtraProperty
 
 # ical lower-cases property names when it parses a file (docs/upstream.md).
-METADATA_PROPERTY = "x-typed-calendar"
+METADATA_PROPERTY = "x-cunning-plan"
 METADATA_VERSION = 1
 
 PROGRESS_PLANNED = "planned"
@@ -34,7 +34,7 @@ _KNOWN_KEYS = frozenset({"v", "type", "fields", "progress", "reason", "planned"}
 
 @dataclass(kw_only=True)
 class Metadata:
-    """The content of ``X-TYPED-CALENDAR`` for one event."""
+    """The content of ``X-CUNNING-PLAN`` for one event."""
 
     event_type: str | None = None
     fields: dict[str, Any] = field(default_factory=dict)
@@ -48,7 +48,7 @@ class Metadata:
 
 
 @dataclass
-class TypedCalendarEvent(CalendarEvent):
+class TypedEvent(CalendarEvent):
     """A calendar event with a type, fields and progress.
 
     An event without readable metadata is untyped: ``event_type`` and
@@ -72,7 +72,7 @@ class TypedCalendarEvent(CalendarEvent):
 
 
 def parse_metadata(raw: str) -> Metadata | None:
-    """Read the JSON of ``X-TYPED-CALENDAR``.
+    """Read the JSON of ``X-CUNNING-PLAN``.
 
     Anything this version cannot fully understand (invalid JSON, a missing
     or newer ``v``, a known key with the wrong shape) gives ``None``: the
@@ -120,7 +120,7 @@ def parse_metadata(raw: str) -> Metadata | None:
 
 
 def dump_metadata(metadata: Metadata) -> str:
-    """Write the compact JSON for ``X-TYPED-CALENDAR``."""
+    """Write the compact JSON for ``X-CUNNING-PLAN``."""
     data: dict[str, Any] = {"v": METADATA_VERSION}
     if metadata.event_type is not None:
         data["type"] = metadata.event_type
@@ -141,7 +141,7 @@ def dump_metadata(metadata: Metadata) -> str:
 def find_metadata_property(
     extras: Iterable[ExtraProperty],
 ) -> ExtraProperty | None:
-    """Return the ``X-TYPED-CALENDAR`` property, if the event has one."""
+    """Return the ``X-CUNNING-PLAN`` property, if the event has one."""
     return next(
         (prop for prop in extras if prop.name.lower() == METADATA_PROPERTY), None
     )
@@ -175,14 +175,14 @@ def typed_event(
     auto_done_types: Collection[str],
     now: datetime,
     **core: Any,
-) -> TypedCalendarEvent:
+) -> TypedEvent:
     """Build the event the calendar shows from its core fields and metadata.
 
     ``auto_done`` (ADR-0004) is applied here, when reading, and never
     written: a ``planned`` event of such a type reads as ``done`` once over.
     """
     if metadata is None:
-        return TypedCalendarEvent(**core)
+        return TypedEvent(**core)
     progress = metadata.progress
     if (
         progress == PROGRESS_PLANNED
@@ -190,7 +190,7 @@ def typed_event(
         and _as_local_datetime(core["end"]) <= now
     ):
         progress = PROGRESS_DONE
-    return TypedCalendarEvent(
+    return TypedEvent(
         **core,
         event_type=metadata.event_type,
         fields=metadata.fields,
