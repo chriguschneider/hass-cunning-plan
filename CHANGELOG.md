@@ -17,7 +17,7 @@ release notes.
 
 *Baldrick's cunning plans usually involved a turnip. This one has tests.*
 
-**What you need to do:** this is the first beta, for people who like to try things and have a backup. In HACS add this repository, press Download, open "Need a different version?" and choose v0.1.0-beta.1. Then restart Home Assistant and add the integration.
+**What you need to do:** this is the first beta, for people who like to try things and have a backup. In the Marketplace (HACS before Home Assistant 2026.11) add this repository, choose *Include pre-releases* in its ⋮ menu and download it. Then restart Home Assistant and add the integration.
 
 ### Details
 
