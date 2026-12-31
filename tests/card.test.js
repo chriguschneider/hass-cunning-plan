@@ -19,9 +19,17 @@ import {
   normalizeConfig,
   normalizeEvent,
   planDiffers,
+  plannedText,
   progressState,
   renderDays,
+  renderDayRows,
   renderEvent,
+  renderRoutine,
+  dayRows,
+  isRoutine,
+  routineSummary,
+  rowDetail,
+  ROUTINE_ICONS_MAX,
   schemaNames,
   shouldReload,
   startOfDay,
@@ -366,35 +374,40 @@ describe('plan next to actual', () => {
       planned_end: { dateTime: '2027-01-12T07:00:00+01:00' },
     });
 
-  it('shows the plan when it differs by 5 minutes or more', () => {
+  it('shows the plan beside the actual time when it differs by 5 minutes or more', () => {
     const e = done('2027-01-11T21:25:00+01:00', '2027-01-12T06:50:00+01:00');
     expect(planDiffers(e)).toBe(true);
-    expect(eventTimeText(e, 'done', EN)).toBe('21:25 – 06:50 (planned 21:00 – 07:00)');
-    expect(eventTimeText(e, 'done', DE)).toBe('21:25 – 06:50 (geplant 21:00 – 07:00)');
+    expect(eventTimeText(e, EN)).toBe('21:25 – 06:50');
+    expect(plannedText(e, 'done', EN)).toBe('planned 21:00 – 07:00');
+    expect(plannedText(e, 'done', DE)).toBe('geplant 21:00 – 07:00');
+    // Also while it runs: the start already moved.
+    expect(plannedText(e, 'running', EN)).toBe('planned 21:00 – 07:00');
   });
 
   it('counts exactly 5 minutes as different', () => {
     expect(planDiffers(done('2027-01-11T21:05:00+01:00', '2027-01-12T07:00:00+01:00'))).toBe(true);
   });
 
-  it('hides the plan under 5 minutes, without a plan and for other states', () => {
+  it('hides the plan under 5 minutes, without a plan and for a skipped event', () => {
     const close = done('2027-01-11T21:04:00+01:00', '2027-01-12T07:04:00+01:00');
     expect(planDiffers(close)).toBe(false);
-    expect(eventTimeText(close, 'done', EN)).toBe('21:04 – 07:04');
+    expect(plannedText(close, 'done', EN)).toBe('');
     const unplanned = event({
       progress: 'done',
       start: { dateTime: '2027-01-11T21:25:00+01:00' },
       end: { dateTime: '2027-01-12T06:50:00+01:00' },
     });
     expect(planDiffers(unplanned)).toBe(false);
-    const running = done('2027-01-11T21:25:00+01:00', '2027-01-12T06:50:00+01:00');
-    expect(eventTimeText(running, 'running', EN)).toBe('21:25 – 06:50');
+    expect(plannedText(unplanned, 'done', EN)).toBe('');
+    const skipped = done('2027-01-11T21:25:00+01:00', '2027-01-12T06:50:00+01:00');
+    expect(plannedText(skipped, 'skipped', EN)).toBe('');
   });
 
   it('says all day for all-day events', () => {
     const e = event({ start: { date: '2027-01-12' }, end: { date: '2027-01-13' } });
-    expect(eventTimeText(e, 'planned', EN)).toBe('All day');
-    expect(eventTimeText(e, 'planned', DE)).toBe('Ganztägig');
+    expect(eventTimeText(e, EN)).toBe('All day');
+    expect(eventTimeText(e, DE)).toBe('Ganztägig');
+    expect(plannedText(e, 'done', EN)).toBe('');
   });
 });
 
@@ -520,23 +533,27 @@ describe('rendering', () => {
     const row = renderEvent(fakeDocument(), eventView(e, ctx));
     const nodes = walk(row);
     expect(nodes.some((n) => n.className === 'title' && n.text === html)).toBe(true);
-    expect(nodes.some((n) => n.text === '<b>bold</b>')).toBe(true);
+    expect(nodes.some((n) => n.className === 'detail' && n.text === 'Quality: <b>bold</b>')).toBe(true);
     expect(nodes.some((n) => n.text === 'Skipped: <script>x</script>')).toBe(true);
     expect(nodes.every((n) => ['div', 'span', 'ha-icon'].includes(n.tagName))).toBe(true);
     expect(row.attributes['data-progress']).toBe('skipped');
   });
 
-  it('colors the type icon and shows calendar names for several calendars', () => {
+  it('puts the type icon on a round badge in the type color and names the calendar', () => {
     const e = event({
       start: { dateTime: '2027-01-12T09:00:00+01:00' },
       end: { dateTime: '2027-01-12T10:00:00+01:00' },
     });
     const hass = { ...HASS, states: { ...HASS.states, [ALEX]: { attributes: { friendly_name: 'Alex' } } } };
-    const view = eventView(e, { ...ctx, hass, showCalendar: true });
-    expect(view.fields[0]).toEqual({ key: '', label: '', value: 'Alex' });
-    const icon = renderEvent(fakeDocument(), view).children[0];
-    expect(icon.attributes.icon).toBe('mdi:sleep');
-    expect(icon.style.color).toBe('#3f51b5');
+    const view = eventView({ ...e, index: 0 }, { ...ctx, hass, showCalendar: true });
+    expect(view.who).toBe('Alex');
+    const row = renderEvent(fakeDocument(), view);
+    const badge = row.children[0];
+    expect(badge.className).toBe('type-badge');
+    expect(badge.style.backgroundColor).toBe('#3f51b5');
+    expect(badge.style.color).toBe('#ffffff');
+    expect(badge.children[0].attributes.icon).toBe('mdi:sleep');
+    expect(row.attributes['aria-label']).toBe('09:00 – 10:00 · Sleep · Planned · Alex');
   });
 
   it('marks the first event of today that is not over as now', () => {
@@ -2091,7 +2108,7 @@ describe('several calendars: look of a merged event', () => {
     expect(view.bands).toEqual([LOOKS[ALEX].color, LOOKS[SAM].color]);
     expect(view.people.map((p) => p.name)).toEqual(['Alex', 'Sam', 'Family']);
     expect(view.icon).toBe('mdi:sleep');
-    expect(view.fields[0].value).toBe('Alex, Sam, Family');
+    expect(view.who).toBe('Alex, Sam, Family');
     expect(eventLabel(view)).toBe('15:00 – 16:00 · Swimming · Sleep · Planned · Alex, Sam, Family');
   });
 
@@ -3061,5 +3078,218 @@ describe('opened event', () => {
       expect(STYLES).toMatch(/\.sheet \{[^}]*position: fixed/);
       expect(STYLES).toMatch(/\[data-open\] \{[^}]*outline/);
     });
+  });
+});
+
+// --- List with the daily routine summed up (issue #76) ---------------------
+
+describe('list: daily routine', () => {
+  const ROUTINE_TYPES = {
+    ...TYPES,
+    wake: { key: 'wake', name: 'Wake up', icon: 'mdi:alarm', color: '#795548', daily_routine: true, fields: [] },
+    way: { key: 'way', name: 'Way to school', icon: 'mdi:walk', color: '#607d8b', daily_routine: true, fields: [] },
+    school: { ...TYPES.school, icon: 'mdi:school', daily_routine: true },
+    home: { key: 'home', name: 'Expected home', icon: 'mdi:home-clock', color: null, daily_routine: true, fields: [] },
+    lunch: { key: 'lunch', name: 'Lunch', icon: 'mdi:food', color: null, daily_routine: true, fields: [] },
+  };
+  const now = at('2027-01-12T09:30:00Z');
+  const ctx = { ...EN, now, today: '2027-01-12', types: ROUTINE_TYPES, hass: HASS };
+  const wake = (raw = {}) => timed('2027-01-12T06:45', '2027-01-12T07:00', { summary: 'Wake up', event_type: 'wake', ...raw });
+  const way = (raw = {}) => timed('2027-01-12T07:30', '2027-01-12T08:00', { summary: 'Way to school', event_type: 'way', ...raw });
+  const school = (raw = {}) => timed('2027-01-12T08:00', '2027-01-12T12:00', { summary: 'School', event_type: 'school', ...raw });
+  const dance = (raw = {}) => timed('2027-01-12T17:00', '2027-01-12T18:30', { summary: 'Dance', ...raw });
+  const kinds = (rows) => rows.map((row) => (row.routine ? `routine:${row.routine.count}` : row.event.summary));
+
+  it('sums up the types with the switch, not those without it, untyped or foreign events', () => {
+    expect(isRoutine(wake(), ctx)).toBe(true);
+    expect(isRoutine(dance(), ctx)).toBe(false);
+    expect(isRoutine(dance({ event_type: undefined }), ctx)).toBe(false);
+    expect(isRoutine(school({ event_type: 'unknown' }), ctx)).toBe(false);
+    const severalCtx = { ...ctx, looks: LOOKS };
+    expect(isRoutine(on(ALEX, '2027-01-12T08:00', '2027-01-12T12:00', { event_type: 'school' }), severalCtx)).toBe(true);
+    // A foreign calendar is never summed up, whatever it says.
+    expect(isRoutine(on(GOOGLE, '2027-01-12T08:00', '2027-01-12T12:00', { event_type: 'school' }), severalCtx)).toBe(false);
+  });
+
+  it('shows a single event of the daily routine as a normal row in its place', () => {
+    expect(kinds(dayRows([school(), dance()], ctx))).toEqual(['School', 'Dance']);
+    expect(kinds(dayRows([dance()], ctx))).toEqual(['Dance']);
+    expect(kinds(dayRows([], ctx))).toEqual([]);
+  });
+
+  it('puts two or more at the top of their day as one row', () => {
+    const early = timed('2027-01-12T05:00', '2027-01-12T06:00', { summary: 'Run', event_type: 'sleep' });
+    const rows = dayRows([early, wake(), way(), school(), dance()], ctx);
+    expect(kinds(rows)).toEqual(['routine:3', 'Run', 'Dance']);
+    expect(rows[0].routine.events.map((e) => e.summary)).toEqual(['Wake up', 'Way to school', 'School']);
+  });
+
+  it('names each type once with its first start, in the order of the first starts', () => {
+    const second = timed('2027-01-12T13:30', '2027-01-12T16:00', { summary: 'School', event_type: 'school' });
+    const summary = routineSummary([second, school(), way(), wake()], ctx);
+    expect(summary.count).toBe(4);
+    expect(summary.firsts.map((f) => [f.name, f.start])).toEqual([
+      ['Wake up', '06:45'],
+      ['Way to school', '07:30'],
+      ['School', '08:00'],
+    ]);
+    expect(summary.text).toBe('Wake up 06:45 · Way to school 07:30 · School 08:00');
+    expect(summary.icons).toEqual(['mdi:alarm', 'mdi:walk', 'mdi:school']);
+    const allDay = event({ start: { date: '2027-01-12' }, end: { date: '2027-01-13' }, event_type: 'home', summary: 'Home' });
+    expect(routineSummary([wake(), allDay], ctx).text).toBe('Expected home All day · Wake up 06:45');
+  });
+
+  it('shows at most four icons', () => {
+    const fifth = timed('2027-01-12T12:00', '2027-01-12T13:00', { summary: 'Lunch', event_type: 'lunch' });
+    const home = timed('2027-01-12T16:15', '2027-01-12T16:15', { summary: 'Home', event_type: 'home' });
+    const summary = routineSummary([wake(), way(), school(), fifth, home], ctx);
+    expect(ROUTINE_ICONS_MAX).toBe(4);
+    expect(summary.icons).toEqual(['mdi:alarm', 'mdi:walk', 'mdi:school', 'mdi:food']);
+    expect(summary.firsts).toHaveLength(5);
+  });
+
+  it('counts a merged event once', () => {
+    const severalCtx = { ...ctx, looks: LOOKS, showCalendar: true, colorBy: 'calendar', calendars: OURS, hass: PEOPLE_HASS };
+    const events = mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T06:45', '2027-01-12T07:00', { summary: 'Wake up', event_type: 'wake' }),
+        on(ALEX, '2027-01-12T08:00', '2027-01-12T12:00', { summary: 'School', event_type: 'school' }),
+        on(SAM, '2027-01-12T08:00', '2027-01-12T12:00', { summary: 'School', event_type: 'school' }),
+        on(GOOGLE, '2027-01-12T08:00', '2027-01-12T12:00', { summary: 'Assembly', event_type: undefined }),
+      ]),
+      LOOKS,
+    );
+    const [day] = groupByDay(events, { firstDay: '2027-01-12', lastDay: '2027-01-12', today: '2027-01-12' });
+    const rows = dayRows(day.events, severalCtx);
+    expect(kinds(rows)).toEqual(['routine:2', 'Assembly']);
+    const merged = rows[0].routine.events.find((e) => e.summary === 'School');
+    expect(membersOf(merged)).toHaveLength(2);
+  });
+
+  it('is a real button with aria-expanded that shows the same rows when open', () => {
+    const events = [wake(), way(), school(), dance()].map((e, index) => ({ ...e, index }));
+    const group = { day: '2027-01-12', isToday: false, events };
+    const closed = renderDayRows(fakeDocument(), group, ctx).nodes;
+    const button = closed[0];
+    expect(button.tagName).toBe('button');
+    expect(button.attributes).toMatchObject({ type: 'button', 'data-routine': '2027-01-12', 'aria-expanded': 'false' });
+    expect(button.textContent).toContain('Daily routine');
+    expect(button.textContent).toContain('3 events');
+    expect(walk(button).filter((n) => n.className === 'routine-icon')).toHaveLength(3);
+    expect(closed.map((n) => n.className)).toEqual(['event routine', 'event']);
+
+    const open = renderDayRows(fakeDocument(), group, ctx, new Set(['2027-01-12'])).nodes;
+    expect(open[0].attributes['aria-expanded']).toBe('true');
+    expect(open.map((n) => n.className)).toEqual(['event routine', 'routine-items', 'event']);
+    const inside = open[1].children;
+    expect(inside.map((n) => n.className)).toEqual(['event', 'event', 'event']);
+    expect(inside.map((n) => n.attributes['data-index'])).toEqual(['0', '1', '2']);
+    // The same rows as for any other event.
+    const shape = (node) => JSON.stringify(walk(node).map((n) => [n.tagName, n.className, n.text]));
+    expect(shape(inside[0])).toBe(shape(renderEvent(fakeDocument(), eventView(events[0], ctx))));
+    // Another day stays closed.
+    expect(renderDayRows(fakeDocument(), group, ctx, new Set(['2027-01-13'])).nodes).toHaveLength(2);
+  });
+
+  it('sums up in German too', () => {
+    const button = renderRoutine(fakeDocument(), '2027-01-12', routineSummary([wake(), way()], ctx), false, { ...ctx, ...DE });
+    expect(button.textContent).toContain('Alltag');
+    expect(button.textContent).toContain('2 Termine');
+  });
+
+  it('marks now on the routine row while it is closed and on the row inside when open', () => {
+    const group = { day: '2027-01-12', isToday: true, events: [wake(), way(), school(), dance()] };
+    const [section] = renderDays(fakeDocument(), [group], ctx);
+    const marked = walk(section).filter((n) => 'data-now' in n.attributes);
+    expect(marked.map((n) => n.className)).toEqual(['event routine']);
+    expect(section.children[0].className).toBe('day-title');
+    const [opened] = renderDays(fakeDocument(), [group], ctx, new Set(['2027-01-12']));
+    const inside = walk(opened).filter((n) => 'data-now' in n.attributes);
+    expect(inside).toHaveLength(1);
+    expect(inside[0].textContent).toContain('School');
+  });
+
+  it('keeps the open days and the focus over a redraw', () => {
+    let renders = 0;
+    const card = { _routinesOpen: new Set(), _render: () => renders++ };
+    CunningPlanCard.prototype._toggleRoutine.call(card, '2027-01-12');
+    expect([...card._routinesOpen]).toEqual(['2027-01-12']);
+    CunningPlanCard.prototype._toggleRoutine.call(card, '2027-01-13');
+    CunningPlanCard.prototype._toggleRoutine.call(card, '2027-01-12');
+    expect([...card._routinesOpen]).toEqual(['2027-01-13']);
+    expect(renders).toBe(3);
+
+    let focused = null;
+    const fresh = { focus: () => (focused = 'fresh') };
+    const old = { getAttribute: (name) => (name === 'data-routine' ? '2027-01-13' : null) };
+    const timeline = {
+      contains: () => true,
+      replaceChildren: () => {},
+      querySelectorAll: () => [],
+      querySelector: (selector) => (selector === '[data-routine="2027-01-13"]' ? fresh : null),
+    };
+    CunningPlanCard.prototype._replaceView.call({ _root: { activeElement: old }, _timeline: timeline, _opened: null }, []);
+    expect(focused).toBe('fresh');
+  });
+});
+
+describe('list: rows', () => {
+  const now = at('2027-01-12T18:00:00Z');
+  const ctx = { ...EN, now, types: TYPES, hass: HASS };
+
+  it('shows the actual time and the plan beside it in a second color, from 5 minutes on', () => {
+    const moved = done(ALEX, ['2027-01-12T17:00', '2027-01-12T18:30'], ['2027-01-12T17:12', '2027-01-12T18:42'], {
+      summary: 'Dance',
+    });
+    const row = renderEvent(fakeDocument(), eventView({ ...moved, index: 3 }, ctx));
+    const nodes = walk(row);
+    expect(nodes.find((n) => n.className === 'time').text).toBe('17:12 – 18:42');
+    expect(nodes.find((n) => n.className === 'planned-time').text).toBe('planned 17:00 – 18:30');
+    expect(row.attributes['aria-label']).toBe('17:12 – 18:42 · planned 17:00 – 18:30 · Dance · Sleep · Done');
+    expect(STYLES).toMatch(/\.planned-time \{ color:/);
+
+    const onTime = done(ALEX, ['2027-01-12T17:00', '2027-01-12T18:30'], ['2027-01-12T17:04', '2027-01-12T18:30']);
+    expect(walk(renderEvent(fakeDocument(), eventView(onTime, ctx))).some((n) => n.className === 'planned-time')).toBe(false);
+  });
+
+  it('shows the place, else the first field with a value', () => {
+    const withPlace = event({ location: ' Sports ground ', fields: { quality: 'good' } });
+    expect(rowDetail(withPlace, [{ key: 'quality', label: 'Quality', value: 'good' }])).toBe('Sports ground');
+    expect(eventView(event({ fields: { room: 'front_lawn', quality: 'good' } }), ctx).detail).toBe('Room: Front lawn');
+    expect(eventView(event({}), ctx).detail).toBe('');
+    expect(eventView(event({ location: 'Sports ground', fields: { quality: 'good' } }), ctx).detail).toBe('Sports ground');
+  });
+
+  it('has the state in words, the people at the end and bands on the icon', () => {
+    const severalCtx = { ...ctx, looks: LOOKS, showCalendar: true, colorBy: 'calendar', calendars: OURS, hass: PEOPLE_HASS };
+    const [block] = mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T12:00', '2027-01-12T13:30', { summary: 'Lunch at grandma', progress: 'done' }),
+        on(SAM, '2027-01-12T12:00', '2027-01-12T13:30', { summary: 'Lunch at grandma', progress: 'done' }),
+      ]),
+      LOOKS,
+    );
+    const row = renderEvent(fakeDocument(), eventView(block, severalCtx));
+    expect(row.children.map((n) => n.className)).toEqual(['type-badge', 'main', 'state', 'people']);
+    expect(row.children[0].style.backgroundImage).toBe(bandBackground([LOOKS[ALEX].color, LOOKS[SAM].color]));
+    expect(walk(row).find((n) => n.className === 'state-text').text).toBe('Done');
+  });
+
+  it('uses the type colors and no pictures with one calendar', () => {
+    const row = renderEvent(fakeDocument(), eventView(event({}), { ...ctx, colorBy: 'type' }));
+    expect(row.children[0].style.backgroundColor).toBe('#3f51b5');
+    expect(walk(row).some((n) => n.className === 'people')).toBe(false);
+    // An untyped event keeps the theme's color for its badge.
+    const plain = renderEvent(fakeDocument(), eventView(event({ event_type: undefined, progress: undefined }), ctx));
+    expect(plain.children[0].style.backgroundColor).toBeUndefined();
+    expect(STYLES).toMatch(/\.type-badge \{[^}]*border-radius: 50%/);
+  });
+
+  it('never scrolls sideways at 320 px: titles are cut, the narrow card drops the state words', () => {
+    expect(STYLES).toMatch(/\.timeline \{[^}]*overflow-x: hidden;[^}]*container-type: inline-size;/);
+    expect(STYLES).toMatch(/\.title \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+    expect(STYLES).toMatch(/\.main \{ flex: 1; min-width: 0;/);
+    expect(STYLES).toMatch(/@container \(max-width: 420px\) \{[^}]*\.event \.sub \{ flex-wrap: wrap; \}[\s\S]*?\.state-text \{ display: none; \}/);
+    expect(STYLES).toMatch(/\.people \{[^}]*flex: none;/);
   });
 });
