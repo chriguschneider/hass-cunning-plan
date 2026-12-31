@@ -1,21 +1,21 @@
-# Typed Calendar: Anleitung
+# Cunning Plan: Anleitung
 
 Englische Fassung: [README](../../README.md).
 
-Typed Calendar bringt Home-Assistant-Kalender, deren Termine einen Typ,
+Cunning Plan bringt Home-Assistant-Kalender, deren Termine einen Typ,
 eigene Felder sowie geplante und tatsächliche Zeiten haben. Automationen
 müssen so nicht mehr den Titel lesen.
 
 ## Installation
 
 1. In HACS unter ⋮ → *Benutzerdefinierte Repositories* die Adresse
-   `https://github.com/chriguschneider/hass-typed-calendar` als Typ
+   `https://github.com/chriguschneider/hass-cunning-plan` als Typ
    *Integration* eintragen.
-2. **Typed Calendar** herunterladen und Home Assistant neu starten.
+2. **Cunning Plan** herunterladen und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → **Integration hinzufügen** →
-   *Typed Calendar*.
+   *Cunning Plan*.
 
-Von Hand: den Ordner `custom_components/typed_calendar/` nach
+Von Hand: den Ordner `custom_components/cunning_plan/` nach
 `config/custom_components/` kopieren und neu starten.
 
 ## Einrichtung
@@ -69,10 +69,10 @@ Eine Nacht, geplant 21:00 – 07:00 und erfasst 21:25 – 06:50, behält beides.
 
 ## Die Karte
 
-Die Karte im Karten-Auswahldialog ("Typed Calendar") hinzufügen oder in YAML:
+Die Karte im Karten-Auswahldialog ("Cunning Plan") hinzufügen oder in YAML:
 
 ```yaml
-type: custom:typed-calendar-card
+type: custom:cunning-plan-card
 entities:
   - calendar.alex
 title: Alex
@@ -135,21 +135,21 @@ lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 ## Aktionen
 
-Alle Aktionen haben einen Typed-Calendar-Kalender als Ziel.
+Alle Aktionen haben einen Cunning-Plan-Kalender als Ziel.
 
 | Aktion | Wirkung |
 |---|---|
-| `typed_calendar.create_event` | Legt einen Termin an und gibt seine `uid` zurück. |
-| `typed_calendar.get_events` | Gibt Termine mit Typ, Feldern und Fortschritt zurück, für einen oder mehrere Kalender. |
-| `typed_calendar.update_event` | Ändert nur das Angegebene; ein einzelner Termin oder "diesen und alle folgenden" einer Serie. |
-| `typed_calendar.delete_event` | Löscht einen Termin, einen einzelnen oder eine Serie. |
-| `typed_calendar.start_event` | Meldet, dass ein Termin begonnen hat, jetzt oder zu einer vergangenen `time`. |
-| `typed_calendar.finish_event` | Meldet, dass ein Termin zu Ende ist. |
-| `typed_calendar.skip_event` | Markiert einen Termin als übersprungen, mit optionalem `reason`. |
+| `cunning_plan.create_event` | Legt einen Termin an und gibt seine `uid` zurück. |
+| `cunning_plan.get_events` | Gibt Termine mit Typ, Feldern und Fortschritt zurück, für einen oder mehrere Kalender. |
+| `cunning_plan.update_event` | Ändert nur das Angegebene; ein einzelner Termin oder "diesen und alle folgenden" einer Serie. |
+| `cunning_plan.delete_event` | Löscht einen Termin, einen einzelnen oder eine Serie. |
+| `cunning_plan.start_event` | Meldet, dass ein Termin begonnen hat, jetzt oder zu einer vergangenen `time`. |
+| `cunning_plan.finish_event` | Meldet, dass ein Termin zu Ende ist. |
+| `cunning_plan.skip_event` | Markiert einen Termin als übersprungen, mit optionalem `reason`. |
 
 ```yaml
 actions:
-  - action: typed_calendar.create_event
+  - action: cunning_plan.create_event
     target:
       entity_id: calendar.alex
     data:
@@ -159,7 +159,7 @@ actions:
       fields:
         area: front_lawn
     response_variable: mowing
-  - action: typed_calendar.start_event
+  - action: cunning_plan.start_event
     target:
       entity_id: calendar.alex
     data:
@@ -178,11 +178,11 @@ nichts Geplantes, legt ein Start einen neuen laufenden Termin an.
 
 | Auslöser | Löst aus |
 |---|---|
-| `typed_calendar.event_started` | Wenn ein Termin beginnt. |
-| `typed_calendar.event_ended` | Wenn ein Termin endet. |
-| `typed_calendar.progress_changed` | Wenn ein Termin gestartet, beendet, übersprungen oder sein Fortschritt gesetzt wird. |
+| `cunning_plan.event_started` | Wenn ein Termin beginnt. |
+| `cunning_plan.event_ended` | Wenn ein Termin endet. |
+| `cunning_plan.progress_changed` | Wenn ein Termin gestartet, beendet, übersprungen oder sein Fortschritt gesetzt wird. |
 
-Alle drei haben einen Typed-Calendar-Kalender als Ziel und die Optionen
+Alle drei haben einen Cunning-Plan-Kalender als Ziel und die Optionen
 `event_type` und `fields` (nur Termine mit diesen Feldwerten). Beginn und
 Ende haben zusätzlich `offset`; negativ heisst vor dem Zeitpunkt. Bei
 Fortschritt gibt `to` eine Liste neuer Fortschrittswerte an, auf die reagiert
@@ -194,7 +194,7 @@ lösen keines von beiden aus.
 
 ```yaml
 triggers:
-  - trigger: typed_calendar.event_started
+  - trigger: cunning_plan.event_started
     target:
       entity_id: calendar.alex
     options:
@@ -232,9 +232,9 @@ gestartet, und das Beenden eines erledigten Termins bewirkt nichts.
 ## Wo die Daten liegen, Sicherung und Entfernen
 
 Jeder Kalender ist eine normale iCalendar-Datei,
-`.storage/typed_calendar.<id>.ics`, im Konfigurationsordner von Home
+`.storage/cunning_plan.<id>.ics`, im Konfigurationsordner von Home
 Assistant. Typ, Felder und Fortschritt eines Termins stehen in einer
-zusätzlichen Eigenschaft `X-TYPED-CALENDAR`; andere Programme ignorieren sie
+zusätzlichen Eigenschaft `X-CUNNING-PLAN`; andere Programme ignorieren sie
 und behalten sie. Die Ereignistypen und die Liste der Kalender gehören zur
 Konfiguration der Integration. Die Sicherungen von Home Assistant enthalten
 beides.
@@ -254,7 +254,7 @@ beides.
 - Gedacht ist ein Verlauf für Dinge, die man nachschlagen oder planen will:
   Schlaf, Schule, Mähen, Heizen. Hochfrequente Daten wie Temperaturen oder
   Leistung gehören in den Verlauf von Home Assistant.
-- Typed Calendar meldet Zeiten und steuert keine Geräte; das tun
+- Cunning Plan meldet Zeiten und steuert keine Geräte; das tun
   Automationen.
 - Alles bleibt lokal. Es gibt keinen Netzwerkzugriff und keine Telemetrie.
 - Es synchronisiert nicht mit Google- oder CalDAV-Kalendern.

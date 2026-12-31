@@ -1,4 +1,4 @@
-// Typed Calendar card. Shipped inside the integration and loaded on every
+// Cunning Plan card. Shipped inside the integration and loaded on every
 // dashboard by __init__.py (frontend.add_extra_js_url), so there is nothing
 // to add under Settings -> Dashboards -> Resources.
 //
@@ -7,13 +7,13 @@
 // HTMLElement and customElements do not exist.
 //
 // ADR-0006: events come from core's GET /api/calendars, types and calendars
-// from the websocket command typed_calendar/config; changes go through the
+// from the websocket command cunning_plan/config; changes go through the
 // actions of ADR-0004.
 
 export const CARD_VERSION = '0.0.1';
-export const CARD_TAG = 'typed-calendar-card';
-export const EDITOR_TAG = 'typed-calendar-card-editor';
-const DOMAIN = 'typed_calendar';
+export const CARD_TAG = 'cunning-plan-card';
+export const EDITOR_TAG = 'cunning-plan-card-editor';
+const DOMAIN = 'cunning_plan';
 
 // The one place for defaults: the card and the editor both read them.
 export const CARD_DEFAULTS = Object.freeze({ days_back: 1, days_ahead: 7, days_count: 3 });
@@ -62,7 +62,7 @@ export const TEXTS = {
     all_day: 'All day',
     today: 'Today',
     nothing: 'Nothing planned',
-    no_entities: 'Choose one or more typed calendars in the card editor.',
+    no_entities: 'Choose one or more Cunning Plan calendars in the card editor.',
     load_error: 'Could not load {entity}.',
     loading: 'Loading…',
     editor_entities: 'Calendars',
@@ -132,7 +132,7 @@ export const TEXTS = {
     all_day: 'Ganztägig',
     today: 'Heute',
     nothing: 'Nichts geplant',
-    no_entities: 'Wähle im Karteneditor einen oder mehrere Typed Calendars.',
+    no_entities: 'Wähle im Karteneditor einen oder mehrere Cunning-Plan-Kalender.',
     load_error: '{entity} konnte nicht geladen werden.',
     loading: 'Lädt…',
     editor_entities: 'Kalender',
@@ -1096,40 +1096,40 @@ function isDayCount(value) {
 /** Check a card config and fill in the defaults. */
 export function normalizeConfig(config) {
   if (!config || typeof config !== 'object') {
-    throw new Error('typed-calendar-card: the config must be a mapping');
+    throw new Error('cunning-plan-card: the config must be a mapping');
   }
   let entities = config.entities ?? (config.entity ? [config.entity] : []);
   if (typeof entities === 'string') entities = [entities];
   if (!Array.isArray(entities) || entities.some((e) => typeof e !== 'string' || !e)) {
-    throw new Error('typed-calendar-card: "entities" must be a list of calendar entity ids');
+    throw new Error('cunning-plan-card: "entities" must be a list of calendar entity ids');
   }
   const merged = { ...CARD_DEFAULTS, ...config };
   for (const key of ['days_back', 'days_ahead']) {
     if (!isDayCount(merged[key])) {
-      throw new Error(`typed-calendar-card: "${key}" must be a whole number of days, 0 or more`);
+      throw new Error(`cunning-plan-card: "${key}" must be a whole number of days, 0 or more`);
     }
   }
   const count = merged.days_count;
   if (!Number.isInteger(count) || count < DAYS_COUNT_MIN || count > DAYS_COUNT_MAX) {
     throw new Error(
-      `typed-calendar-card: "days_count" must be a whole number from ${DAYS_COUNT_MIN} to ${DAYS_COUNT_MAX}`,
+      `cunning-plan-card: "days_count" must be a whole number from ${DAYS_COUNT_MIN} to ${DAYS_COUNT_MAX}`,
     );
   }
   const types = config.types ?? [];
   if (!Array.isArray(types) || types.some((key) => typeof key !== 'string')) {
-    throw new Error('typed-calendar-card: "types" must be a list of event type keys');
+    throw new Error('cunning-plan-card: "types" must be a list of event type keys');
   }
   const views = config.views ?? [...VIEWS];
   if (!Array.isArray(views) || !views.length) {
-    throw new Error(`typed-calendar-card: "views" must be a list of one or more of ${VIEWS.join(', ')}`);
+    throw new Error(`cunning-plan-card: "views" must be a list of one or more of ${VIEWS.join(', ')}`);
   }
   const unknown = views.find((view) => !VIEWS.includes(view));
   if (unknown !== undefined) {
-    throw new Error(`typed-calendar-card: unknown view "${unknown}" in "views"; use ${VIEWS.join(', ')}`);
+    throw new Error(`cunning-plan-card: unknown view "${unknown}" in "views"; use ${VIEWS.join(', ')}`);
   }
   const defaultView = config.default_view ?? firstView(views);
   if (!views.includes(defaultView)) {
-    throw new Error(`typed-calendar-card: "default_view" must be one of the views: ${views.join(', ')}`);
+    throw new Error(`cunning-plan-card: "default_view" must be one of the views: ${views.join(', ')}`);
   }
   return {
     entities,
@@ -1342,7 +1342,7 @@ function typeFieldKeys(type, ctx) {
   return (ctx.types?.[type]?.fields ?? []).map((field) => field.key);
 }
 
-/** Whether the user may change events of a calendar (typed_calendar/config). */
+/** Whether the user may change events of a calendar (cunning_plan/config). */
 export function canControl(calendars, entity) {
   return calendars?.[entity]?.control === true;
 }
@@ -1837,7 +1837,7 @@ export const STYLES = `
 
 const Base = globalThis.HTMLElement ?? class {};
 
-export class TypedCalendarCard extends Base {
+export class CunningPlanCard extends Base {
   static getStubConfig(hass) {
     return stubConfig(hass);
   }
@@ -2417,7 +2417,7 @@ export class TypedCalendarCard extends Base {
   }
 }
 
-export class TypedCalendarCardEditor extends Base {
+export class CunningPlanCardEditor extends Base {
   setConfig(config) {
     this._config = { ...config };
     this._render();
@@ -2471,14 +2471,14 @@ export class TypedCalendarCardEditor extends Base {
 // Guarded: the module can be loaded twice (an old Lovelace resource next to
 // the bundled URL), and defining a custom element twice throws.
 if (globalThis.customElements && !globalThis.customElements.get(CARD_TAG)) {
-  globalThis.customElements.define(CARD_TAG, TypedCalendarCard);
+  globalThis.customElements.define(CARD_TAG, CunningPlanCard);
   if (!globalThis.customElements.get(EDITOR_TAG)) {
-    globalThis.customElements.define(EDITOR_TAG, TypedCalendarCardEditor);
+    globalThis.customElements.define(EDITOR_TAG, CunningPlanCardEditor);
   }
   globalThis.customCards = globalThis.customCards || [];
   globalThis.customCards.push({
     type: CARD_TAG,
-    name: 'Typed Calendar',
+    name: 'Cunning Plan',
     description: 'Month, week, next days, day and list views of typed calendars: plan and actual times, type, icon and fields.',
     preview: true,
   });

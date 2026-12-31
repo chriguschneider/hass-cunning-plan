@@ -1,4 +1,4 @@
-# Tooling config for Typed Calendar.
+# Tooling config for Cunning Plan.
 # No build system: this repo ships the integration as source.
 
 [tool.ruff]

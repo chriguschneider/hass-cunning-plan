@@ -1,19 +1,19 @@
 blueprint:
-  name: Typed Calendar - switch on during an event
+  name: Cunning Plan - switch on during an event
   description: >
     Turns an input_boolean on when an event of the chosen type starts and off
     when it ends. Only events with the given field values count, and the
     title is never read. Starting or finishing an event early moves the
     moment, and a skipped event does nothing.
   domain: automation
-  author: hass-typed-calendar
+  author: hass-cunning-plan
   input:
     calendar:
       name: Calendar
       description: The typed calendar to watch.
       selector:
         entity:
-          integration: typed_calendar
+          integration: cunning_plan
           domain: calendar
     event_type:
       name: Event type key
@@ -41,14 +41,14 @@ mode: queued
 max_exceeded: silent
 
 triggers:
-  - trigger: typed_calendar.event_started
+  - trigger: cunning_plan.event_started
     id: started
     target:
       entity_id: !input calendar
     options:
       event_type: !input event_type
       fields: !input fields
-  - trigger: typed_calendar.event_ended
+  - trigger: cunning_plan.event_ended
     id: ended
     target:
       entity_id: !input calendar

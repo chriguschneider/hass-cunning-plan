@@ -23,10 +23,10 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.typed_calendar.const import DOMAIN
+from custom_components.cunning_plan.const import DOMAIN
 
 ROOT = Path(__file__).parent.parent
-COMPONENT = ROOT / "custom_components" / "typed_calendar"
+COMPONENT = ROOT / "custom_components" / "cunning_plan"
 GUIDES = (ROOT / "README.md", ROOT / "docs" / "de" / "anleitung.md")
 EXAMPLES = ROOT / "examples"
 SWITCH_DURING_EVENT = "set_switch_during_event.yaml"
@@ -43,7 +43,7 @@ def _yaml_names(name: str) -> set[str]:
 
 def _card_options() -> set[str]:
     """The keys ``normalizeConfig`` of the card returns."""
-    source = (COMPONENT / "frontend" / "typed-calendar-card.js").read_text()
+    source = (COMPONENT / "frontend" / "cunning-plan-card.js").read_text()
     body = re.search(
         r"export function normalizeConfig.*?\n  return \{\n(.*?)\n  \};", source, re.S
     )
@@ -136,7 +136,7 @@ def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
 
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
         _subentry(

@@ -19,8 +19,8 @@ from ical.event import Event
 from ical.types import ExtraProperty, Recur
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.typed_calendar.const import DOMAIN
-from custom_components.typed_calendar.model import (
+from custom_components.cunning_plan.const import DOMAIN
+from custom_components.cunning_plan.model import (
     METADATA_PROPERTY,
     Metadata,
     dump_metadata,
@@ -32,7 +32,7 @@ ALEX_ID = "subentry_alex"
 SAM_ID = "subentry_sam"
 SERIES_UID = "series-sleep"
 FOREIGN = ExtraProperty(name="x-other-app", value='keep; me, "as is"')
-COMPONENT = Path(__file__).parent.parent / "custom_components" / "typed_calendar"
+COMPONENT = Path(__file__).parent.parent / "custom_components" / "cunning_plan"
 _RECORDING_SERVICES = ("start_event", "finish_event", "skip_event")
 
 MOWING_FIELDS = [
@@ -56,7 +56,7 @@ def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Three types; Alex allows sleep and mowing, defaults to sleep."""
-    entry = MockConfigEntry(domain=DOMAIN, title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
         _subentry("t_sleep", "event_type", "Sleep", key="sleep", name="Sleep"),
@@ -100,7 +100,7 @@ def _write_series(hass: HomeAssistant) -> None:
             ],
         )
     )
-    path = Path(hass.config.path(".storage", f"typed_calendar.{ALEX_ID}.ics"))
+    path = Path(hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(IcsCalendarStream.calendar_to_ics(calendar), encoding="utf-8")
 
@@ -142,7 +142,7 @@ async def _events(hass: HomeAssistant, entity_id: Any = ALEX, **data: Any):
 
 def _file(hass: HomeAssistant) -> str:
     return Path(
-        hass.config.path(".storage", f"typed_calendar.{ALEX_ID}.ics")
+        hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics")
     ).read_text(encoding="utf-8")
 
 
@@ -622,7 +622,7 @@ async def test_update_refuses_unreadable_metadata(
             extras=[ExtraProperty(name=METADATA_PROPERTY, value='{"v":99}')],
         )
     )
-    path = Path(hass.config.path(".storage", f"typed_calendar.{ALEX_ID}.ics"))
+    path = Path(hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(IcsCalendarStream.calendar_to_ics(calendar), encoding="utf-8")
     assert await hass.config_entries.async_setup(config_entry.entry_id)

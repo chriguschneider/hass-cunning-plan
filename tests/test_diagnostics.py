@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.typed_calendar.model import Metadata
+from custom_components.cunning_plan.model import Metadata
 
 PRIVATE = "Alex bedroom"
 EVENT_TEXT = "Alex sleeps over at Sam's"

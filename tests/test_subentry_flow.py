@@ -12,13 +12,13 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.typed_calendar.config_flow import (
+from custom_components.cunning_plan.config_flow import (
     clean_fields,
     hex_to_rgb,
     rgb_to_hex,
     unique_key,
 )
-from custom_components.typed_calendar.const import (
+from custom_components.cunning_plan.const import (
     SUBENTRY_CALENDAR,
     SUBENTRY_EVENT_TYPE,
 )
@@ -292,7 +292,7 @@ async def test_add_calendar_creates_entity(
     }
     # No restart: the entry reloaded and the entity is there.
     entity_id = entity_registry.async_get_entity_id(
-        "calendar", "typed_calendar", sub.subentry_id
+        "calendar", "cunning_plan", sub.subentry_id
     )
     assert entity_id == "calendar.alex"
     assert hass.states.get(entity_id) is not None
@@ -377,7 +377,7 @@ async def test_rename_calendar_keeps_entity_and_events(
     }
     assert (
         entity_registry.async_get_entity_id(
-            "calendar", "typed_calendar", sub.subentry_id
+            "calendar", "cunning_plan", sub.subentry_id
         )
         == "calendar.alex"
     )
@@ -475,7 +475,7 @@ async def test_kind_options_fall_back_to_the_value(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     with patch(
-        "custom_components.typed_calendar.config_flow.async_get_translations",
+        "custom_components.cunning_plan.config_flow.async_get_translations",
         return_value={},
     ):
         result = await hass.config_entries.subentries.async_init(

@@ -1,8 +1,8 @@
-"""Constants for Typed Calendar."""
+"""Constants for Cunning Plan."""
 
 from __future__ import annotations
 
-DOMAIN = "typed_calendar"
+DOMAIN = "cunning_plan"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
 VERSION = "0.0.1"
 
@@ -33,8 +33,8 @@ FIELD_KINDS = [KIND_TEXT, KIND_CHOICE, KIND_PERSON, KIND_AREA]
 
 # One file per calendar subentry, next to core's own storage (ADR-0002).
 STORAGE_DIR = ".storage"
-STORAGE_FILE = "typed_calendar.{subentry_id}.ics"
-STORAGE_GLOB = "typed_calendar.*.ics"
+STORAGE_FILE = "cunning_plan.{subentry_id}.ics"
+STORAGE_GLOB = "cunning_plan.*.ics"
 
 # Core's Local Calendar, read-only source of an import (docs/upstream.md).
 LOCAL_CALENDAR_DOMAIN = "local_calendar"

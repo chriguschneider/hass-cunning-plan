@@ -11,13 +11,13 @@ from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.types import ExtraProperty
 
-from custom_components.typed_calendar.model import (
+from custom_components.cunning_plan.model import (
     METADATA_PROPERTY,
     PROGRESS_DONE,
     PROGRESS_PLANNED,
     PROGRESS_RUNNING,
     Metadata,
-    TypedCalendarEvent,
+    TypedEvent,
     dump_metadata,
     parse_metadata,
     read_metadata,
@@ -137,7 +137,7 @@ def test_replace_metadata_keeps_foreign_properties() -> None:
 
 
 def test_as_dict_keeps_fields_a_mapping() -> None:
-    event = TypedCalendarEvent(
+    event = TypedEvent(
         summary="Sleep",
         start=START,
         end=END,

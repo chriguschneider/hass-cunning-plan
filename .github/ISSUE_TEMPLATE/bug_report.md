@@ -23,9 +23,9 @@ What you expected to happen.
 
 ## Logs
 
-Relevant lines from Settings → System → Logs (filter for `typed_calendar`).
+Relevant lines from Settings → System → Logs (filter for `cunning_plan`).
 For more detail, enable debug logging first: Settings → Devices & services →
-Typed Calendar → ⋮ → *Enable debug logging*, reproduce the problem, then disable it
+Cunning Plan → ⋮ → *Enable debug logging*, reproduce the problem, then disable it
 again (the log file downloads).
 For a card problem: the browser console (F12 → Console) and the card's YAML.
 
@@ -33,7 +33,7 @@ For a card problem: the browser console (F12 → Console) and the card's YAML.
 
 - **Home Assistant version**: (e.g., 2026.10.0)
 - **Integration version**: (e.g., 0.1.0)
-- **Diagnostics**: Settings → Devices & services → Typed Calendar → ⋮ →
+- **Diagnostics**: Settings → Devices & services → Cunning Plan → ⋮ →
   *Download diagnostics*, and attach the file here. It contains counts
   only, no event text; have a look before you upload it.
 

@@ -1,4 +1,4 @@
-"""The card's read-only websocket command ``typed_calendar/config``."""
+"""The card's read-only websocket command ``cunning_plan/config``."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _subentry(subentry_id: str, subentry_type: str, title: str, **data: Any):
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Two types and two calendars."""
-    entry = MockConfigEntry(domain="typed_calendar", title="Typed Calendar", data={})
+    entry = MockConfigEntry(domain="cunning_plan", title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
         _subentry(
@@ -72,7 +72,7 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
 
 async def _config(hass: HomeAssistant, hass_ws_client) -> dict[str, Any]:
     client = await hass_ws_client(hass)
-    await client.send_json_auto_id({"type": "typed_calendar/config"})
+    await client.send_json_auto_id({"type": "cunning_plan/config"})
     response = await client.receive_json()
     assert response["success"], response
     return response["result"]

@@ -1,4 +1,4 @@
-"""Diagnostics for Typed Calendar.
+"""Diagnostics for Cunning Plan.
 
 Users attach this file to bug reports, and bug reports are public. Calendars
 say when a home is empty and when children sleep, so this file carries counts
@@ -12,12 +12,12 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from . import TypedCalendarConfigEntry
+from . import CunningPlanConfigEntry
 from .const import VERSION
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: TypedCalendarConfigEntry
+    hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     return {

@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Typed Calendar",
-        "description": "Set up Typed Calendar. You add event types and calendars afterwards on the integration page."
+        "title": "Cunning Plan",
+        "description": "Set up Cunning Plan. You add event types and calendars afterwards on the integration page."
       }
     },
     "abort": {
@@ -427,10 +427,10 @@
   },
   "exceptions": {
     "calendar_not_loaded": {
-      "message": "The calendar {entity_id} is not loaded. Check that Typed Calendar is set up and the calendar exists."
+      "message": "The calendar {entity_id} is not loaded. Check that Cunning Plan is set up and the calendar exists."
     },
     "no_calendar_targeted": {
-      "message": "The action needs a Typed Calendar calendar as its target."
+      "message": "The action needs a Cunning Plan calendar as its target."
     },
     "single_calendar_required": {
       "message": "This action works on exactly one calendar. Only get_events accepts several."

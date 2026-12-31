@@ -45,7 +45,7 @@ An event has a `progress`: `planned` (default), `running`, `done` or
   `planned`, which the card shows as "not recorded".
 
 Actions: `create_event`, `get_events`, `update_event`, `delete_event`,
-`start_event`, `finish_event`, `skip_event`, all under `typed_calendar.`
+`start_event`, `finish_event`, `skip_event`, all under `cunning_plan.`
 and targeting a calendar entity.
 
 ## Consequences

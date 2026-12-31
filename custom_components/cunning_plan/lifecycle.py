@@ -19,7 +19,7 @@ from .model import (
     PROGRESS_PLANNED,
     PROGRESS_RUNNING,
     PROGRESS_SKIPPED,
-    TypedCalendarEvent,
+    TypedEvent,
 )
 
 # All three values are set by ADR-0004.
@@ -49,7 +49,7 @@ class ProgressChange:
     untyped event counts as ``planned`` and a newly added one has ``None``.
     """
 
-    event: TypedCalendarEvent
+    event: TypedEvent
     from_progress: str | None
     to_progress: str
 
@@ -58,7 +58,7 @@ EDGE_START = "start"
 EDGE_END = "end"
 
 
-def edge_time(event: TypedCalendarEvent, edge: str) -> datetime | None:
+def edge_time(event: TypedEvent, edge: str) -> datetime | None:
     """The moment the event starts or ends for the triggers (ADR-0005).
 
     It is the earlier of the planned and the actual time, so an event that
@@ -80,7 +80,7 @@ def edge_time(event: TypedCalendarEvent, edge: str) -> datetime | None:
 
 
 def matches(
-    event: TypedCalendarEvent,
+    event: TypedEvent,
     event_type: str | None,
     fields: Mapping[str, str] | None = None,
 ) -> bool:
@@ -91,10 +91,10 @@ def matches(
 
 
 def pick_to_start(
-    events: Iterable[TypedCalendarEvent],
+    events: Iterable[TypedEvent],
     at: datetime,
     tolerance: timedelta = DEFAULT_TOLERANCE,
-) -> TypedCalendarEvent | None:
+) -> TypedEvent | None:
     """Return the ``planned`` event to start or skip at ``at``.
 
     A candidate starts within ``tolerance`` of ``at`` or covers ``at``; the
@@ -112,7 +112,7 @@ def pick_to_start(
     return min(candidates, key=lambda item: (item[0], item[1]))[2]
 
 
-def pick_to_finish(events: Iterable[TypedCalendarEvent]) -> TypedCalendarEvent | None:
+def pick_to_finish(events: Iterable[TypedEvent]) -> TypedEvent | None:
     """Return the ``running`` event that was started most recently."""
     running = [event for event in events if event.progress == PROGRESS_RUNNING]
     if not running:
@@ -120,7 +120,7 @@ def pick_to_finish(events: Iterable[TypedCalendarEvent]) -> TypedCalendarEvent |
     return max(running, key=lambda event: as_datetime(event.start))
 
 
-def start(event: TypedCalendarEvent, at: datetime) -> Change | None:
+def start(event: TypedEvent, at: datetime) -> Change | None:
     """Start the event at ``at``; ``None`` if it is running or done already.
 
     The plan is stored once: an event that carries one keeps it. If ``at``
@@ -143,7 +143,7 @@ def start(event: TypedCalendarEvent, at: datetime) -> Change | None:
     )
 
 
-def finish(event: TypedCalendarEvent, at: datetime) -> Change | None:
+def finish(event: TypedEvent, at: datetime) -> Change | None:
     """Finish the event at ``at``; ``None`` if it is done already.
 
     The actual start stays; an event that was never started keeps its
@@ -164,7 +164,7 @@ def finish(event: TypedCalendarEvent, at: datetime) -> Change | None:
     )
 
 
-def skip(event: TypedCalendarEvent, reason: str | None) -> Change | None:
+def skip(event: TypedEvent, reason: str | None) -> Change | None:
     """Skip the event; times and a stored plan stay as they are.
 
     ``None`` if it is skipped already and no new reason is given.
@@ -193,7 +193,7 @@ def as_datetime(value: datetime | date) -> datetime:
     return dt_util.start_of_local_day(value)
 
 
-def _plan(event: TypedCalendarEvent) -> tuple[datetime | date, datetime | date]:
+def _plan(event: TypedEvent) -> tuple[datetime | date, datetime | date]:
     """The stored plan, or the event's times while none is stored."""
     if event.planned_start is not None and event.planned_end is not None:
         return event.planned_start, event.planned_end

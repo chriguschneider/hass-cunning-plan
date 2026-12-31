@@ -6,7 +6,7 @@ import {
   CARD_TAG,
   CARD_VERSION,
   TEXTS,
-  TypedCalendarCard,
+  CunningPlanCard,
   addDays,
   dayKey,
   dayTitle,
@@ -86,7 +86,7 @@ import {
   TOOLBAR_GAP_PX,
   switchAnchor,
   viewLabel,
-} from '../custom_components/typed_calendar/frontend/typed-calendar-card.js';
+} from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -137,7 +137,7 @@ const at = (iso) => new Date(iso);
 describe('metadata', () => {
   it('keeps CARD_VERSION, package.json and manifest.json in sync', () => {
     const pkg = JSON.parse(read('package.json'));
-    const manifest = JSON.parse(read('custom_components/typed_calendar/manifest.json'));
+    const manifest = JSON.parse(read('custom_components/cunning_plan/manifest.json'));
     expect(CARD_VERSION).toBe(pkg.version);
     expect(CARD_VERSION).toBe(manifest.version);
   });
@@ -565,14 +565,14 @@ describe('config', () => {
   it('has an editor field for every key of the stub config and every default', () => {
     const hass = {
       entities: {
-        'calendar.sam': { platform: 'typed_calendar' },
-        [ALEX]: { platform: 'typed_calendar' },
+        'calendar.sam': { platform: 'cunning_plan' },
+        [ALEX]: { platform: 'cunning_plan' },
         'calendar.other': { platform: 'local_calendar' },
       },
     };
     const stub = stubConfig(hass);
     expect(stub.entities).toEqual([ALEX]);
-    expect(TypedCalendarCard.getStubConfig(hass)).toEqual(stub);
+    expect(CunningPlanCard.getStubConfig(hass)).toEqual(stub);
     expect(normalizeConfig(stub)).toBeTruthy();
     const names = schemaNames(editorSchema());
     for (const key of [...Object.keys(stub), ...Object.keys(CARD_DEFAULTS), 'title', 'types']) {
@@ -1566,7 +1566,7 @@ describe('data sent', () => {
   it('calls the integration action on the calendar', () => {
     expect(serviceMessage('delete_event', ALEX, { uid: 'u1' })).toEqual({
       type: 'call_service',
-      domain: 'typed_calendar',
+      domain: 'cunning_plan',
       service: 'delete_event',
       service_data: { uid: 'u1' },
       target: { entity_id: ALEX },

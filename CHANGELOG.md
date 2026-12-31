@@ -26,7 +26,7 @@ release notes.
   and fields are generated from the name and stay the same when you rename
   them, so automations keep working. A new calendar appears right away; a
   renamed one keeps its entity and events. *Requires restart.*
-- Actions `typed_calendar.create_event`, `get_events`, `update_event` and
+- Actions `cunning_plan.create_event`, `get_events`, `update_event` and
   `delete_event` let automations and scripts create, find, change and delete
   typed events. `get_events` returns type, fields, progress and the ids of
   each occurrence, filtered by type, field values or progress, for one or
@@ -34,7 +34,7 @@ release notes.
   occurrence or "this and future" of a series; fields are merged and a field
   set to `null` is removed. Values are checked against the event type, and
   the error names the field and the allowed values. *Requires restart.*
-- Actions `typed_calendar.start_event`, `finish_event` and `skip_event`
+- Actions `cunning_plan.start_event`, `finish_event` and `skip_event`
   record what really happened, while the plan is kept next to it. An event
   is found by its uid, or by its type and field values: start and skip take
   the planned event closest to now (within 3 hours, or a tolerance you set),
@@ -43,7 +43,7 @@ release notes.
   only the one occurrence of a series changes. Each action returns the event
   as it is now. *Requires restart.*
 - Triggers "Typed event started", "Typed event ended" and "Typed event
-  progress changed" (`typed_calendar.event_started`, `event_ended`,
+  progress changed" (`cunning_plan.event_started`, `event_ended`,
   `progress_changed`) start automations for events of a type, optionally
   only with certain field values, without looking at the title. Start and
   end fire at the planned time, or right away when an event is started or
@@ -61,7 +61,7 @@ release notes.
   copied. The Local Calendar is only read and stays as it is. If its file is
   missing or broken, the form shows an error and nothing is created. Without
   any Local Calendar the choice is not offered. *Requires restart.*
-- The Typed Calendar card shows a timeline of one or more typed calendars,
+- The Cunning Plan card shows a timeline of one or more typed calendars,
   grouped by day, with today marked and scrolled into view. Each event shows
   its time, the type's icon in its color, the title and its fields, with
   persons and areas by name. Progress is shown as text and icon: planned,
@@ -116,5 +116,5 @@ release notes.
 - Repository scaffold from `repo-standard`: conventions (`AGENTS.md`), ADR
   process, CI, release workflow and opt-in agent automation.
 
-[Unreleased]: https://github.com/chriguschneider/hass-typed-calendar/compare/v0.0.1...HEAD
-[v0.0.1]: https://github.com/chriguschneider/hass-typed-calendar/releases/tag/v0.0.1
+[Unreleased]: https://github.com/chriguschneider/hass-cunning-plan/compare/v0.0.1...HEAD
+[v0.0.1]: https://github.com/chriguschneider/hass-cunning-plan/releases/tag/v0.0.1

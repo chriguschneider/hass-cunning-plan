@@ -15,9 +15,9 @@ noticed late.
 Three triggers, defined in `trigger.py` and `triggers.yaml`, each targeting
 calendar entities of this integration:
 
-- `typed_calendar.event_started` and `typed_calendar.event_ended`, with
+- `cunning_plan.event_started` and `cunning_plan.event_ended`, with
   optional `event_type`, `fields` and `offset`
-- `typed_calendar.progress_changed`, with optional `event_type`, `fields`
+- `cunning_plan.progress_changed`, with optional `event_type`, `fields`
   and `to`
 
 Rules:
@@ -32,7 +32,7 @@ Rules:
 - Edges that pass while Home Assistant is down are not replayed.
 - The next edge is recomputed as soon as an event changes, and at least
   every 15 minutes.
-- `trigger.calendar_event` holds the full `TypedCalendarEvent.as_dict()`;
+- `trigger.calendar_event` holds the full `TypedEvent.as_dict()`;
   `progress_changed` adds `trigger.from_progress` and `trigger.to_progress`.
 
 Core's own calendar triggers keep working on our entities and see the same

@@ -18,11 +18,11 @@ that keeps it. The iCalendar library core uses (`ical`) preserves unknown
 - The integration provides its own `calendar` entities. It never patches
   core, never replaces a built-in integration, and never writes another
   integration's files.
-- Each calendar is one file, `.storage/typed_calendar.<subentry_id>.ics`,
+- Each calendar is one file, `.storage/cunning_plan.<subentry_id>.ics`,
   read and written with `ical`. Writes are atomic (temporary file, then
   replace), happen in the executor and are serialised by a lock per calendar.
 - Everything beyond standard iCalendar lives in **one** property,
-  `X-TYPED-CALENDAR`, holding compact JSON:
+  `X-CUNNING-PLAN`, holding compact JSON:
 
   ```json
   {"v": 1, "type": "sleep", "fields": {"person": "person.alex"},
@@ -35,7 +35,7 @@ that keeps it. The iCalendar library core uses (`ical`) preserves unknown
   in the file until somebody sets a type.
 - Changing the metadata carries the event's other `X-` properties over:
   `EventStore.edit` replaces the whole `extras` list.
-- `CalendarEvent` is extended by subclassing (`TypedCalendarEvent`), adding
+- `CalendarEvent` is extended by subclassing (`TypedEvent`), adding
   `event_type`, `fields`, `progress`, `planned_start`, `planned_end` and
   `reason`. `as_dict()` is overridden so `fields` reaches triggers as a
   mapping instead of a string.
@@ -57,3 +57,13 @@ that keeps it. The iCalendar library core uses (`ical`) preserves unknown
   action returns everything (ADR-0004).
 - A new metadata key is backwards compatible. A changed meaning needs `v: 2`
   and a migration.
+
+## Amendment 2026-12-31 (rename)
+
+The integration was called Typed Calendar (`typed_calendar`) and is renamed to
+**Cunning Plan** (`cunning_plan`) before its first release, so no public name
+has to be kept and the code carries no migration. The names in the texts of
+the ADRs were changed along with it, including the file name and the metadata
+property, nothing else in them. The name nods to a line from a British comedy
+series: a wink in the name only. No pictures or quotes, and no jokes in
+states, errors or logs. Decided by: owner.
