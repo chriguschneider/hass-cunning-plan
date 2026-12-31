@@ -77,6 +77,14 @@ import {
   layoutDay,
   monthDayEvents,
   monthWeeks,
+  MONTH_ROUTINE_ICONS,
+  chosenDayGroup,
+  isMultiDay,
+  monthBars,
+  monthCell,
+  monthChoice,
+  renderChosenDay,
+  renderDayPanel,
   nowMinutes,
   periodSpan,
   periodTitle,
@@ -1102,27 +1110,36 @@ describe('view rendering', () => {
     expect(nodes.some((n) => n.className === 'now-line')).toBe(false);
   });
 
-  it('draws a month with "+n", faded neighbours and days that open the day view', () => {
+  it('draws a month with "+n more", faded neighbours and days that are chosen', () => {
     const period = viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY });
     const busy = indexed(
       ['07:00', '09:00', '11:00', '13:00', '15:00'].map((time) =>
         timed(`2027-01-12T${time}`, `2027-01-12T${time.slice(0, 2)}:30`, { summary: time }),
       ),
     );
-    const month = renderMonth(fakeDocument(), period, busy, ctx);
+    const month = renderMonth(fakeDocument(), period, busy, { ...ctx, today: '2027-01-12', chosen: '2027-01-12' });
     const nodes = walk(month);
     const cells = nodes.filter((n) => n.className.startsWith('month-day'));
     expect(cells).toHaveLength(35);
     expect(cells[0].className).toBe('month-day other');
     const today = cells.find((c) => c.className.includes('today'));
-    expect(today.attributes['data-day']).toBe('2027-01-12');
+    expect(today.className).toBe('month-day today chosen');
+    expect(today.attributes['data-choose']).toBe('2027-01-12');
     const lines = walk(today).filter((n) => n.className === 'month-event');
     expect(lines).toHaveLength(MONTH_MAX_LINES - 1);
     expect(lines[0].textContent).toBe('07:0007:00');
-    expect(walk(today).find((n) => n.className === 'more').text).toBe('+3');
+    const more = walk(today).find((n) => n.className === 'more');
+    expect(more.children.map((n) => n.text)).toEqual(['+3 more', '+3']);
     const number = walk(today).find((n) => n.className === 'day-number');
-    expect(number.attributes).toMatchObject({ role: 'button', tabindex: '0', 'data-day': '2027-01-12' });
-    expect(number.attributes['aria-label']).toBe('Show Today · Tuesday 12 January');
+    expect(number.attributes).toMatchObject({
+      role: 'button',
+      tabindex: '0',
+      'data-choose': '2027-01-12',
+      'aria-pressed': 'true',
+      'aria-current': 'date',
+    });
+    expect(number.attributes['aria-label']).toBe('Today · Tuesday 12 January');
+    expect(nodes.filter((n) => n.attributes?.['aria-pressed'] === 'true')).toHaveLength(1);
   });
 
   it('does not offer the day view in the month when it is not configured', () => {
@@ -2177,12 +2194,12 @@ describe('several calendars: look of a merged event', () => {
     expect(blocks.map((b) => b.style.width)).toEqual(['calc(50% - 2px)', 'calc(50% - 2px)']);
   });
 
-  it('puts the bands into the month bar and the pictures at the end of a list row', () => {
+  it('puts the bands into the month line and the pictures at the end of a list row', () => {
     const events = swimmers();
     const month = walk(renderMonth(fakeDocument(), viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY }), events, ctx));
-    const bar = month.find((n) => n.className === 'bar');
-    expect(bar.style.backgroundImage).toContain('linear-gradient');
-    expect(month.filter((n) => n.className === 'month-event')).toHaveLength(1);
+    const lines = month.filter((n) => n.className === 'month-event');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].style.backgroundImage).toContain('linear-gradient');
     const row = renderEvent(fakeDocument(), eventView(events[0], ctx));
     expect(row.children.at(-1).className).toBe('people');
     expect(renderPeople(fakeDocument(), []).children).toEqual([]);
@@ -3291,5 +3308,293 @@ describe('list: rows', () => {
     expect(STYLES).toMatch(/\.main \{ flex: 1; min-width: 0;/);
     expect(STYLES).toMatch(/@container \(max-width: 420px\) \{[^}]*\.event \.sub \{ flex-wrap: wrap; \}[\s\S]*?\.state-text \{ display: none; \}/);
     expect(STYLES).toMatch(/\.people \{[^}]*flex: none;/);
+  });
+});
+
+// --- Month with lines, bars and a chosen day (issue #77) -------------------
+
+describe('month: lines, bars and a chosen day', () => {
+  const ROUTINE_TYPES = {
+    ...TYPES,
+    wake: { key: 'wake', name: 'Wake up', icon: 'mdi:alarm', color: '#795548', daily_routine: true, fields: [] },
+    way: { key: 'way', name: 'Way to school', icon: 'mdi:walk', color: '#607d8b', daily_routine: true, fields: [] },
+    school: { ...TYPES.school, icon: 'mdi:school', daily_routine: true },
+    lunch: { key: 'lunch', name: 'Lunch', icon: 'mdi:food', color: null, daily_routine: true, fields: [] },
+    trip: { key: 'trip', name: 'Trip', icon: 'mdi:bag-suitcase', color: '#009688', fields: [] },
+  };
+  const ctx = {
+    ...EN,
+    now: at('2027-01-12T08:30:00Z'),
+    today: '2027-01-12',
+    types: ROUTINE_TYPES,
+    hass: HASS,
+    views: [...VIEWS],
+  };
+  // January 2027 from Monday: 28 Dec 2026 to 31 Jan 2027, five weeks.
+  const JANUARY = viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY });
+  const weekOf = (first) => [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(first, i));
+  const allDay = (from, until, summary, raw = {}) =>
+    event({ start: { date: from }, end: { date: until }, summary, event_type: 'trip', ...raw });
+  const wake = (day) => timed(`${day}T06:45`, `${day}T07:00`, { summary: 'Wake up', event_type: 'wake' });
+  const way = (day) => timed(`${day}T07:30`, `${day}T08:00`, { summary: 'Way', event_type: 'way' });
+  const school = (day) => timed(`${day}T08:00`, `${day}T12:00`, { summary: 'School', event_type: 'school' });
+  const lunch = (day) => timed(`${day}T12:00`, `${day}T13:00`, { summary: 'Lunch', event_type: 'lunch' });
+  const dance = (day) => timed(`${day}T17:00`, `${day}T18:00`, { summary: 'Dance', event_type: 'trip' });
+  const indexed = (events) => events.map((e, index) => Object.assign(e, { index, uid: `uid-${index}` }));
+  const shape = (bar) => [bar.event.summary, bar.from, bar.span, bar.lane, bar.continuesBefore, bar.continuesAfter];
+
+  it('makes a bar only of all-day events of two days or more', () => {
+    expect(isMultiDay(allDay('2027-01-12', '2027-01-13', 'One day'))).toBe(false);
+    expect(isMultiDay(allDay('2027-01-12', '2027-01-14', 'Two days'))).toBe(true);
+    expect(isMultiDay(timed('2027-01-12T20:00', '2027-01-14T08:00'))).toBe(false);
+  });
+
+  it('draws a bar inside a week', () => {
+    const { bars, lanes } = monthBars(weekOf('2027-01-11'), [allDay('2027-01-12', '2027-01-15', 'Ski')]);
+    expect(bars.map(shape)).toEqual([['Ski', 1, 3, 0, false, false]]);
+    expect(lanes).toBe(1);
+    expect(monthBars(weekOf('2027-01-04'), [allDay('2027-01-12', '2027-01-15', 'Ski')])).toEqual({ bars: [], lanes: 0 });
+  });
+
+  it('cuts a bar across two weeks into one per week', () => {
+    const camp = allDay('2027-01-16', '2027-01-20', 'Camp');
+    expect(monthBars(weekOf('2027-01-11'), [camp]).bars.map(shape)).toEqual([['Camp', 5, 2, 0, false, true]]);
+    expect(monthBars(weekOf('2027-01-18'), [camp]).bars.map(shape)).toEqual([['Camp', 0, 2, 0, true, false]]);
+  });
+
+  it('cuts a bar at the edge of the month and of the shown weeks', () => {
+    const weeks = monthWeeks(JANUARY, ctx.today).map((week) => week.map((cell) => cell.day));
+    const over = allDay('2027-01-30', '2027-02-03', 'Over the edge');
+    const before = allDay('2026-12-20', '2026-12-30', 'From before');
+    expect(monthBars(weeks.at(-1), [over]).bars.map(shape)).toEqual([['Over the edge', 5, 2, 0, false, true]]);
+    expect(monthBars(weeks[0], [before]).bars.map(shape)).toEqual([['From before', 0, 2, 0, true, false]]);
+  });
+
+  it('lays overlapping bars below each other and reuses a free row', () => {
+    const { bars, lanes } = monthBars(weekOf('2027-01-11'), [
+      allDay('2027-01-15', '2027-01-17', 'Later'),
+      allDay('2027-01-12', '2027-01-15', 'Ski'),
+      allDay('2027-01-13', '2027-01-17', 'Fair'),
+    ]);
+    expect(bars.map(shape)).toEqual([
+      ['Ski', 1, 3, 0, false, false],
+      ['Fair', 2, 4, 1, false, false],
+      ['Later', 4, 2, 0, false, false],
+    ]);
+    expect(lanes).toBe(2);
+  });
+
+  it('draws the bars above the lines and keeps their room in every day of the week', () => {
+    const events = indexed([
+      allDay('2027-01-12', '2027-01-15', 'Ski'),
+      allDay('2027-01-13', '2027-01-15', 'Fair'),
+      ...['09:00', '11:00', '13:00', '15:00'].map((time) =>
+        timed(`2027-01-12T${time}`, `2027-01-12T${time.slice(0, 2)}:30`, { summary: time, event_type: 'trip' }),
+      ),
+    ]);
+    const month = renderMonth(fakeDocument(), JANUARY, events, { ...ctx, chosen: '2027-01-12' });
+    const weeks = month.children.filter((n) => n.className === 'month-week');
+    expect(weeks).toHaveLength(5);
+    const third = weeks[2];
+    const spans = third.children.filter((n) => n.className === 'month-span');
+    expect(spans.map((n) => n.textContent)).toEqual(['Ski', 'Fair']);
+    expect(spans[0].style).toMatchObject({ left: `${(1 / 7) * 100}%`, width: `calc(${(3 / 7) * 100}% - 2px)` });
+    expect(spans[1].style.top).toContain('1 * (var(--bar-height) + 1px)');
+    expect(spans[0].attributes).toMatchObject({ role: 'button', 'data-index': '0' });
+    const days = third.children[0].children;
+    expect(days.every((day) => day.children[1].className === 'bar-space')).toBe(true);
+    expect(days[0].children[1].style.height).toBe('calc(2 * (var(--bar-height) + 1px) - 1px)');
+    // The other weeks have no bars and no room for them.
+    expect(walk(weeks[1]).some((n) => n.className === 'bar-space')).toBe(false);
+    // Bars are no lines: four timed events give two lines and "+2 more".
+    const tuesday = days[1];
+    expect(tuesday.children.filter((n) => n.className === 'month-event').map((n) => n.textContent)).toEqual([
+      '09:0009:00',
+      '11:0011:00',
+    ]);
+    expect(walk(tuesday).find((n) => n.className === 'more-long').text).toBe('+2 more');
+    // The line stands on the event's color, with black or white text.
+    const line = tuesday.children.find((n) => n.className === 'month-event');
+    expect(line.style).toMatchObject({ backgroundColor: '#009688', color: textColorOn('#009688') });
+  });
+
+  it('sums up a day of only daily routine as icons and "Daily routine", without lines', () => {
+    const day = '2027-01-13';
+    const cell = monthCell([wake(day), way(day), school(day), lunch(day)], day, ctx);
+    expect(cell.lines).toEqual([]);
+    expect(cell.more).toBe(0);
+    expect(cell.routine.count).toBe(4);
+    const month = renderMonth(fakeDocument(), JANUARY, indexed([wake(day), way(day), school(day), lunch(day)]), ctx);
+    const wednesday = walk(month).find((n) => n.attributes?.['data-choose'] === day && n.className.startsWith('month-day'));
+    expect(walk(wednesday).some((n) => n.className === 'month-event')).toBe(false);
+    const routine = walk(wednesday).find((n) => n.className === 'month-routine');
+    expect(MONTH_ROUTINE_ICONS).toBe(3);
+    expect(routine.children.filter((n) => n.className === 'routine-icon').map((n) => n.attributes.icon)).toEqual([
+      'mdi:alarm',
+      'mdi:walk',
+      'mdi:school',
+    ]);
+    expect(routine.textContent).toBe('Daily routine');
+    expect(routine.attributes.title).toContain('Wake up 06:45');
+    // Once per day; a day without it has none.
+    expect(walk(month).filter((n) => n.className === 'month-routine')).toHaveLength(1);
+    // A single event of the daily routine is summed up too.
+    expect(monthCell([school(day)], day, ctx).routine.count).toBe(1);
+  });
+
+  it('keeps the chosen day while the month shows it, else today, else the 1st', () => {
+    expect(monthChoice(null, JANUARY, '2027-01-12')).toEqual({ day: '2027-01-12', chosen: false });
+    expect(monthChoice('2027-01-20', JANUARY, '2027-01-12')).toEqual({ day: '2027-01-20', chosen: true });
+    // A day of the neighbouring month that the weeks show can be chosen.
+    expect(monthChoice('2026-12-30', JANUARY, '2027-01-12')).toEqual({ day: '2026-12-30', chosen: true });
+    const february = viewPeriod('month', addMonths('2027-01-12', 1), { firstWeekday: MONDAY });
+    expect(monthChoice('2027-01-20', february, '2027-01-12')).toEqual({ day: '2027-02-01', chosen: false });
+    const december = viewPeriod('month', '2026-12-01', { firstWeekday: MONDAY });
+    expect(monthChoice(null, december, '2026-12-24')).toEqual({ day: '2026-12-24', chosen: false });
+  });
+
+  it('forgets the chosen day when the month changes', () => {
+    const card = { _chosen: '2027-01-20', _load: () => {} };
+    CunningPlanCard.prototype._navigate.call(card, 'month', '2027-02-01');
+    expect(card._chosen).toBeNull();
+  });
+
+  it('chooses a day, which closes an opened event', () => {
+    let renders = 0;
+    const card = { _chosen: null, _opened: { key: 'x' }, _render: () => renders++ };
+    CunningPlanCard.prototype._choose.call(card, '2027-01-20');
+    expect(card).toMatchObject({ _chosen: '2027-01-20', _opened: null });
+    expect(renders).toBe(1);
+  });
+
+  it('lists every event of the chosen day in the panel, the daily routine too, with add', () => {
+    const day = '2027-01-13';
+    const events = indexed([wake(day), school(day), allDay('2027-01-12', '2027-01-15', 'Ski'), dance(day)]);
+    const group = chosenDayGroup(events, day, ctx.today);
+    expect(group.events.map((e) => e.summary)).toEqual(['Ski', 'Wake up', 'School', 'Dance']);
+    const panel = renderDayPanel(fakeDocument(), { group, canAdd: true }, ctx);
+    const nodes = walk(panel);
+    const back = nodes.find((n) => n.attributes?.['data-panel'] === 'back');
+    expect(back.tagName).toBe('button');
+    expect(back.attributes['aria-label']).toBe('Back');
+    const title = nodes.find((n) => n.className === 'day-panel-title');
+    expect(title.tagName).toBe('button');
+    expect(title.attributes).toMatchObject({ 'data-day': day, 'aria-label': 'Show Wednesday 13 January' });
+    const rows = nodes.filter((n) => n.className === 'event');
+    expect(rows.map((n) => walk(n).find((c) => c.className === 'title').text)).toEqual(['Ski', 'Wake up', 'School', 'Dance']);
+    expect(rows.map((n) => n.attributes['data-focus'])).toEqual(['event:2', 'event:0', 'event:1', 'event:3']);
+    expect(nodes.find((n) => n.attributes?.['data-action'] === 'add').text).toBe('Add event');
+    // Without the day view the heading is plain text; nobody may add, no button.
+    const plain = walk(renderDayPanel(fakeDocument(), { group, canAdd: false }, { ...ctx, views: ['month', 'list'] }));
+    expect(plain.find((n) => n.className === 'day-panel-title').tagName).toBe('div');
+    expect(plain.some((n) => n.attributes?.['data-action'] === 'add')).toBe(false);
+    const empty = walk(renderDayPanel(fakeDocument(), { group: chosenDayGroup([], day, ctx.today), canAdd: true }, ctx));
+    expect(empty.find((n) => n.className === 'empty').text).toBe('Nothing planned');
+  });
+
+  it('goes back from the event to the day and from the day to today', () => {
+    let focused = null;
+    const row = { focus: () => (focused = 'row') };
+    const card = {
+      _chosen: '2027-01-13',
+      _opened: { key: 'uid-1', block: { index: 1 } },
+      _shown: [],
+      _render: () => {},
+      _panelHost: { querySelector: (selector) => (selector === '[data-index="1"]' ? row : null) },
+      _timeline: { querySelector: () => null },
+    };
+    CunningPlanCard.prototype._closeDetails.call(card);
+    expect(card._opened).toBeNull();
+    expect(card._chosen).toBe('2027-01-13');
+    expect(focused).toBe('row');
+
+    const dayButton = { focus: () => (focused = 'day') };
+    card._timeline = { querySelector: (selector) => (selector.includes('.chosen') ? dayButton : null) };
+    const back = { closest: (selector) => (selector === '[data-panel="back"]' ? back : null) };
+    CunningPlanCard.prototype._panelClick.call(card, { target: back });
+    expect(card._chosen).toBeNull();
+    expect(focused).toBe('day');
+  });
+
+  it('opens an event of the panel and the day view from its heading', () => {
+    const opened = [];
+    const navigated = [];
+    const card = {
+      _config: { views: [...VIEWS] },
+      _openDetails: (index) => opened.push(index),
+      _navigate: (view, day) => navigated.push([view, day]),
+    };
+    const target = (attributes) => ({
+      closest: (selector) => {
+        const name = /^\[([a-z-]+)/.exec(selector)?.[1];
+        return name && name in attributes ? { getAttribute: (n) => attributes[n] } : null;
+      },
+    });
+    CunningPlanCard.prototype._panelClick.call(card, { target: target({ 'data-index': '4' }) });
+    CunningPlanCard.prototype._panelClick.call(card, { target: target({ 'data-day': '2027-01-13' }) });
+    expect(opened).toEqual([4]);
+    expect(navigated).toEqual([['day', '2027-01-13']]);
+  });
+
+  it('shows the chosen day below the month with the rows of the list', () => {
+    const day = '2027-01-13';
+    const events = indexed([wake(day), way(day), dance(day)]);
+    const section = renderChosenDay(fakeDocument(), chosenDayGroup(events, day, ctx.today), ctx);
+    expect(section.className).toBe('day chosen-day');
+    expect(section.children.map((n) => n.className)).toEqual(['day-title', 'event routine', 'event']);
+    expect(section.children[0].attributes).toMatchObject({ role: 'button', tabindex: '0', 'data-day': day });
+    const opened = renderChosenDay(fakeDocument(), chosenDayGroup(events, day, ctx.today), ctx, new Set([day]));
+    expect(opened.children.map((n) => n.className)).toEqual(['day-title', 'event routine', 'routine-items', 'event']);
+    const without = renderChosenDay(fakeDocument(), chosenDayGroup([], day, ctx.today), { ...ctx, views: ['month'] });
+    expect(without.children[0].attributes).not.toHaveProperty('data-day');
+    expect(walk(without).find((n) => n.className === 'empty').text).toBe('Nothing planned');
+  });
+
+  it('reaches days and events with the keyboard and keeps the focus over a redraw', () => {
+    const events = indexed([dance('2027-01-12')]);
+    const nodes = walk(renderMonth(fakeDocument(), JANUARY, events, { ...ctx, chosen: '2027-01-20' }));
+    const numbers = nodes.filter((n) => n.className === 'day-number');
+    expect(numbers).toHaveLength(35);
+    expect(numbers.every((n) => n.attributes.role === 'button' && n.attributes.tabindex === '0')).toBe(true);
+    expect(numbers.filter((n) => n.attributes['aria-pressed'] === 'true').map((n) => n.attributes['data-choose'])).toEqual([
+      '2027-01-20',
+    ]);
+    const line = nodes.find((n) => n.className === 'month-event');
+    expect(line.attributes).toMatchObject({ role: 'button', tabindex: '0', 'data-index': '0' });
+
+    let focused = null;
+    const fresh = { focus: () => (focused = 'fresh') };
+    const old = { getAttribute: (name) => (name === 'data-choose' ? '2027-01-20' : null) };
+    const timeline = {
+      contains: () => true,
+      replaceChildren: () => {},
+      querySelectorAll: () => [],
+      querySelector: (selector) => (selector === '[role="button"][data-choose="2027-01-20"]' ? fresh : null),
+    };
+    CunningPlanCard.prototype._replaceView.call({ _root: { activeElement: old }, _timeline: timeline, _opened: null }, []);
+    expect(focused).toBe('fresh');
+  });
+
+  it('works with one calendar in the colors of the types', () => {
+    const events = indexed([timed('2027-01-12T09:00', '2027-01-12T10:00', { summary: 'Nap' })]);
+    const line = walk(renderMonth(fakeDocument(), JANUARY, events, { ...ctx, colorBy: 'type' })).find(
+      (n) => n.className === 'month-event',
+    );
+    expect(line.style.backgroundColor).toBe('#3f51b5');
+    expect(line.style.backgroundImage).toBeUndefined();
+  });
+
+  it('is usable at 320 px: thin bars, no daily routine, "+n" only, a tap chooses the day', () => {
+    const narrow = /@container \(max-width: 420px\) \{\s*\.month-week \{ --bar-height: 4px; \}[\s\S]*?\n {2}\}/.exec(STYLES)?.[0];
+    expect(narrow).toBeTruthy();
+    expect(narrow).toContain('.month-event { height: 6px; padding: 0; }');
+    expect(narrow).toContain('.line-time, .line-title, .month-span > *, .month-routine, .more-long { display: none; }');
+    expect(narrow).toContain('.more-short { display: inline; }');
+    expect(narrow).toContain('.month-event, .month-span { pointer-events: none; }');
+    expect(STYLES).toContain('.month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }');
+    expect(STYLES).toMatch(/\.month-day \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
+    expect(STYLES).toMatch(/\.month-day\.chosen \{ box-shadow: inset 0 0 0 2px/);
+    // The rows below the month use the narrow rules of the list.
+    expect(STYLES).toContain('.calendar-view { container-type: inline-size; }');
   });
 });

@@ -40,7 +40,7 @@ Eine Terminart gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
   Dinge, die niemand meldet (Schule);
 - die Option **Alltag**: Termine dieser Art wiederholen sich fast jeden Tag,
   etwa Aufstehen oder Schule. Die Liste der Karte fasst sie pro Tag in einer
-  Zeile zusammen (der Monat tut das noch nicht);
+  Zeile zusammen, der Monat in einer kleinen Zeile;
 - eine Liste von **Feldern**. Jedes Feld hat einen Namen und eine Art: *Text*,
   *Auswahl* (mit Optionen), *Person* oder *Bereich*.
 
@@ -123,10 +123,28 @@ days_count: 3
 Die Karte hat fünf Ansichten, umgeschaltet mit den Knöpfen über den
 Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
 
-- **Monat**: ganze Wochen, jeder Tag mit seinen Terminen als kurze Zeilen
-  (Farbe, Beginn, Titel) und "+2" für das, was nicht Platz hat. Auf einer
-  schmalen Karte werden die Zeilen zu farbigen Balken. Antippen eines Tages
-  öffnet ihn in der Tagesansicht.
+- **Monat**: ganze Wochen, lesbar, ohne etwas zu öffnen. Jeder Tag hat
+  seine Termine als Zeilen mit Beginn und Titel auf der Farbe des Termins
+  (ein Streifen pro Person, wenn mehrere ihn teilen) und "+2 weitere" für
+  das, was nicht Platz hat. Ganztägige Termine über zwei Tage oder mehr sind
+  ein Balken pro Woche über ihre Tage, mit Symbol und Titel, über den
+  Zeilen; mehrere gleichzeitig liegen untereinander, und jeder Tag dieser
+  Woche hält Platz für sie frei. Termine von Terminarten mit *Alltag*
+  bekommen keine Zeile: unter den Zeilen stehen bis zu drei ihrer Symbole
+  und "Alltag", einmal pro Tag. Auf einer schmalen Karte werden Zeilen und
+  Balken zu dünnen farbigen Balken, höchstens drei pro Tag, ohne Alltag.
+
+  **Tag wählen.** Antippen eines Tages wählt ihn und markiert ihn mit einem
+  Ring; am Anfang ist heute gewählt, und ein anderer Monat beginnt ohne Wahl
+  (heute, wenn er es enthält, sonst sein 1.). Die Tage sind Knöpfe, auch für
+  die Tastatur. In einer Karte ab 900 px mit Leiste nimmt ein gewählter Tag
+  den Platz der Leiste ein: seine Überschrift, alle Termine des Tages mit
+  Zeit, Farbe, Symbol, Titel und Bildern (auch die des Alltags) und "Termin
+  hinzufügen" für diesen Tag. Antippen eines Termins öffnet ihn dort und
+  markiert seine Zeile; Zurück führt zum Tag und von dort zu heute und dem
+  nächsten Termin. Sonst (schmale Karte, `panel: off`, ein Kalender) steht
+  der gewählte Tag unter dem Monat, mit den Zeilen der Liste. Antippen der
+  Überschrift des Tages öffnet die Tagesansicht, wenn `views` sie enthält.
 - **Woche**: ein Zeitraster über sieben Tage von 0 bis 24 Uhr, der ganze
   Tag auf einmal. Jeder Termin ist ein Block in der Farbe seiner Terminart;
   überlappende Termine teilen sich die Spalte, eine Nacht erscheint in
