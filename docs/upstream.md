@@ -120,6 +120,39 @@ There is no external service. The upstreams are Home Assistant core and the
   - 16.0.0 also changes "this and future": it truncates the series with
     `UNTIL` and forks a copy with a new uid linked by `RELATED-TO`, instead
     of keeping the uid. Not relied on here.
+- **Measured 2026-12-31, ical 14.3.1 only** (a script on a daily
+  `COUNT=9` series 21:00 to 07:00 with one override on the third day, and
+  `tests/test_series.py`; 14.4.0, 15.0.0 and 16.0.0 could not be installed
+  in that run). How `EventStore` treats a series edit when one occurrence has
+  its own component (`RECURRENCE-ID`, no `RRULE`):
+  - **An edit without `recurrence_id` matches every component of the uid**,
+    the overrides too, and each match deletes all of them before it inserts
+    its copy. With one override only that override survives: after a title
+    change the file holds a single event with the override's times, and the
+    series is gone.
+  - **A new `RRULE` for the whole series is refused** ("Can't update single
+    instance with rrule"): `_apply_edit` checks a differing rule whenever the
+    range is `NONE`, also without `recurrence_id`.
+  - **"This and future" anchored on an override** matches only that override
+    (exact `RECURRENCE-ID`) and changes it alone, while the series is cut off
+    with `UNTIL` before it: every later night disappears.
+  - **"This and future" with a new start** keeps `COUNT` minus the
+    occurrences before the *new* start, not before the anchor: moving the
+    start later loses the last night. Its `DTEND` is the new start plus the
+    old duration; a given end is dropped.
+  - **"This and future" delete** only removes the override of the named
+    occurrence; later overrides stay as orphans that the timeline still
+    shows.
+  - **"All" after a "this and future" split** (two components with the same
+    uid, the second with `RECURRENCE-ID` and `RRULE`) keeps only the split-off
+    part's nights; the earlier ones disappear. Not handled here yet.
+  - The integration therefore takes the overrides out before every series
+    edit and decides itself what becomes of them, sets a new whole-series
+    `RRULE`, the `COUNT` and the end of a split-off part itself, and deletes
+    the overrides of a "this and future" delete (`series.py`, ADR-0004
+    amendment of 2026-12-31). It picks the series component the store
+    created by comparing the components before and after, so a fork with a
+    new uid (16.0.0) works the same way.
 
 ## Test harness
 
