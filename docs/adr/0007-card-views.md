@@ -51,3 +51,18 @@ dashboards (#32). The card is often used in pop-ups about 320 px wide.
   amendment here.
 - Out of scope, and not implied by this decision: drag and drop, creating
   an event by dragging, a print view.
+
+## Amendment 2026-12-31 (#73)
+
+For every card, also with one calendar:
+
+- **Month:** a tap on a day chooses that day instead of opening the day view.
+  Everything on the chosen day stands in the panel when it is at the side
+  (ADR-0009), else in a list below the month. The heading of that list opens
+  the day view if `views` has it. Without a choice today is the chosen day.
+- An event over several days is one bar across them, not a line per day.
+- **List and month** sum up the events of types with `daily_routine`
+  (ADR-0003): one row per day that opens in the list, one small line in the
+  month.
+
+Decided by: owner.

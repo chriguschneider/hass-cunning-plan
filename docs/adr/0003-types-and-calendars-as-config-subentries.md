@@ -38,3 +38,11 @@ them.
   reading: old events stay readable after a type changed.
 - Changing a key, or its meaning, breaks users' automations and needs a new
   ADR.
+
+## Amendment 2026-12-31 (#73)
+
+An event type has one more optional value, `daily_routine` (bool, default
+false): events of this type repeat nearly every day, such as school or
+getting up. The card sums them up in the month and in the list (ADR-0009);
+nothing else changes for them. A type stored without the value counts as
+false, no migration. Decided by: owner.

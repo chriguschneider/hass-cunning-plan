@@ -10,7 +10,7 @@ person, side by side, and the week becomes unreadable. The card also opens a
 form at once, although most taps only want to look. Pictures of the target:
 [wide](../images/design/wide.png), [event open](../images/design/event-open.png),
 [phone](../images/design/phone.png),
-[day and new event](../images/design/day-and-new-event.png).
+[new event](../images/design/new-event.png).
 
 ## Decision
 
@@ -59,3 +59,42 @@ form at once, although most taps only want to look. Pictures of the target:
 - Merging, columns and layout are pure helpers, tested in Node (ADR-0007).
 - People switched off and panel state live in the card element, not stored.
 - Still no build step and no runtime dependency (ADR-0006).
+
+## Amendment 2026-12-31 (#73)
+
+Pictures: [month](../images/design/month.png),
+[month on a phone](../images/design/month-phone.png),
+[day](../images/design/day.png), [list](../images/design/list.png),
+[opened event](../images/design/event-details.png).
+
+- **Merging needs the same shown time.** This replaces "5 minutes or more
+  away". Events that are linked, or have the same title, are one block only
+  if the start and end shown for them are the same to the minute: actual
+  times where there are any, else planned ones. Otherwise they stand apart.
+  - A skipped event and a foreign event have no actual times. They are
+    compared by the planned times, so neither separates a block.
+  - A typed event with a `source` still always absorbs its foreign copy.
+  - Different fields, description or place never separate.
+- **Day view:** no column per calendar. This replaces the "Day view" point.
+  The day is drawn like one day of the week, only wider: one common area,
+  overlapping events side by side, with the pictures. Columns get too narrow
+  with several people.
+- **Planned is an outline, happened is filled.** An event is drawn as an
+  outline until it takes place and filled from then on, in every view and in
+  cards with one calendar too. One shape per event, no second one for the
+  plan.
+- **Month:** lines with time and title in the colors of the people, below
+  them the daily routine as one small line (ADR-0007). In a narrow card thin
+  bars. The panel shows the chosen day with all its events, those of the
+  daily routine too; a tap on one shows the event, back leads to the day and
+  from there to today.
+- **List:** one row per event with the round icon in the colors of the
+  people, time, place or first field, and the pictures. A planned time that
+  differs from the actual one stands beside it in another color.
+- **Opened event:** what all share stands once on top. Below it one row per
+  person with only what differs; it opens and has its own Edit. What is empty
+  is left out. The reason of a skipped event stands at the very top. Place and
+  description are shown; `http` and `https` addresses in them are links,
+  built as elements and never as HTML.
+
+Decided by: owner.
