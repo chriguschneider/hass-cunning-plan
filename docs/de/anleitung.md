@@ -57,6 +57,10 @@ Kalender-Entität wie `calendar.alex` und erscheint im Kalender-Bereich. Dort
 kannst du Termine wie gewohnt verschieben und umbenennen; Terminart, Felder und
 Fortschritt bleiben erhalten.
 
+Ein Kalender kann ausserdem eine Person (eine `person`-Entität), eine Farbe und
+ein Symbol haben, alle optional. Sie werden im selben Formular gesetzt, auch beim
+Import, und an die Karte weitergegeben; ein geleertes Feld wird entfernt.
+
 ### Lokalen Kalender importieren
 
 Beim Hinzufügen eines Kalenders **Aus einem lokalen Kalender importieren**

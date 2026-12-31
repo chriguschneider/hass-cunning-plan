@@ -24,6 +24,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
     ColorRGBSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     IconSelector,
     ObjectSelector,
     ObjectSelectorConfig,
@@ -47,6 +49,7 @@ from .const import (
     CONF_KIND,
     CONF_NAME,
     CONF_OPTIONS,
+    CONF_PERSON,
     CONF_STORAGE_KEY,
     CONF_TYPES,
     DOMAIN,
@@ -326,7 +329,7 @@ class CalendarSubentryFlow(ConfigSubentryFlow):
                 )
             suggested: Mapping[str, Any] = user_input
         else:
-            suggested = subentry.data
+            suggested = _calendar_form_values(subentry.data)
         stored = [*subentry.data.get(CONF_TYPES, [])]
         if default := subentry.data.get(CONF_DEFAULT_TYPE):
             stored.append(default)
@@ -369,6 +372,11 @@ class CalendarSubentryFlow(ConfigSubentryFlow):
                         options=options, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
+                vol.Optional(CONF_PERSON): EntitySelector(
+                    EntitySelectorConfig(domain="person")
+                ),
+                vol.Optional(CONF_COLOR): ColorRGBSelector(),
+                vol.Optional(CONF_ICON): IconSelector(),
             }
         )
 
@@ -422,7 +430,19 @@ def _calendar_data(
     data: dict[str, Any] = {CONF_NAME: user_input[CONF_NAME].strip(), CONF_TYPES: types}
     if default:
         data[CONF_DEFAULT_TYPE] = default
+    # A cleared field is absent from the input and so from the data.
+    if person := user_input.get(CONF_PERSON):
+        data[CONF_PERSON] = person
+    if (color := user_input.get(CONF_COLOR)) is not None:
+        data[CONF_COLOR] = rgb_to_hex(color)
+    if icon := user_input.get(CONF_ICON):
+        data[CONF_ICON] = icon
     return data, {}
+
+
+def _calendar_form_values(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Stored calendar data as the form shows it: the color as RGB."""
+    return _event_type_form_values(data)
 
 
 def clean_fields(

@@ -355,6 +355,68 @@ async def test_add_calendar_minimal(
     assert result["data"] == {"name": "Sam", "types": []}
 
 
+async def test_add_calendar_with_person_color_and_icon(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    result = await _add(
+        hass,
+        entry,
+        SUBENTRY_CALENDAR,
+        {
+            "name": "Alex",
+            "person": "person.alex",
+            "color": [255, 136, 0],
+            "icon": "mdi:bed",
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(_subentry(entry, SUBENTRY_CALENDAR, "Alex").data) == {
+        "name": "Alex",
+        "types": [],
+        "person": "person.alex",
+        "color": "#ff8800",
+        "icon": "mdi:bed",
+    }
+
+
+async def test_reconfigure_calendar_shows_color_as_rgb_and_clears_fields(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    await _add(
+        hass,
+        entry,
+        SUBENTRY_CALENDAR,
+        {
+            "name": "Alex",
+            "person": "person.alex",
+            "color": [255, 136, 0],
+            "icon": "mdi:bed",
+        },
+    )
+    sub = _subentry(entry, SUBENTRY_CALENDAR, "Alex")
+
+    form = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_CALENDAR),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": sub.subentry_id},
+    )
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in form["data_schema"].schema
+        if key.description
+    }
+    assert suggested["person"] == "person.alex"
+    assert suggested["color"] == [255, 136, 0]
+    assert suggested["icon"] == "mdi:bed"
+
+    # A cleared field is missing from the submitted form.
+    result = await hass.config_entries.subentries.async_configure(
+        form["flow_id"], {"name": "Alex"}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert dict(entry.subentries[sub.subentry_id].data) == {"name": "Alex", "types": []}
+
+
 async def test_calendar_form_offers_types_by_name(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:

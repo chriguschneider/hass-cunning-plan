@@ -79,12 +79,18 @@
           "data": {
             "name": "Name",
             "types": "Allowed event types",
-            "default_type": "Default type"
+            "default_type": "Default type",
+            "person": "Person",
+            "color": "Color",
+            "icon": "Icon"
           },
           "data_description": {
             "name": "Name of the calendar entity.",
             "types": "Leave empty to allow every event type.",
-            "default_type": "Given to events you create in Home Assistant's calendar panel."
+            "default_type": "Given to events you create in Home Assistant's calendar panel.",
+            "person": "The person this calendar belongs to. The card shows their name and picture.",
+            "color": "Color of this calendar's events in the card.",
+            "icon": "Icon of this calendar in the card."
           }
         },
         "from_local": {
@@ -94,13 +100,19 @@
             "source": "Local Calendar",
             "name": "Name",
             "types": "Allowed event types",
-            "default_type": "Default type"
+            "default_type": "Default type",
+            "person": "Person",
+            "color": "Color",
+            "icon": "Icon"
           },
           "data_description": {
             "source": "The calendar to copy.",
             "name": "Name of the new calendar entity.",
             "types": "Leave empty to allow every event type.",
-            "default_type": "Given to every imported event. Leave empty to import them untyped."
+            "default_type": "Given to every imported event. Leave empty to import them untyped.",
+            "person": "The person this calendar belongs to. The card shows their name and picture.",
+            "color": "Color of this calendar's events in the card.",
+            "icon": "Icon of this calendar in the card."
           }
         },
         "reconfigure": {
@@ -109,12 +121,18 @@
           "data": {
             "name": "Name",
             "types": "Allowed event types",
-            "default_type": "Default type"
+            "default_type": "Default type",
+            "person": "Person",
+            "color": "Color",
+            "icon": "Icon"
           },
           "data_description": {
             "name": "Name of the calendar entity.",
             "types": "Leave empty to allow every event type.",
-            "default_type": "Given to events you create in Home Assistant's calendar panel."
+            "default_type": "Given to events you create in Home Assistant's calendar panel.",
+            "person": "The person this calendar belongs to. The card shows their name and picture.",
+            "color": "Color of this calendar's events in the card.",
+            "icon": "Icon of this calendar in the card."
           }
         }
       },

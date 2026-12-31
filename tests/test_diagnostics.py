@@ -28,7 +28,13 @@ async def test_diagnostics_carry_counts_not_names(
     hass.config_entries.async_add_subentry(
         config_entry,
         ConfigSubentry(
-            data=MappingProxyType({"name": PRIVATE}),
+            data=MappingProxyType(
+                {
+                    "name": PRIVATE,
+                    "person": "person.private_alex",
+                    "color": "#12ab34",
+                }
+            ),
             subentry_type="calendar",
             title=PRIVATE,
             unique_id=None,
@@ -57,5 +63,14 @@ async def test_diagnostics_carry_counts_not_names(
 
     assert result["subentries"] == {"calendar": 1}
     dumped = json.dumps(result)
-    for private in (PRIVATE, EVENT_TEXT, FIELD_VALUE, "21:17", "06:43", "2027"):
+    for private in (
+        PRIVATE,
+        "person.private_alex",
+        "12ab34",
+        EVENT_TEXT,
+        FIELD_VALUE,
+        "21:17",
+        "06:43",
+        "2027",
+    ):
         assert private not in dumped

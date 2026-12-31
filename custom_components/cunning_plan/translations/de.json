@@ -79,12 +79,18 @@
           "data": {
             "name": "Name",
             "types": "Erlaubte Terminarten",
-            "default_type": "Standard-Terminart"
+            "default_type": "Standard-Terminart",
+            "person": "Person",
+            "color": "Farbe",
+            "icon": "Symbol"
           },
           "data_description": {
             "name": "Name der Kalender-Entität.",
             "types": "Leer lassen, um alle Terminarten zu erlauben.",
-            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst."
+            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst.",
+            "person": "Die Person, zu der dieser Kalender gehört. Die Karte zeigt ihren Namen und ihr Bild.",
+            "color": "Farbe der Termine dieses Kalenders in der Karte.",
+            "icon": "Symbol dieses Kalenders in der Karte."
           }
         },
         "from_local": {
@@ -94,13 +100,19 @@
             "source": "Lokaler Kalender",
             "name": "Name",
             "types": "Erlaubte Terminarten",
-            "default_type": "Standard-Terminart"
+            "default_type": "Standard-Terminart",
+            "person": "Person",
+            "color": "Farbe",
+            "icon": "Symbol"
           },
           "data_description": {
             "source": "Der Kalender, der kopiert wird.",
             "name": "Name der neuen Kalender-Entität.",
             "types": "Leer lassen, um alle Terminarten zu erlauben.",
-            "default_type": "Bekommt jeder importierte Termin. Leer lassen, um sie ohne Terminart zu importieren."
+            "default_type": "Bekommt jeder importierte Termin. Leer lassen, um sie ohne Terminart zu importieren.",
+            "person": "Die Person, zu der dieser Kalender gehört. Die Karte zeigt ihren Namen und ihr Bild.",
+            "color": "Farbe der Termine dieses Kalenders in der Karte.",
+            "icon": "Symbol dieses Kalenders in der Karte."
           }
         },
         "reconfigure": {
@@ -109,12 +121,18 @@
           "data": {
             "name": "Name",
             "types": "Erlaubte Terminarten",
-            "default_type": "Standard-Terminart"
+            "default_type": "Standard-Terminart",
+            "person": "Person",
+            "color": "Farbe",
+            "icon": "Symbol"
           },
           "data_description": {
             "name": "Name der Kalender-Entität.",
             "types": "Leer lassen, um alle Terminarten zu erlauben.",
-            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst."
+            "default_type": "Bekommen Termine, die du im Kalender von Home Assistant anlegst.",
+            "person": "Die Person, zu der dieser Kalender gehört. Die Karte zeigt ihren Namen und ihr Bild.",
+            "color": "Farbe der Termine dieses Kalenders in der Karte.",
+            "icon": "Symbol dieses Kalenders in der Karte."
           }
         }
       },

@@ -105,6 +105,10 @@ Assistant's own calendar panel. Each calendar becomes a calendar entity,
 such as `calendar.alex`, and shows up in the calendar panel where you can
 drag and rename events as usual; type, fields and progress are kept.
 
+A calendar can also have a person (a `person` entity), a color and an icon,
+all optional. They are set in the same form, also when importing, and are
+passed on to the card; clear a field to remove it.
+
 ### Import a Local Calendar
 
 When adding a calendar choose **Import from a Local Calendar**, pick one of

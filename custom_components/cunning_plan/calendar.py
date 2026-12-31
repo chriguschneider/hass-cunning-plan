@@ -34,8 +34,11 @@ from ical.types import Range, Recur
 from . import CunningPlanConfigEntry
 from .const import (
     ATTR_REVISION,
+    CONF_COLOR,
     CONF_DEFAULT_TYPE,
+    CONF_ICON,
     CONF_NAME,
+    CONF_PERSON,
     CONF_TYPES,
     DATA_ENTITIES,
     DOMAIN,
@@ -121,6 +124,9 @@ class CunningPlanEntity(CalendarEntity):
         self._subentry_id = subentry.subentry_id
         self._default_type: str | None = subentry.data.get(CONF_DEFAULT_TYPE)
         self._allowed_types: list[str] = list(subentry.data.get(CONF_TYPES) or [])
+        self._person: str | None = subentry.data.get(CONF_PERSON)
+        self._color: str | None = subentry.data.get(CONF_COLOR)
+        self._icon: str | None = subentry.data.get(CONF_ICON)
         self._store = store
         self._timeline: Timeline | None = None
         self._wall_clock: WallClock | None = None
@@ -286,6 +292,21 @@ class CunningPlanEntity(CalendarEntity):
     def default_type(self) -> str | None:
         """Key of the type given to events that name none."""
         return self._default_type
+
+    @property
+    def person(self) -> str | None:
+        """Entity id of the calendar's person, if any."""
+        return self._person
+
+    @property
+    def color(self) -> str | None:
+        """Hex color of the calendar, if any."""
+        return self._color
+
+    @property
+    def icon_name(self) -> str | None:
+        """Icon chosen for the calendar, if any (the entity's own icon is unset)."""
+        return self._icon
 
     def stored_metadata(self, uid: str, recurrence_id: str | None) -> Metadata | None:
         """Return the metadata an edit of uid/recurrence_id starts from.
