@@ -135,6 +135,27 @@ export const TEXTS = {
     duration_minutes: '{minutes} min',
     duration_hours: '{hours} h',
     duration_hours_minutes: '{hours} h {minutes} min',
+    close: 'Close',
+    edit: 'Edit',
+    undo_skip: 'Undo skip',
+    for_everyone: '{action} for everyone',
+    more_actions: 'More actions',
+    details_repeat: 'Repeats',
+    details_location: 'Place',
+    details_state: 'State',
+    plan_planned: 'Planned',
+    plan_actual: 'Actual',
+    started_late: 'started {duration} late',
+    started_early: 'started {duration} early',
+    ended_late: 'ended {duration} late',
+    ended_early: 'ended {duration} early',
+    linked_with: 'Linked with {calendar}',
+    linked: 'Linked',
+    unlink: 'Unlink',
+    same_time: 'Same time in {calendar}: {title}. Same event?',
+    link_them: 'Link them',
+    times_from: 'The times come from {calendar} and cannot be changed here: {range}',
+    failed_in: 'Not changed in {calendar}: {error}',
   },
   de: {
     planned: 'Geplant',
@@ -221,6 +242,27 @@ export const TEXTS = {
     duration_minutes: '{minutes} Min.',
     duration_hours: '{hours} Std.',
     duration_hours_minutes: '{hours} Std. {minutes} Min.',
+    close: 'Schließen',
+    edit: 'Bearbeiten',
+    undo_skip: 'Überspringen rückgängig',
+    for_everyone: '{action} für alle',
+    more_actions: 'Weitere Aktionen',
+    details_repeat: 'Wiederholung',
+    details_location: 'Ort',
+    details_state: 'Stand',
+    plan_planned: 'Geplant',
+    plan_actual: 'Tatsächlich',
+    started_late: '{duration} später begonnen',
+    started_early: '{duration} früher begonnen',
+    ended_late: '{duration} später beendet',
+    ended_early: '{duration} früher beendet',
+    linked_with: 'Verknüpft mit {calendar}',
+    linked: 'Verknüpft',
+    unlink: 'Verknüpfung lösen',
+    same_time: 'Gleiche Zeit in {calendar}: {title}. Derselbe Termin?',
+    link_them: 'Verknüpfen',
+    times_from: 'Die Zeiten kommen aus {calendar} und können hier nicht geändert werden: {range}',
+    failed_in: 'In {calendar} nicht geändert: {error}',
   },
 };
 
@@ -531,6 +573,7 @@ export function normalizeEvent(raw, entity, timeZone) {
     plannedStart: parseTime(raw.planned_start, timeZone)?.date ?? null,
     plannedEnd: parseTime(raw.planned_end, timeZone)?.date ?? null,
     description: raw.description ?? '',
+    location: typeof raw.location === 'string' ? raw.location : '',
     rrule: raw.rrule || null,
     // ADR-0008: the foreign event that leads, or the id shared by linked
     // events of typed calendars.
@@ -1090,6 +1133,9 @@ export function eventView(event, ctx) {
     fields,
     ended: event.end <= ctx.now,
     editable: Boolean(event.uid) && canControl(ctx.calendars, event.entity),
+    // Every shown event opens: a read-only one shows its details without
+    // actions (issue #65).
+    openable: event.index != null,
     index: event.index ?? null,
   };
 }
@@ -1108,7 +1154,7 @@ function el(doc, tag, className, text) {
 export function renderEvent(doc, view) {
   const row = el(doc, 'div', 'event');
   if (view.state) row.setAttribute('data-progress', view.state);
-  if (view.editable && view.index != null) {
+  if (view.openable) {
     row.setAttribute('data-index', String(view.index));
     row.setAttribute('role', 'button');
     row.setAttribute('tabindex', '0');
@@ -1242,7 +1288,7 @@ function markEvent(node, view) {
   const label = eventLabel(view);
   node.setAttribute('title', label);
   node.setAttribute('aria-label', label);
-  if (view.editable && view.index != null) {
+  if (view.openable) {
     node.setAttribute('data-index', String(view.index));
     node.setAttribute('role', 'button');
     node.setAttribute('tabindex', '0');
@@ -1661,6 +1707,652 @@ function renderMiniMonth(doc, model, ctx) {
     box.appendChild(row);
   }
   return box;
+}
+
+// --- Opened event --------------------------------------------------------
+// ADR-0009 with its amendment of 2026-12-31 (issue #65): a tap shows the
+// event; editing, skipping and linking start from there, for everyone or for
+// one person. In the panel when it stands at the side, else as a sheet.
+
+// Only these addresses become links; any other scheme stays plain text.
+const URL_PATTERN = /https?:\/\/[^\s<>"]+/gi;
+// Punctuation after an address ends the sentence, not the address.
+const URL_TRAILING = /[.,;:!?'"]+$/;
+const URL_BRACKETS = { ')': '(', ']': '[', '}': '{' };
+// Longer addresses are cut in the display; the link keeps all of it.
+export const LINK_TEXT_MAX = 40;
+
+const countOf = (text, char) => text.split(char).length - 1;
+
+function trimUrl(url) {
+  let result = url;
+  for (;;) {
+    let next = result.replace(URL_TRAILING, '');
+    const open = URL_BRACKETS[next.at(-1)];
+    // A closing bracket without its opening one belongs to the text around.
+    if (open && countOf(next, next.at(-1)) > countOf(next, open)) next = next.slice(0, -1);
+    if (next === result) return result;
+    result = next;
+  }
+}
+
+function safeHref(url) {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A text split into plain pieces `{text}` and links `{text, href}`. Only
+ * `http://` and `https://` addresses become links; `text` of a link is the
+ * address as written, cut to LINK_TEXT_MAX characters.
+ */
+export function linkParts(value) {
+  const text = String(value ?? '');
+  const parts = [];
+  let last = 0;
+  const plain = (end) => {
+    if (end > last) parts.push({ text: text.slice(last, end) });
+  };
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const url = trimUrl(match[0]);
+    const href = safeHref(url);
+    if (!href) continue;
+    plain(match.index);
+    const shown = url.length > LINK_TEXT_MAX ? `${url.slice(0, LINK_TEXT_MAX - 1)}…` : url;
+    parts.push({ text: shown, href, title: url });
+    last = match.index + url.length;
+  }
+  plain(text.length);
+  return parts;
+}
+
+/** A text with its addresses as links, built from elements, never as HTML. */
+export function renderLinkedText(doc, value, className = 'value') {
+  const box = el(doc, 'span', className);
+  for (const part of linkParts(value)) {
+    if (!part.href) {
+      box.appendChild(el(doc, 'span', '', part.text));
+      continue;
+    }
+    const link = el(doc, 'a', 'link', part.text);
+    link.setAttribute('href', part.href);
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+    link.setAttribute('title', part.title);
+    box.appendChild(link);
+  }
+  return box;
+}
+
+/**
+ * How what happened differs from the plan, in words: "started 20 min late,
+ * ended 10 min early". Only a difference of PLAN_DIFFERENCE_MS or more counts.
+ */
+export function planDifferenceText(event, lang) {
+  const parts = [];
+  const add = (actual, planned, late, early) => {
+    if (!planned) return;
+    const diff = actual - planned;
+    if (Math.abs(diff) < PLAN_DIFFERENCE_MS) return;
+    parts.push(t(lang, diff > 0 ? late : early, { duration: durationText(Math.abs(diff), lang) }));
+  };
+  add(event.start, event.plannedStart, 'started_late', 'started_early');
+  add(event.end, event.plannedEnd, 'ended_late', 'ended_early');
+  const text = parts.join(', ');
+  return text && text[0].toLocaleUpperCase() + text.slice(1);
+}
+
+/**
+ * The plan and what happened as two bars on one scale, from the earlier
+ * start to the later end: `left` and `width` in percent. Real instants, so
+ * a night across midnight is one stretch.
+ */
+export function planBars(event) {
+  const planned = [event.plannedStart ?? event.start, event.plannedEnd ?? event.end];
+  const actual = [event.start, event.end];
+  const from = Math.min(planned[0], actual[0]);
+  const span = Math.max(planned[1], actual[1]) - from || 1;
+  const bar = ([start, end]) => ({ left: ((start - from) / span) * 100, width: (Math.max(0, end - start) / span) * 100 });
+  return { planned: bar(planned), actual: bar(actual) };
+}
+
+const typedIn = (ctx, event) => ctx.looks?.[event.entity]?.typed ?? true;
+
+/** The name of a calendar: of its person, its own, or its entity's. */
+export function calendarName(entity, ctx) {
+  return (
+    ctx.looks?.[entity]?.name ||
+    ctx.calendars?.[entity]?.name ||
+    ctx.hass?.states?.[entity]?.attributes?.friendly_name ||
+    entity
+  );
+}
+
+function repeatText(event, ctx) {
+  if (!event.rrule) return '';
+  const rule = parseRrule(event.rrule);
+  if (rule.repeat === 'daily') return t(ctx.lang, 'repeat_daily');
+  if (rule.repeat === 'weekly') {
+    const names = weekdayOptions(ctx.locale)
+      .filter((day) => rule.weekdays.includes(day.value))
+      .map((day) => day.label);
+    return `${t(ctx.lang, 'repeat_weekly')}: ${names.join(', ')}`;
+  }
+  return event.rrule;
+}
+
+// Field kinds whose values are free text and may hold addresses.
+const PLAIN_KINDS = new Set(['person', 'area', 'choice']);
+
+/** What one event shows below its title, in order, each with a `key` to compare by. */
+function entriesOf(event, ctx) {
+  const lang = ctx.lang;
+  const type = typeInfo(event, ctx.types);
+  const entries = [];
+  const repeat = repeatText(event, ctx);
+  if (repeat) entries.push({ key: 'repeat', label: t(lang, 'details_repeat'), value: repeat });
+  if (event.location) entries.push({ key: 'location', label: t(lang, 'details_location'), value: event.location, links: true });
+  for (const field of fieldEntries(event, type.def, ctx.hass)) {
+    const kind = type.def?.fields?.find((f) => f.key === field.key)?.kind;
+    entries.push({ key: `field:${field.key}`, label: field.label, value: field.value, links: !PLAIN_KINDS.has(kind) });
+  }
+  if (event.description) {
+    entries.push({ key: 'description', label: t(lang, 'form_description'), value: event.description, links: true });
+  }
+  const state = progressState(event, ctx.now, type.def);
+  // Skipped is said at the top or as a chip, not once more as a state.
+  if (state && state !== 'skipped') {
+    entries.push({ key: 'state', label: t(lang, 'details_state'), value: t(lang, state), typedOnly: true });
+  }
+  return entries;
+}
+
+/** The typed members of a shown event the user may change: who an action is for. */
+export function eventTargets(event, ctx) {
+  return membersOf(event).filter((m) => m.uid && typedIn(ctx, m) && canControl(ctx.calendars, m.entity));
+}
+
+/** Which of `targets` an action applies to. Edit and delete apply to all. */
+export function actionTargets(action, targets, now, types) {
+  return targets.filter((target) => {
+    if (action === 'undo') return target.progress === 'skipped';
+    if (action === 'start' || action === 'finish' || action === 'skip') {
+      return lifecycleActions(target, now, types?.[target.type]).includes(action);
+    }
+    return true;
+  });
+}
+
+/**
+ * The actions of an opened event for `targets`, as far as today's rules
+ * allow them: the first two stand as buttons, the rest behind "⋯". For a
+ * skipped event Undo skip comes first.
+ */
+export function detailActions(targets, now, types) {
+  if (!targets.length) return { buttons: [], menu: [] };
+  const can = (action) => actionTargets(action, targets, now, types).length > 0;
+  const progress = ['start', 'finish', 'skip'].filter(can);
+  const undo = can('undo') ? ['undo'] : [];
+  const allSkipped = targets.every((target) => target.progress === 'skipped');
+  const list = allSkipped ? [...undo, 'edit', ...progress, 'delete'] : ['edit', ...progress, ...undo, 'delete'];
+  return { buttons: list.slice(0, 2), menu: list.slice(2) };
+}
+
+/**
+ * The calls of an action, one per target and calendar. Start and finish pass
+ * the same `time` to each, so the events stay together; `data` and `scope`
+ * are those of an edit or a deletion.
+ */
+export function actionCalls(action, targets, { time, reason, data = {}, scope = null } = {}) {
+  return targets.map((target) => {
+    const one = { uid: target.uid };
+    if (target.recurrenceId) one.recurrence_id = target.recurrenceId;
+    switch (action) {
+      case 'start':
+      case 'finish':
+        return { entity: target.entity, service: `${action}_event`, data: time ? { ...one, time } : one };
+      case 'skip': {
+        const text = clean(reason);
+        return { entity: target.entity, service: 'skip_event', data: text ? { ...one, reason: text } : one };
+      }
+      case 'undo':
+        return { entity: target.entity, service: 'update_event', data: { ...one, progress: 'planned' } };
+      case 'delete':
+        return { entity: target.entity, service: 'delete_event', data: withScope({}, target, scope) };
+      default:
+        return { entity: target.entity, service: 'update_event', data: withScope(data, target, scope) };
+    }
+  });
+}
+
+/** True when an event of another calendar names `event` as its `source`. */
+function isSourceOf(event, all) {
+  return all.some(
+    (other) =>
+      other.source &&
+      other.source.calendar === event.entity &&
+      other.source.uid === event.uid &&
+      (other.source.recurrence_id == null || other.source.recurrence_id === event.recurrenceId),
+  );
+}
+
+/**
+ * The events an opened one may be linked with: of another shown calendar, at
+ * exactly the same planned time, under another title, and neither linked yet.
+ * Each comes with the call; a series links the whole series.
+ */
+export function linkOffers(event, ctx) {
+  const all = ctx.all ?? [];
+  const lead = event;
+  const members = membersOf(event);
+  if (!lead.uid || !typedIn(ctx, lead) || !canControl(ctx.calendars, lead.entity)) return [];
+  if (members.some((m) => m.source || m.group || isSourceOf(m, all))) return [];
+  const entities = new Set(members.map((m) => m.entity));
+  const key = plannedKey(lead);
+  const title = mergeTitle(lead);
+  return all
+    .filter(
+      (other) =>
+        other.uid &&
+        !entities.has(other.entity) &&
+        other.allDay === lead.allDay &&
+        plannedKey(other) === key &&
+        mergeTitle(other) !== title &&
+        !other.source &&
+        !other.group &&
+        !isSourceOf(other, all) &&
+        (!typedIn(ctx, other) || canControl(ctx.calendars, other.entity)),
+    )
+    .map((other) => {
+      const data = { uid: lead.uid, with_calendar: other.entity, with_uid: other.uid };
+      // An occurrence of a series links the whole series (ADR-0008: without
+      // recurrence_id); a single event links the one occurrence it meets.
+      if (!lead.recurrenceId && other.recurrenceId) data.with_recurrence_id = other.recurrenceId;
+      return {
+        text: t(ctx.lang, 'same_time', { calendar: calendarName(other.entity, ctx), title: other.summary }),
+        call: { entity: lead.entity, service: 'link_event', data },
+      };
+    });
+}
+
+/** What the links of an opened event say, each with the call that undoes it. */
+function linksOf(members, ctx, several) {
+  const all = ctx.all ?? members;
+  const links = [];
+  for (const member of members) {
+    if (!typedIn(ctx, member) || (!member.source && !member.group)) continue;
+    let text;
+    if (member.source) {
+      text = t(ctx.lang, 'linked_with', { calendar: calendarName(member.source.calendar, ctx) });
+    } else {
+      const names = [
+        ...new Set(
+          [...all, ...members]
+            .filter((other) => other.group === member.group && other.entity !== member.entity)
+            .map((other) => calendarName(other.entity, ctx)),
+        ),
+      ];
+      text = names.length ? t(ctx.lang, 'linked_with', { calendar: names.join(', ') }) : t(ctx.lang, 'linked');
+    }
+    if (several) text = `${calendarName(member.entity, ctx)}: ${text}`;
+    const data = { uid: member.uid };
+    // A link to one occurrence is undone for that one; else for the series.
+    if (member.source?.recurrence_id != null && member.recurrenceId) data.recurrence_id = member.recurrenceId;
+    const call =
+      member.uid && canControl(ctx.calendars, member.entity)
+        ? { entity: member.entity, service: 'unlink_event', data }
+        : null;
+    links.push({ text, call });
+  }
+  return links;
+}
+
+const entryText = (entry) => (entry.label ? `${entry.label}: ${entry.value}` : entry.value);
+
+/**
+ * Everything the opened event shows, as plain data. `state.expanded` holds the
+ * entities of the person rows that are open. What all members share stands
+ * once in `common`; each person's row has only what differs. With one member
+ * there are no rows. What is empty is left out.
+ */
+export function eventDetails(event, ctx, state = {}) {
+  const lang = ctx.lang;
+  const view = eventView(event, ctx);
+  const members = membersOf(event);
+  const typedMembers = members.filter((m) => typedIn(ctx, m));
+  const several = members.length > 1;
+  const expanded = state.expanded ?? new Set();
+
+  const date = dayFormat(ctx, { weekday: 'long', day: 'numeric', month: 'long' }).format(utcDate(event.startDay));
+  const time = event.allDay ? t(lang, 'all_day') : formatRange(event.start, event.end, ctx);
+
+  const allSkipped = typedMembers.length > 0 && typedMembers.every((m) => m.progress === 'skipped');
+  const skipped = allSkipped
+    ? { text: t(lang, 'skipped'), reasons: [...new Set(typedMembers.map((m) => m.reason).filter(Boolean))] }
+    : null;
+
+  let plan = null;
+  const progress = progressState(event, ctx.now, typeInfo(event, ctx.types).def);
+  if (['running', 'overrun', 'done'].includes(progress) && !event.allDay && planDiffers(event)) {
+    plan = {
+      planned: formatRange(event.plannedStart ?? event.start, event.plannedEnd ?? event.end, ctx),
+      actual: formatRange(event.start, event.end, ctx),
+      difference: planDifferenceText(event, lang),
+      bars: planBars(event),
+    };
+  }
+
+  const lists = members.map((m) => entriesOf(m, ctx));
+  const keys = [...new Set(lists.flat().map((entry) => entry.key))];
+  const common = [];
+  const differs = members.map(() => []);
+  for (const key of keys) {
+    const found = lists.map((list) => list.find((entry) => entry.key === key));
+    const first = found.find(Boolean);
+    // The state of a foreign calendar's event is unknown, not different.
+    const relevant = members.map((m, i) => i).filter((i) => !first.typedOnly || typedIn(ctx, members[i]));
+    const values = relevant.map((i) => found[i]?.value ?? '');
+    if (values.every((value) => value === values[0])) {
+      if (values[0]) common.push(first);
+      continue;
+    }
+    for (const i of relevant) if (found[i]) differs[i].push(found[i]);
+  }
+
+  const targets = eventTargets(event, ctx);
+  const rows = several
+    ? members.map((member, i) => {
+        const look = ctx.looks?.[member.entity] ?? {};
+        const items = [];
+        if (mergeTitle(member) !== mergeTitle(event) && member.summary) items.push({ value: member.summary, title: true });
+        if (!member.allDay && plannedKey(member) !== plannedKey(event)) {
+          const range = formatRange(member.plannedStart ?? member.start, member.plannedEnd ?? member.end, ctx);
+          items.push({ value: t(lang, 'planned_range', { range }) });
+        }
+        items.push(...differs[i]);
+        const memberSkipped = member.progress === 'skipped';
+        const mine = targets.includes(member);
+        const actions = mine ? (memberSkipped ? ['edit', 'undo'] : ['edit']) : [];
+        return {
+          entity: member.entity,
+          name: look.name || calendarName(member.entity, ctx),
+          picture: look.picture ?? null,
+          initial: look.initial ?? '',
+          icon: look.icon || DEFAULT_CALENDAR_ICON,
+          color: look.color ?? null,
+          skipped: memberSkipped,
+          reason: memberSkipped && !allSkipped ? member.reason || '' : '',
+          summary: items.length ? entryText(items[0]) : '',
+          more: items.slice(1),
+          expanded: expanded.has(member.entity),
+          actions,
+        };
+      })
+    : [];
+
+  const readOnly = !targets.length;
+  return {
+    index: event.index ?? null,
+    title: view.title,
+    icon: view.icon,
+    color: view.color,
+    bands: view.bands,
+    date,
+    time,
+    skipped,
+    plan,
+    common: several ? common : lists[0],
+    rows,
+    links: linksOf(typedMembers, ctx, several).map((link) => (readOnly ? { ...link, call: null } : link)),
+    offers: readOnly ? [] : linkOffers(event, ctx),
+    actions: detailActions(targets, ctx.now, ctx.types),
+    everyone: targets.length > 1,
+  };
+}
+
+/** The label of an action button; with several people the common ones say "for everyone". */
+export function actionLabel(action, lang, everyone = false) {
+  const key = { edit: 'edit', start: 'start_now', finish: 'finish_now', skip: 'skip', undo: 'undo_skip', delete: 'delete' }[
+    action
+  ];
+  const text = t(lang, key);
+  return everyone ? t(lang, 'for_everyone', { action: text }) : text;
+}
+
+export const DETAILS_MENU_ID = 'details-menu';
+
+function actionButton(doc, action, label, target) {
+  const button = el(doc, 'button', `details-action ${action}`, label);
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-act', 'action');
+  button.setAttribute('data-action', action);
+  button.setAttribute('data-target', target);
+  button.setAttribute('data-focus', `action:${target}:${action}`);
+  return button;
+}
+
+function entryList(doc, entries) {
+  const list = el(doc, 'div', 'details-entries');
+  for (const entry of entries) {
+    const row = el(doc, 'div', 'details-entry');
+    if (entry.label) row.appendChild(el(doc, 'span', 'label', entry.label));
+    row.appendChild(entry.links ? renderLinkedText(doc, entry.value) : el(doc, 'span', 'value', entry.value));
+    list.appendChild(row);
+  }
+  return list;
+}
+
+/**
+ * The opened event as nodes. `model` comes from eventDetails, with `menuOpen`,
+ * `busy` and `error` of the card. Every control is a real button whose
+ * `data-act` says what it does and `data-focus` names it for a redraw.
+ */
+export function renderDetails(doc, model, ctx) {
+  const lang = ctx.lang;
+  const box = el(doc, 'div', 'details');
+  if (model.color) box.style.setProperty?.('--event-color', model.color);
+
+  const head = el(doc, 'div', 'details-head');
+  const back = el(doc, 'button', 'details-back');
+  back.setAttribute('type', 'button');
+  back.setAttribute('data-act', 'close');
+  back.setAttribute('data-focus', 'details-close');
+  back.setAttribute('aria-label', t(lang, model.sheet ? 'close' : 'back'));
+  back.setAttribute('title', t(lang, model.sheet ? 'close' : 'back'));
+  const arrow = el(doc, 'ha-icon');
+  arrow.setAttribute('icon', model.sheet ? 'mdi:close' : 'mdi:arrow-left');
+  back.appendChild(arrow);
+  head.appendChild(back);
+  const title = el(doc, 'div', 'details-title');
+  const icon = el(doc, 'ha-icon', 'details-icon');
+  icon.setAttribute('icon', model.icon);
+  title.appendChild(icon);
+  title.appendChild(el(doc, 'span', 'details-name', model.title));
+  head.appendChild(title);
+  box.appendChild(head);
+  box.appendChild(el(doc, 'div', 'details-when', `${model.date} · ${model.time}`));
+
+  if (model.skipped) {
+    const skipped = el(doc, 'div', 'details-skipped');
+    skipped.appendChild(el(doc, 'span', 'chip-skipped', model.skipped.text));
+    for (const reason of model.skipped.reasons) skipped.appendChild(renderLinkedText(doc, reason, 'reason'));
+    box.appendChild(skipped);
+  }
+
+  if (model.plan) {
+    const plan = el(doc, 'div', 'details-plan');
+    for (const [kind, label] of [
+      ['planned', 'plan_planned'],
+      ['actual', 'plan_actual'],
+    ]) {
+      const line = el(doc, 'div', `plan-line ${kind}`);
+      line.appendChild(el(doc, 'span', 'plan-label', t(lang, label)));
+      line.appendChild(el(doc, 'span', 'plan-range', model.plan[kind]));
+      const track = el(doc, 'span', 'plan-track');
+      track.setAttribute('aria-hidden', 'true');
+      const bar = el(doc, 'span', `plan-bar ${kind}`);
+      bar.style.left = `${model.plan.bars[kind].left.toFixed(2)}%`;
+      bar.style.width = `${model.plan.bars[kind].width.toFixed(2)}%`;
+      track.appendChild(bar);
+      line.appendChild(track);
+      plan.appendChild(line);
+    }
+    if (model.plan.difference) plan.appendChild(el(doc, 'div', 'plan-difference', model.plan.difference));
+    box.appendChild(plan);
+  }
+
+  if (model.common.length) box.appendChild(entryList(doc, model.common));
+
+  if (model.rows.length) {
+    const people = el(doc, 'div', 'details-people');
+    for (const row of model.rows) {
+      const item = el(doc, 'div', 'person-row');
+      const toggle = el(doc, 'button', 'person-toggle');
+      const moreId = `person-more-${row.entity}`;
+      toggle.setAttribute('type', 'button');
+      toggle.setAttribute('data-act', 'row');
+      toggle.setAttribute('data-entity', row.entity);
+      toggle.setAttribute('data-focus', `row:${row.entity}`);
+      toggle.setAttribute('aria-expanded', String(row.expanded));
+      toggle.setAttribute('aria-controls', moreId);
+      toggle.style.setProperty?.('--calendar-color', row.color);
+      toggle.appendChild(avatar(doc, row));
+      const text = el(doc, 'span', 'person-text');
+      text.appendChild(el(doc, 'span', 'person-name', row.name));
+      if (row.summary) text.appendChild(el(doc, 'span', 'person-summary', row.summary));
+      toggle.appendChild(text);
+      if (row.skipped) toggle.appendChild(el(doc, 'span', 'chip-skipped', t(lang, 'skipped')));
+      const chevron = el(doc, 'ha-icon', 'chevron');
+      chevron.setAttribute('icon', row.expanded ? 'mdi:chevron-up' : 'mdi:chevron-down');
+      toggle.appendChild(chevron);
+      item.appendChild(toggle);
+      const more = el(doc, 'div', 'person-more');
+      more.setAttribute('id', moreId);
+      more.hidden = !row.expanded;
+      if (row.expanded) {
+        if (row.more.length) {
+          more.appendChild(entryList(doc, row.more.map((entry) => (entry.title ? { value: entry.value } : entry))));
+        }
+        if (row.reason) more.appendChild(renderLinkedText(doc, t(lang, 'skipped_reason', { reason: row.reason }), 'reason'));
+        if (row.actions.length) {
+          const actions = el(doc, 'div', 'person-actions');
+          for (const action of row.actions) actions.appendChild(actionButton(doc, action, actionLabel(action, lang), row.entity));
+          more.appendChild(actions);
+        }
+      }
+      item.appendChild(more);
+      people.appendChild(item);
+    }
+    box.appendChild(people);
+  }
+
+  const notes = [...model.links.map((link, i) => ({ ...link, act: 'unlink', i, label: 'unlink' }))];
+  notes.push(...model.offers.map((offer, i) => ({ ...offer, act: 'link', i, label: 'link_them' })));
+  if (notes.length) {
+    const links = el(doc, 'div', 'details-links');
+    for (const note of notes) {
+      const line = el(doc, 'div', 'details-link');
+      line.appendChild(el(doc, 'span', 'link-text', note.text));
+      if (note.call) {
+        const button = el(doc, 'button', 'details-action', t(lang, note.label));
+        button.setAttribute('type', 'button');
+        button.setAttribute('data-act', note.act);
+        button.setAttribute('data-i', String(note.i));
+        button.setAttribute('data-focus', `${note.act}:${note.i}`);
+        line.appendChild(button);
+      }
+      links.appendChild(line);
+    }
+    box.appendChild(links);
+  }
+
+  if (model.error) {
+    const error = el(doc, 'div', 'error', model.error);
+    error.setAttribute('role', 'alert');
+    box.appendChild(error);
+  }
+
+  const { buttons, menu } = model.actions;
+  if (buttons.length) {
+    const bar = el(doc, 'div', 'details-actions');
+    for (const action of buttons) bar.appendChild(actionButton(doc, action, actionLabel(action, lang, model.everyone), 'all'));
+    if (menu.length) {
+      const toggle = el(doc, 'button', 'details-action details-more', '⋯');
+      toggle.setAttribute('type', 'button');
+      toggle.setAttribute('data-act', 'menu');
+      toggle.setAttribute('data-focus', 'menu');
+      toggle.setAttribute('aria-label', t(lang, 'more_actions'));
+      toggle.setAttribute('title', t(lang, 'more_actions'));
+      toggle.setAttribute('aria-expanded', String(Boolean(model.menuOpen)));
+      toggle.setAttribute('aria-controls', DETAILS_MENU_ID);
+      bar.appendChild(toggle);
+    }
+    box.appendChild(bar);
+    if (menu.length) {
+      const list = el(doc, 'div', 'details-menu');
+      list.setAttribute('id', DETAILS_MENU_ID);
+      list.hidden = !model.menuOpen;
+      if (model.menuOpen) {
+        for (const action of menu) list.appendChild(actionButton(doc, action, actionLabel(action, lang, model.everyone), 'all'));
+      }
+      box.appendChild(list);
+    }
+  }
+  // While a call runs, only closing stays possible.
+  if (model.busy) {
+    for (const node of walkNodes(box)) {
+      if (String(node.tagName).toLowerCase() === 'button' && node !== back) node.setAttribute('disabled', '');
+    }
+  }
+  return box;
+}
+
+function walkNodes(node) {
+  return [node, ...[...(node.children ?? [])].flatMap(walkNodes)];
+}
+
+/**
+ * What to say when calls failed (`failed`: `{call, error}`). A single call
+ * says Home Assistant's error; of several, each failed one names its calendar,
+ * so the user knows the others are done.
+ */
+export function failureText(failed, total, ctx) {
+  if (!failed.length) return '';
+  if (total === 1) return errorText(failed[0].error, ctx.lang);
+  return failed
+    .map(({ call, error }) =>
+      t(ctx.lang, 'failed_in', { calendar: calendarName(call.entity, ctx), error: errorText(error, ctx.lang) }),
+    )
+    .join('\n');
+}
+
+/** What finds an opened event again after a reload, when indexes change. */
+export function openedKey(event) {
+  return {
+    entity: event.entity,
+    uid: event.uid ?? null,
+    recurrenceId: event.recurrenceId ?? null,
+    start: +event.start,
+    summary: event.summary,
+  };
+}
+
+/**
+ * The shown event that holds the member of `key` (of openedKey), or null. An
+ * event without uid is known by its start and title.
+ */
+export function findOpened(events, key) {
+  if (!key) return null;
+  const same = (m) =>
+    m.entity === key.entity &&
+    (key.uid
+      ? m.uid === key.uid && (m.recurrenceId ?? null) === key.recurrenceId
+      : !m.uid && +m.start === key.start && m.summary === key.summary);
+  return events.find((event) => membersOf(event).some(same)) ?? null;
 }
 
 // --- Config --------------------------------------------------------------
@@ -2089,9 +2781,15 @@ export function fieldSchema(field, value) {
 /**
  * The dialog's ha-form schema. `calendars`: the calendars a new event may go
  * to (a choice only with more than one). The type choice is hidden when the
- * calendar allows only the type the event already has.
+ * calendar allows only the type the event already has. `fixedTimes`: the
+ * times come from a foreign calendar (ADR-0008) and are shown as a note, not
+ * as inputs; the repetition is that calendar's too.
  */
-export function formSchema(form, ctx, { calendars = [], repeat = ['never', 'daily', 'weekly'] } = {}) {
+export function formSchema(
+  form,
+  ctx,
+  { calendars = [], repeat = ['never', 'daily', 'weekly'], fixedTimes = false } = {},
+) {
   const schema = [];
   if (calendars.length > 1) {
     const options = calendars.map((id) => ({ value: id, label: ctx.calendars?.[id]?.name || id }));
@@ -2106,6 +2804,10 @@ export function formSchema(form, ctx, { calendars = [], repeat = ['never', 'dail
   schema.push({ name: 'summary', selector: { text: {} } });
   for (const field of ctx.types?.[form.type]?.fields ?? []) {
     schema.push(fieldSchema(field, form[FIELD_PREFIX + field.key]));
+  }
+  if (fixedTimes) {
+    schema.push({ name: 'description', selector: { text: { multiline: true } } });
+    return schema;
   }
   schema.push({ name: 'all_day', selector: { boolean: {} } });
   if (form.all_day) {
@@ -2294,6 +2996,16 @@ export function lifecycleActions(event, now = new Date(), typeDef) {
   return [];
 }
 
+/**
+ * The note of an edit form whose times come from a foreign calendar: which
+ * one, and the times. Null when the event has no `source`.
+ */
+export function fixedTimesNote(event, ctx) {
+  if (!event?.source) return null;
+  const range = event.allDay ? t(ctx.lang, 'all_day') : formatRange(event.start, event.end, ctx);
+  return t(ctx.lang, 'times_from', { calendar: calendarName(event.source.calendar, ctx), range });
+}
+
 /** The action and data for a progress button; exactly this occurrence. */
 export function lifecycleCall(event, action, reason) {
   const service = { start: 'start_event', finish: 'finish_event', skip: 'skip_event' }[action];
@@ -2383,7 +3095,7 @@ export const STYLES = `
     color: var(--secondary-text-color); overflow-wrap: anywhere; }
   .label { opacity: 0.8; }
   .empty, .message { color: var(--secondary-text-color); padding: 8px 0; }
-  .error { color: var(--error-color); padding: 4px 0; }
+  .error { color: var(--error-color); padding: 4px 0; white-space: pre-line; }
   [data-progress="running"] .state { color: var(--primary-color); }
   [data-progress="overrun"] .state { color: var(--warning-color); font-weight: 500; }
   [data-progress="done"] .state { color: var(--success-color); }
@@ -2540,6 +3252,62 @@ export const STYLES = `
   [aria-pressed="true"] .switch { background: var(--primary-color); }
   [aria-pressed="true"] .switch::after { left: 18px; }
   .panel-add { align-self: stretch; }
+
+  /* The opened event (issue #65): a ring outside the block marks it. */
+  [data-open] { outline: 2px solid var(--primary-text-color); outline-offset: 2px; z-index: 2; }
+  .details { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 4px 0 8px;
+    overflow-wrap: anywhere; }
+  .details button { font: inherit; color: var(--primary-text-color); background: none; border: none;
+    padding: 0; margin: 0; cursor: pointer; min-width: 0; }
+  .details button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .details button[disabled] { cursor: default; opacity: 0.5; }
+  .details-head { display: flex; align-items: flex-start; gap: 8px; }
+  .details-back { flex: none; width: 32px; height: 32px; border-radius: 16px; --mdc-icon-size: 20px; }
+  .details-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 1.25em;
+    font-weight: 500; color: var(--event-color, var(--primary-text-color)); padding-top: 4px; }
+  .details-icon { flex: none; }
+  .details-when { color: var(--event-color, var(--secondary-text-color)); }
+  .details-skipped { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .chip-skipped { flex: none; border-radius: 10px; padding: 0 8px; font-size: 0.875em;
+    background: var(--secondary-background-color, #eee); color: var(--secondary-text-color); }
+  .reason { color: var(--secondary-text-color); }
+  .details-plan { display: flex; flex-direction: column; gap: 4px; font-size: 0.875em; }
+  .plan-line { display: grid; grid-template-columns: auto auto minmax(48px, 1fr); gap: 8px; align-items: center; }
+  .plan-label { color: var(--secondary-text-color); }
+  .plan-track { position: relative; height: 8px; }
+  .plan-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 4px; box-sizing: border-box; }
+  .plan-bar.planned { border: 2px solid var(--event-color, var(--primary-color)); }
+  .plan-bar.actual { background: var(--event-color, var(--primary-color)); }
+  .plan-difference { color: var(--secondary-text-color); }
+  .details-entries { display: flex; flex-direction: column; gap: 4px; }
+  .details-entry { display: flex; flex-direction: column; }
+  .details-entry .label { font-size: 0.75em; color: var(--secondary-text-color); opacity: 1; }
+  .details a.link { color: var(--primary-color); }
+  .details-people { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--divider-color);
+    padding-top: 8px; }
+  .details .person-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px;
+    text-align: start; --mdc-icon-size: 20px; }
+  .details .avatar { width: 32px; height: 32px; font-size: 14px; --mdc-icon-size: 20px;
+    border: 2px solid var(--calendar-color, var(--divider-color)); }
+  .person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .person-summary { font-size: 0.875em; color: var(--secondary-text-color); overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .person-more { display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px 40px; }
+  .person-actions, .details-actions, .details-menu { display: flex; flex-wrap: wrap; gap: 8px; }
+  .details-links { display: flex; flex-direction: column; gap: 8px; font-size: 0.875em; }
+  .details-link { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .link-text { flex: 1 1 12em; color: var(--secondary-text-color); }
+  .details .details-action { border: 1px solid var(--divider-color); border-radius: 16px; min-height: 32px;
+    padding: 0 12px; }
+  .details-actions { border-top: 1px solid var(--divider-color); padding-top: 8px; }
+  .details-actions .details-action:first-child { background: var(--primary-color); border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff); }
+  .details-menu { flex-direction: column; align-items: flex-start; }
+  .sheet-backdrop { position: fixed; inset: 0; z-index: 7; background: rgba(0, 0, 0, 0.32); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; margin: 0 auto; max-width: 560px;
+    max-height: 85vh; overflow-y: auto; box-sizing: border-box; padding: 8px 16px 16px;
+    border-radius: 16px 16px 0 0; background: var(--ha-card-background, var(--card-background-color, #fff));
+    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.3); }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -2750,10 +3518,16 @@ export class CunningPlanCard extends Base {
     };
   }
 
-  async _openDialog(event) {
+  /**
+   * The form for a new event (`event` null) or an existing one. `targets`:
+   * the events a save, delete or progress button acts on, one per calendar
+   * (the opened event's people); the form shows the first. `mode` starts in
+   * another step (skip, delete); Back then closes instead of going to the form.
+   */
+  async _openDialog(event, { targets = event ? [event] : [], mode = 'edit' } = {}) {
     const calendars = this._controllable();
     if (!calendars.length || this._edit) return;
-    if (event && !canControl(this._calendars, event.entity)) return;
+    if (event && !targets.every((target) => canControl(this._calendars, target.entity))) return;
     const ctx = this._editContext();
     // Week, day and month preset a new event to the day shown, if not today.
     const today = this._today();
@@ -2761,16 +3535,26 @@ export class CunningPlanCard extends Base {
     const form = event ? formFromEvent(event, ctx) : newForm(calendars[0], ctx, new Date(), day);
     this._edit = {
       event,
+      targets,
       initial: form,
       form,
       calendars: event ? [] : calendars,
       mode: 'edit',
+      start: mode,
       error: '',
       busy: false,
       reason: '',
     };
     await ensureFormElements();
-    this._renderDialog();
+    if (mode === 'delete') this._delete();
+    else if (mode === 'skip') this._setMode('skip');
+    else this._renderDialog();
+  }
+
+  /** Back from skip, a question or a confirmation: to the form, or closed. */
+  _back() {
+    if (this._edit.start === 'edit') this._setMode('edit');
+    else this._closeDialog();
   }
 
   _closeDialog() {
@@ -2821,7 +3605,8 @@ export class CunningPlanCard extends Base {
       this._dialog = dialog;
       dialog.open = true;
     }
-    const heading = t(lang, edit.event ? 'edit_event' : 'new_event');
+    let heading = t(lang, edit.event ? 'edit_event' : 'new_event');
+    if (edit.targets.length > 1) heading = t(lang, 'for_everyone', { action: heading });
     for (const [name, value] of Object.entries(dialogTitle(heading))) this._dialog[name] = value;
     for (const [name, value] of Object.entries(dialogTitleAttributes(heading))) {
       this._dialog.setAttribute(name, value);
@@ -2834,23 +3619,31 @@ export class CunningPlanCard extends Base {
     this._dialogForm.hidden = !editing;
     this._dialogForm.hass = this._hass;
     this._dialogForm.data = edit.form;
+    // ADR-0008: the times of a linked event come from the foreign calendar.
+    const sourced = edit.targets.find((target) => target.source);
+    const fixed = sourced ? fixedTimesNote(sourced, { ...ctx, looks: this._looks, hass: this._hass }) : null;
     this._dialogForm.schema = formSchema(edit.form, ctx, {
       calendars: edit.calendars,
       repeat: edit.event ? repeatChoices(edit.event) : undefined,
+      fixedTimes: Boolean(fixed),
     });
     this._dialogForm.computeLabel = (item) => formLabel(item, ctx, this._edit?.form ?? edit.form);
     this._dialogForm.disabled = edit.busy;
 
-    const custom = editing && edit.form.repeat === 'custom' && edit.event?.rrule;
-    this._dialogNote.textContent = custom ? t(lang, 'custom_rule', { rule: edit.event.rrule }) : '';
-    this._dialogNote.hidden = !custom;
+    const custom = editing && !fixed && edit.form.repeat === 'custom' && edit.event?.rrule;
+    let note = '';
+    if (editing && fixed) note = fixed;
+    else if (custom) note = t(lang, 'custom_rule', { rule: edit.event.rrule });
+    this._dialogNote.textContent = note;
+    this._dialogNote.hidden = !note;
 
     const extra = [];
     const buttons = [];
     const left = el(document, 'div', 'left');
     const right = el(document, 'div', 'right');
     if (editing) {
-      if (edit.event) {
+      // Opened from an event's view, the form only edits; the rest is there.
+      if (edit.event && !this._opened) {
         left.appendChild(this._button(t(lang, 'delete'), () => this._delete(), { danger: true }));
         for (const action of lifecycleActions(edit.event, new Date(), typeInfo(edit.event, ctx.types).def)) {
           const key = { start: 'start_now', finish: 'finish_now', skip: 'skip' }[action];
@@ -2874,7 +3667,7 @@ export class CunningPlanCard extends Base {
       });
       extra.push(reason);
       right.append(
-        this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }),
+        this._button(t(lang, 'back'), () => this._back(), { plain: true }),
         this._button(t(lang, 'skip_confirm'), () => this._lifecycle('skip', true), { primary: true }),
       );
     } else if (edit.mode === 'scope') {
@@ -2889,12 +3682,12 @@ export class CunningPlanCard extends Base {
         );
       }
       extra.push(choices);
-      right.appendChild(this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }));
+      right.appendChild(this._button(t(lang, 'back'), () => this._back(), { plain: true }));
     } else if (edit.mode === 'confirm') {
       extra.push(el(document, 'div', 'message', t(lang, 'confirm_delete')));
       right.append(
-        this._button(t(lang, 'back'), () => this._setMode('edit'), { plain: true }),
-        this._button(t(lang, 'delete'), () => this._call('delete_event', withScope({}, edit.event, null)), {
+        this._button(t(lang, 'back'), () => this._back(), { plain: true }),
+        this._button(t(lang, 'delete'), () => this._callTargets(actionCalls('delete', edit.targets)), {
           danger: true,
         }),
       );
@@ -2920,7 +3713,7 @@ export class CunningPlanCard extends Base {
       return;
     }
     if (!edit.event) {
-      this._call('create_event', createData(edit.form, ctx), edit.form.calendar);
+      this._callTargets([{ entity: edit.form.calendar, service: 'create_event', data: createData(edit.form, ctx) }]);
       return;
     }
     const change = updateChanges(edit.initial, edit.form, edit.event, ctx);
@@ -2934,7 +3727,7 @@ export class CunningPlanCard extends Base {
       this._setMode('scope');
       return;
     }
-    this._call('update_event', withScope(change.data, edit.event, null));
+    this._callTargets(actionCalls('update', edit.targets, { data: change.data }));
   }
 
   _delete() {
@@ -2949,9 +3742,9 @@ export class CunningPlanCard extends Base {
   }
 
   _applyScope(scope) {
-    const { pending, event } = this._edit;
-    const service = pending.kind === 'delete' ? 'delete_event' : 'update_event';
-    this._call(service, withScope(pending.data, event, scope));
+    const { pending, targets } = this._edit;
+    const action = pending.kind === 'delete' ? 'delete' : 'update';
+    this._callTargets(actionCalls(action, targets, { data: pending.data, scope }));
   }
 
   _lifecycle(action, confirmed = false) {
@@ -2959,27 +3752,54 @@ export class CunningPlanCard extends Base {
       this._setMode('skip');
       return;
     }
-    const { service, data } = lifecycleCall(this._edit.event, action, this._edit.reason);
-    this._call(service, data);
+    const targets = actionTargets(action, this._edit.targets, new Date(), this._types);
+    const time = action === 'skip' ? undefined : new Date().toISOString();
+    this._callTargets(actionCalls(action, targets, { time, reason: this._edit.reason }));
   }
 
-  async _call(service, data, entity = this._edit.event.entity) {
+  /**
+   * Run the calls of the dialog. If some fail, the dialog stays with their
+   * calendars named and acts only on those afterwards; the others are done.
+   */
+  async _callTargets(calls) {
     const edit = this._edit;
     edit.busy = true;
     edit.error = '';
     this._renderDialog();
-    try {
-      await this._hass.callWS(serviceMessage(service, entity, data));
-    } catch (err) {
-      if (this._edit !== edit) return;
-      // The input stays; only the question for a series or a deletion goes.
-      edit.busy = false;
-      if (edit.mode !== 'skip') edit.mode = 'edit';
-      edit.error = errorText(err, displayContext(this._hass).lang);
-      this._renderDialog();
+    const failed = await this._runCalls(calls);
+    if (this._edit !== edit) return;
+    if (!failed.length) {
+      this._closeDialog();
       return;
     }
-    if (this._edit === edit) this._closeDialog();
+    // The input stays; only the question for a series or a deletion goes.
+    edit.busy = false;
+    if (edit.mode !== 'skip') edit.mode = 'edit';
+    edit.error = this._failureText(failed, calls.length);
+    if (edit.event) {
+      const left = edit.targets.filter((target) => failed.some((f) => f.call.entity === target.entity));
+      if (left.length) edit.targets = left;
+    }
+    this._renderDialog();
+  }
+
+  /** Call each action in turn; returns the calls that failed, with their error. */
+  async _runCalls(calls) {
+    const failed = [];
+    for (const call of calls) {
+      try {
+        await this._hass.callWS(serviceMessage(call.service, call.entity, call.data));
+      } catch (error) {
+        failed.push({ call, error });
+      }
+    }
+    return failed;
+  }
+
+  _failureText(failed, total) {
+    const lang = displayContext(this._hass).lang;
+    const ctx = { lang, looks: this._looks, calendars: this._calendars, hass: this._hass };
+    return failureText(failed, total, ctx);
   }
 
   _createToolbar() {
@@ -3053,6 +3873,12 @@ export class CunningPlanCard extends Base {
       this._panelHost.replaceChildren();
       return;
     }
+    // An opened event takes the place of the panel beside the calendar.
+    const details = layout === 'wide' ? this._detailsNode(layout, ctx) : null;
+    if (details) {
+      this._fill(this._panelHost, [details], this._takeFocus());
+      return;
+    }
     // Undefined while loading; `_upcoming` is null when the period covers
     // the days ahead.
     const source = this._upcoming ?? this._events;
@@ -3070,16 +3896,15 @@ export class CunningPlanCard extends Base {
     };
     // The panel is drawn anew each time; the control that had the keyboard
     // focus gets it back.
-    const focused = this._root.activeElement;
-    const key = focused && this._panelHost.contains(focused) ? focused.getAttribute('data-focus') : null;
-    this._panelHost.replaceChildren(renderPanel(document, model, ctx));
-    if (key) {
-      [...this._panelHost.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === key)?.focus();
-    }
+    this._fill(this._panelHost, [renderPanel(document, model, ctx)]);
   }
 
   _panelClick(ev) {
     const target = ev.target;
+    if (target.closest?.('.details')) {
+      this._detailsClick(ev);
+      return;
+    }
     const calendar = target.closest?.('[data-calendar]')?.getAttribute('data-calendar');
     if (calendar) {
       if (this._hidden.has(calendar)) this._hidden.delete(calendar);
@@ -3101,6 +3926,147 @@ export class CunningPlanCard extends Base {
     if (target.closest?.('[data-action="add"]')) this._openDialog(null);
   }
 
+  // --- Opened event (issue #65) ---
+
+  /** Show a shown event: in the panel beside the calendar, else as a sheet. */
+  _openDetails(index) {
+    const event = this._events?.[index];
+    if (!event) return;
+    this._opened = {
+      key: openedKey(event),
+      block: null,
+      model: null,
+      expanded: new Set(),
+      menuOpen: false,
+      busy: false,
+      error: '',
+      // The focus moves into the view.
+      focus: 'details-close',
+    };
+    this._render();
+  }
+
+  /** Close the view; the focus goes back to the event in the calendar. */
+  _closeDetails() {
+    const opened = this._opened;
+    if (!opened) return;
+    this._opened = null;
+    this._render();
+    const index = (findOpened(this._shown ?? [], opened.key) ?? opened.block)?.index;
+    if (index != null) this._timeline.querySelector(`[data-index="${index}"]`)?.focus();
+  }
+
+  _detailsClick(ev) {
+    const opened = this._opened;
+    const button = ev.target.closest?.('[data-act]');
+    if (!opened || !button || button.hasAttribute('disabled')) return;
+    const act = button.getAttribute('data-act');
+    const model = opened.model;
+    if (act === 'close') {
+      this._closeDetails();
+    } else if (act === 'row') {
+      const entity = button.getAttribute('data-entity');
+      if (opened.expanded.has(entity)) opened.expanded.delete(entity);
+      else opened.expanded.add(entity);
+      this._render();
+    } else if (act === 'menu') {
+      opened.menuOpen = !opened.menuOpen;
+      this._render();
+    } else if (act === 'unlink' || act === 'link') {
+      const item = (act === 'unlink' ? model?.links : model?.offers)?.[Number(button.getAttribute('data-i'))];
+      if (item?.call) this._detailsCall([item.call]);
+    } else if (act === 'action') {
+      this._detailsAction(button.getAttribute('data-action'), button.getAttribute('data-target'));
+    }
+  }
+
+  _detailsAction(action, who) {
+    const opened = this._opened;
+    if (!opened?.block) return;
+    const all = eventTargets(opened.block, { looks: this._looks, calendars: this._calendars });
+    const targets = who === 'all' ? all : all.filter((member) => member.entity === who);
+    if (!targets.length) return;
+    opened.menuOpen = false;
+    const now = new Date();
+    if (action === 'edit') {
+      this._openDialog(targets[0], { targets });
+    } else if (action === 'delete') {
+      this._openDialog(targets[0], { targets, mode: 'delete' });
+    } else if (action === 'skip') {
+      const chosen = actionTargets('skip', targets, now, this._types);
+      if (chosen.length) this._openDialog(chosen[0], { targets: chosen, mode: 'skip' });
+    } else {
+      // Everyone gets the same time, so the events stay together.
+      const time = action === 'start' || action === 'finish' ? now.toISOString() : undefined;
+      this._detailsCall(actionCalls(action, actionTargets(action, targets, now, this._types), { time }));
+    }
+  }
+
+  /** Run calls from the view; a failure names its calendar, the rest stay done. */
+  async _detailsCall(calls) {
+    const opened = this._opened;
+    if (!calls.length || opened.busy) return;
+    opened.busy = true;
+    opened.error = '';
+    this._render();
+    const failed = await this._runCalls(calls);
+    if (this._opened !== opened) return;
+    opened.busy = false;
+    opened.error = this._failureText(failed, calls.length);
+    this._render();
+  }
+
+  /** The view of the opened event, or null. */
+  _detailsNode(layout, ctx) {
+    const opened = this._opened;
+    if (!opened?.block) return null;
+    const details = { ...ctx, all: this._visible ?? [] };
+    opened.model = eventDetails(opened.block, details, opened);
+    return renderDetails(
+      document,
+      {
+        ...opened.model,
+        sheet: layout !== 'wide',
+        menuOpen: opened.menuOpen,
+        busy: opened.busy,
+        error: opened.error,
+      },
+      details,
+    );
+  }
+
+  /** Put nodes into a host; the control that had the focus (by `data-focus`) keeps it. */
+  _fill(host, nodes, wanted = null) {
+    const focused = this._root.activeElement;
+    const key = wanted ?? (focused && host.contains(focused) ? focused.getAttribute('data-focus') : null);
+    host.replaceChildren(...nodes);
+    if (key) [...host.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === key)?.focus();
+  }
+
+  /** Below 900 px and in a card without panel, the view is a sheet from below. */
+  _renderSheet(layout, ctx) {
+    const node = layout === 'wide' ? null : this._detailsNode(layout, ctx);
+    if (!node) {
+      this._sheetHost.replaceChildren();
+      return;
+    }
+    const backdrop = el(document, 'div', 'sheet-backdrop');
+    backdrop.addEventListener('click', () => this._closeDetails());
+    const sheet = el(document, 'div', 'sheet');
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-label', this._opened.model.title);
+    sheet.appendChild(node);
+    this._fill(this._sheetHost, [backdrop, sheet], this._takeFocus());
+  }
+
+  /** The focus the view asked for once (on opening), else null. */
+  _takeFocus() {
+    const key = this._opened?.focus ?? null;
+    if (this._opened) this._opened.focus = null;
+    return key;
+  }
+
   /** Redraw the view; an event or day that had the keyboard focus keeps it. */
   _replaceView(nodes) {
     const focused = this._root.activeElement;
@@ -3112,6 +4078,11 @@ export class CunningPlanCard extends Base {
       else if (day != null) selector = `[role="button"][data-day="${day}"]`;
     }
     this._timeline.replaceChildren(...nodes);
+    // The opened event gets a ring outside its block.
+    const open = this._opened?.block?.index;
+    if (open != null) {
+      for (const node of this._timeline.querySelectorAll(`[data-index="${open}"]`)) node.setAttribute('data-open', '');
+    }
     if (selector) this._timeline.querySelector(selector)?.focus();
   }
 
@@ -3129,7 +4100,7 @@ export class CunningPlanCard extends Base {
       const open = (ev) => {
         const row = ev.target.closest?.('[data-index]');
         if (row) {
-          this._openDialog(this._events?.[Number(row.getAttribute('data-index'))]);
+          this._openDetails(Number(row.getAttribute('data-index')));
           return true;
         }
         const day = ev.target.closest?.('[data-day]')?.getAttribute('data-day');
@@ -3158,7 +4129,17 @@ export class CunningPlanCard extends Base {
       this._addButton.addEventListener('click', () => this._openDialog(null));
       this._actions.appendChild(this._addButton);
       this._card.append(content, this._actions);
-      this._root.append(style, this._card);
+      // The sheet sits outside ha-card, so that nothing of the card clips it.
+      this._sheetHost = el(document, 'div', 'sheet-host');
+      this._sheetHost.addEventListener('click', (ev) => this._detailsClick(ev));
+      this._root.append(style, this._card, this._sheetHost);
+      this._root.addEventListener('keydown', (ev) => {
+        // Escape closes the opened event, unless a dialog is open above it.
+        if (ev.key === 'Escape' && this._opened && !this._edit) {
+          ev.preventDefault();
+          this._closeDetails();
+        }
+      });
     }
     if (this._config.title) this._card.setAttribute('header', this._config.title);
     else this._card.removeAttribute('header');
@@ -3173,6 +4154,7 @@ export class CunningPlanCard extends Base {
       colorBy: this._config.color_by,
     };
     ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass);
+    this._looks = ctx.looks;
     const layout = this._config.entities.length
       ? panelLayout(this._config.panel, this._width ?? this.clientWidth, this._layout)
       : 'off';
@@ -3197,19 +4179,31 @@ export class CunningPlanCard extends Base {
     const period = this._period(ctx.today);
     this._toolbar.hidden = !this._config.entities.length;
     this._renderToolbar(period, ctx);
-    this._renderPanel(layout, period, ctx);
-    if (!this._events || !this._window) {
-      this._timeline.replaceChildren();
-      return;
-    }
 
     // Until the events of a new period arrive, its frame is drawn empty.
-    const loaded = this._window.firstDay === period.firstDay && this._window.lastDay === period.lastDay;
+    const loaded =
+      Boolean(this._events && this._window) &&
+      this._window.firstDay === period.firstDay &&
+      this._window.lastDay === period.lastDay;
     // The same event of several calendars is one block (ADR-0009); its
     // `index` is that of its first typed member, which a tap opens. A
     // calendar switched off in the panel is left out before merging, so it
     // leaves no band and no picture in a merged block either.
-    const events = loaded ? mergeEvents(hideCalendars(this._events, this._hidden), ctx.looks) : [];
+    this._visible = loaded ? hideCalendars(this._events, this._hidden) : [];
+    const events = loaded ? mergeEvents(this._visible, ctx.looks) : [];
+    if (loaded) this._shown = events;
+    if (this._opened && loaded) {
+      // Found again after every reload; gone (deleted, switched off, another
+      // period) means closed.
+      this._opened.block = findOpened(events, this._opened.key);
+      if (!this._opened.block) this._opened = null;
+    }
+    this._renderPanel(layout, period, ctx);
+    this._renderSheet(layout, ctx);
+    if (!this._events || !this._window) {
+      this._timeline.replaceChildren();
+      return;
+    }
     if (!loaded) this._messages.appendChild(el(document, 'div', 'message', t(ctx.lang, 'loading')));
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';
