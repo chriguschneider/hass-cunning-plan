@@ -50,6 +50,12 @@ from .model import (
     replace_metadata,
 )
 from .model import typed_event as build_typed_event
+from .series import (
+    UnreadableSeriesMetadataError,
+    delete_series_range,
+    edit_series,
+    is_series_edit,
+)
 from .store import CalendarFileError, CalendarStore, calendar_path
 
 _LOGGER = logging.getLogger(__name__)
@@ -184,14 +190,27 @@ class CunningPlanEntity(CalendarEntity):
         properties survive, also for one occurrence and this-and-future.
         """
         new_event = _parse_event(event)
-        await self._async_change(
-            lambda calendar: EventStore(calendar).edit(
+        changes = _event_kwargs(event)
+
+        def change(calendar: Calendar) -> None:
+            if is_series_edit(calendar, uid, recurrence_id, _range(recurrence_range)):
+                edit_series(
+                    calendar,
+                    uid,
+                    changes,
+                    recurrence_id=recurrence_id,
+                    recurrence_range=_range(recurrence_range),
+                    tz=dt_util.get_default_time_zone(),
+                )
+                return
+            EventStore(calendar).edit(
                 uid,
                 new_event,
                 recurrence_id=recurrence_id,
                 recurrence_range=_range(recurrence_range),
             )
-        )
+
+        await self._async_change(change)
 
     async def async_delete_event(
         self,
@@ -199,14 +218,24 @@ class CunningPlanEntity(CalendarEntity):
         recurrence_id: str | None = None,
         recurrence_range: str | None = None,
     ) -> None:
-        """Delete an event, one occurrence, or this and the following ones."""
-        await self._async_change(
-            lambda calendar: EventStore(calendar).delete(
+        """Delete an event, one occurrence, or this and the following ones.
+
+        "This and future" also deletes the recorded occurrences in the range
+        (ADR-0004).
+        """
+
+        def change(calendar: Calendar) -> None:
+            EventStore(calendar).delete(
                 uid,
                 recurrence_id=recurrence_id,
                 recurrence_range=_range(recurrence_range),
             )
-        )
+            if recurrence_id and _range(recurrence_range) is Range.THIS_AND_FUTURE:
+                delete_series_range(
+                    calendar, uid, recurrence_id, dt_util.get_default_time_zone()
+                )
+
+        await self._async_change(change)
 
     async def async_added_to_hass(self) -> None:
         """Make the entity findable by the actions."""
@@ -278,6 +307,21 @@ class CunningPlanEntity(CalendarEntity):
         progress: list[ProgressChange] = []
 
         def change(calendar: Calendar) -> None:
+            if is_series_edit(calendar, uid, recurrence_id, _range(recurrence_range)):
+                # Names no single occurrence, so no progress_changed either.
+                try:
+                    edit_series(
+                        calendar,
+                        uid,
+                        _event_kwargs(event),
+                        recurrence_id=recurrence_id,
+                        recurrence_range=_range(recurrence_range),
+                        tz=dt_util.get_default_time_zone(),
+                        change_metadata=change_metadata,
+                    )
+                except UnreadableSeriesMetadataError as err:
+                    raise UnreadableMetadataError(uid) from err
+                return
             extras = None
             before = after = None
             if change_metadata is not None:
@@ -629,6 +673,19 @@ def _parse_event(
     ``times`` are stored times (``_occurrence_times``), used as they are and
     only if ``event`` names neither start nor end.
     """
+    event = _event_kwargs(event)
+    if times and EVENT_START not in event and EVENT_END not in event:
+        event.update(times)
+    if extras:
+        event["extras"] = extras
+    try:
+        return Event(**event)
+    except (CalendarParseError, ValueError) as err:
+        raise HomeAssistantError(f"Invalid event: {err}") from err
+
+
+def _event_kwargs(event: Mapping[str, Any]) -> dict[str, Any]:
+    """The panel's event as keyword arguments of an ical ``Event``."""
     event = dict(event)
     if rrule := event.get(EVENT_RRULE):
         event[EVENT_RRULE] = Recur.from_rrule(rrule)
@@ -642,14 +699,7 @@ def _parse_event(
     if (rrule_obj := event.get(EVENT_RRULE)) and isinstance(rrule_obj, Recur):
         if isinstance(rrule_obj.until, datetime) and rrule_obj.until.tzinfo is not None:
             rrule_obj.until = dt_util.as_local(rrule_obj.until).replace(tzinfo=None)
-    if times and EVENT_START not in event and EVENT_END not in event:
-        event.update(times)
-    if extras:
-        event["extras"] = extras
-    try:
-        return Event(**event)
-    except (CalendarParseError, ValueError) as err:
-        raise HomeAssistantError(f"Invalid event: {err}") from err
+    return event
 
 
 def _get_status(event: Event) -> CalendarEventStatus | None:
