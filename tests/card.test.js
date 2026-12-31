@@ -86,6 +86,15 @@ import {
   TOOLBAR_GAP_PX,
   switchAnchor,
   viewLabel,
+  CALENDAR_PALETTE,
+  COLOR_BY,
+  bandBackground,
+  bandText,
+  calendarEntries,
+  calendarLooks,
+  membersOf,
+  mergeEvents,
+  renderPeople,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -1660,5 +1669,494 @@ describe('dialog title and buttons', () => {
 
   it('keeps Delete red but weaker than Save', () => {
     expect(buttonAttributes({ danger: true })).toEqual({ variant: 'danger', appearance: 'filled' });
+  });
+});
+
+// --- Several calendars (ADR-0009, issue #62) ------------------------------
+
+const SAM = 'calendar.sam';
+const KIM = 'calendar.kim';
+const GOOGLE = 'calendar.family_google';
+
+/** An event of another calendar, from local Zurich times. */
+function on(entity, start, end, raw = {}) {
+  const e = timed(start, end, raw);
+  e.entity = entity;
+  return e;
+}
+
+/** Done at other times than planned: `[actualStart, actualEnd]`, plan as given. */
+function done(entity, planned, actual, raw = {}) {
+  return on(entity, actual[0], actual[1], {
+    progress: 'done',
+    planned_start: { dateTime: zurichIso(planned[0]) },
+    planned_end: { dateTime: zurichIso(planned[1]) },
+    ...raw,
+  });
+}
+
+function zurichIso(local) {
+  return new Date(startOfDay(local.slice(0, 10), TZ).getTime() + minutesOf(local) * 60 * 1000).toISOString();
+}
+
+const indexAll = (events) => events.map((e, index) => Object.assign(e, { index, uid: e.uid ?? `uid-${index}` }));
+
+const SEVERAL = [ALEX, SAM, KIM, GOOGLE];
+const OURS = {
+  [ALEX]: { name: 'Alex calendar', person: 'person.alex', control: true },
+  [SAM]: { name: 'Sam calendar', person: 'person.sam', control: true },
+  [KIM]: { name: 'Kim calendar', control: true },
+};
+const PEOPLE_HASS = {
+  ...HASS,
+  states: {
+    'person.alex': { state: 'home', attributes: { friendly_name: 'Alex', entity_picture: '/api/image/alex.png' } },
+    'person.sam': { state: 'home', attributes: { friendly_name: 'Sam' } },
+    [GOOGLE]: { state: 'off', attributes: { friendly_name: 'Family' } },
+  },
+};
+const LOOKS = calendarLooks(
+  SEVERAL.map((entity) => ({ entity })),
+  OURS,
+  PEOPLE_HASS,
+);
+
+/** The entities of each merged block, as compact strings. */
+const blocksOf = (events, looks = LOOKS) =>
+  mergeEvents(indexAll(events), looks)
+    .map((block) => block.members.map((m) => m.entity.slice(9)).join('+'))
+    .sort();
+
+describe('several calendars: config', () => {
+  it('takes entity ids and objects, in their order', () => {
+    const config = {
+      entities: [ALEX, { entity: GOOGLE, person: 'person.kim', color: '#00ff00', icon: 'mdi:google', name: 'Family' }],
+    };
+    expect(calendarEntries(config)).toEqual([
+      { entity: ALEX },
+      { entity: GOOGLE, person: 'person.kim', color: '#00ff00', icon: 'mdi:google', name: 'Family' },
+    ]);
+    expect(normalizeConfig(config).entities).toEqual([ALEX, GOOGLE]);
+    expect(calendarEntries({ entities: { entity: SAM } })).toEqual([{ entity: SAM }]);
+    expect(calendarEntries({ entities: [SAM, { entity: SAM, color: '#ff0000' }] })).toEqual([{ entity: SAM }]);
+    expect(calendarEntries({ entities: [{ entity: SAM, person: '' }] })).toEqual([{ entity: SAM }]);
+  });
+
+  it('rejects an object without entity and values that are not text', () => {
+    expect(() => normalizeConfig({ entities: [{ person: 'person.alex' }] })).toThrow(/entities/);
+    expect(() => normalizeConfig({ entities: [{ entity: ALEX, color: 3 }] })).toThrow(/entities/);
+    expect(() => normalizeConfig({ entities: [null] })).toThrow(/entities/);
+  });
+
+  it('colors by type with one calendar and by calendar with several', () => {
+    expect(COLOR_BY).toEqual(['type', 'calendar']);
+    expect(normalizeConfig({ entities: [ALEX] }).color_by).toBe('type');
+    expect(normalizeConfig({ entities: [] }).color_by).toBe('type');
+    expect(normalizeConfig({ entities: [ALEX, { entity: SAM }] }).color_by).toBe('calendar');
+    expect(normalizeConfig({ entities: [ALEX, SAM], color_by: 'type' }).color_by).toBe('type');
+    expect(normalizeConfig({ entities: [ALEX], color_by: 'calendar' }).color_by).toBe('calendar');
+    expect(() => normalizeConfig({ entities: [ALEX], color_by: 'person' })).toThrow(/color_by/);
+  });
+
+  it('offers every calendar in the editor and keeps objects written in YAML', () => {
+    const schema = editorSchema();
+    expect(schema[0].selector.entity.filter).toEqual({ domain: 'calendar' });
+    expect(schemaNames(schema)).toContain('color_by');
+    const yaml = { entities: [ALEX, { entity: GOOGLE, person: 'person.kim' }], color_by: 'type' };
+    expect(editorData(yaml).entities).toEqual([ALEX, GOOGLE]);
+    // The picker sends ids only; the object of a calendar that stays is kept.
+    expect(editorConfig({ ...editorData(yaml), entities: [GOOGLE, ALEX, SAM] }, yaml).entities).toEqual([
+      { entity: GOOGLE, person: 'person.kim' },
+      ALEX,
+      SAM,
+    ]);
+    expect(editorConfig({ entities: [ALEX] }, yaml).entities).toEqual([ALEX]);
+    expect(editorConfig({ entities: [ALEX] }).entities).toEqual([ALEX]);
+  });
+
+  it('names the color choices in English and German', () => {
+    expect(t('en', 'color_by_calendar')).toBe('Calendar');
+    expect(t('de', 'color_by_type')).toBe('Terminart');
+  });
+});
+
+describe('several calendars: people and colors', () => {
+  it('takes name and picture from the person, else the first letter, else the icon', () => {
+    expect(LOOKS[ALEX]).toMatchObject({
+      typed: true,
+      person: 'person.alex',
+      name: 'Alex',
+      picture: '/api/image/alex.png',
+      initial: '',
+      icon: 'mdi:home',
+      order: 0,
+    });
+    expect(LOOKS[SAM]).toMatchObject({ name: 'Sam', picture: null, initial: 'S' });
+    expect(LOOKS[KIM]).toMatchObject({ person: null, name: 'Kim calendar', initial: '', icon: 'mdi:home' });
+    expect(LOOKS[GOOGLE]).toMatchObject({ typed: false, person: null, name: 'Family', icon: 'mdi:home' });
+  });
+
+  it('gives each calendar without a color one of the palette by its place', () => {
+    expect(SEVERAL.map((entity) => LOOKS[entity].color)).toEqual(CALENDAR_PALETTE.slice(0, 4));
+    const many = Array.from({ length: CALENDAR_PALETTE.length + 1 }, (_, i) => ({ entity: `calendar.c${i}` }));
+    const looks = calendarLooks(many, {}, {});
+    expect(looks['calendar.c0'].color).toBe(looks[`calendar.c${CALENDAR_PALETTE.length}`].color);
+    expect(new Set(CALENDAR_PALETTE).size).toBe(CALENDAR_PALETTE.length);
+    for (const color of CALENDAR_PALETTE) expect(color).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('lets the card win over the calendar, and the calendar over the palette', () => {
+    const calendars = { [ALEX]: { name: 'Alex calendar', person: 'person.alex', color: '#123456', icon: 'mdi:sleep' } };
+    const looks = calendarLooks(
+      [{ entity: ALEX, person: 'person.sam', color: '#abcdef', icon: 'mdi:star', name: 'Big Alex' }, { entity: SAM }],
+      calendars,
+      PEOPLE_HASS,
+    );
+    expect(looks[ALEX]).toMatchObject({ person: 'person.sam', color: '#abcdef', icon: 'mdi:star', name: 'Big Alex' });
+    expect(calendarLooks([{ entity: ALEX }], calendars, PEOPLE_HASS)[ALEX]).toMatchObject({
+      color: '#123456',
+      icon: 'mdi:sleep',
+    });
+  });
+
+  it('handles a person Home Assistant does not know', () => {
+    const looks = calendarLooks([{ entity: GOOGLE, person: 'person.nobody' }], {}, PEOPLE_HASS);
+    expect(looks[GOOGLE]).toMatchObject({ person: 'person.nobody', name: 'Family', picture: null, initial: 'F' });
+    const bare = calendarLooks([{ entity: 'calendar.x', person: 'person.nobody' }], {}, undefined);
+    expect(bare['calendar.x']).toMatchObject({ name: 'calendar.x', initial: 'C' });
+  });
+});
+
+describe('several calendars: merging', () => {
+  it('merges the same title at the same time, ignoring case and outer spaces', () => {
+    expect(
+      blocksOf([
+        on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', { summary: '  swimming ' }),
+      ]),
+    ).toEqual(['alex+sam']);
+  });
+
+  it('keeps the same time with another title apart', () => {
+    expect(
+      blocksOf([
+        on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Football' }),
+      ]),
+    ).toEqual(['alex', 'sam']);
+  });
+
+  it('merges only when start and end are equal to the minute', () => {
+    const swim = { summary: 'Swimming' };
+    expect(
+      blocksOf([on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', swim), on(SAM, '2027-01-12T15:00', '2027-01-12T16:01', swim)]),
+    ).toEqual(['alex', 'sam']);
+    // Seconds do not count.
+    const later = on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', swim);
+    later.start = new Date(later.start.getTime() + 30 * 1000);
+    expect(blocksOf([on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', swim), later])).toEqual(['alex+sam']);
+  });
+
+  it('merges all-day events only with all-day ones', () => {
+    const trip = (entity, raw = {}) =>
+      event({ start: { date: '2027-01-13' }, end: { date: '2027-01-14' }, summary: 'Trip', ...raw });
+    const a = trip(ALEX);
+    const b = trip(SAM);
+    b.entity = SAM;
+    const timedTrip = on(KIM, '2027-01-13T00:00', '2027-01-13T23:59', { summary: 'Trip' });
+    expect(blocksOf([a, b, timedTrip])).toEqual(['alex+sam', 'kim']);
+  });
+
+  it('keeps three people with one time together and a fourth with another apart', () => {
+    const school = { summary: 'School', event_type: 'school' };
+    expect(
+      blocksOf([
+        on(ALEX, '2027-01-12T08:00', '2027-01-12T12:00', school),
+        on(SAM, '2027-01-12T08:00', '2027-01-12T12:00', school),
+        on(KIM, '2027-01-12T08:00', '2027-01-12T12:00', school),
+        on(GOOGLE, '2027-01-12T08:00', '2027-01-12T11:00', school),
+      ]),
+    ).toEqual(['alex+sam+kim', 'family_google']);
+  });
+
+  it('does not separate a block for different fields, description or place', () => {
+    expect(
+      blocksOf([
+        on(ALEX, '2027-01-12T21:00', '2027-01-13T07:00', { fields: { quality: 'good' }, description: 'a' }),
+        on(SAM, '2027-01-12T21:00', '2027-01-13T07:00', { fields: { quality: 'bad' }, location: 'Attic' }),
+      ]),
+    ).toEqual(['alex+sam']);
+  });
+
+  it('merges two linked series day by day, and a moved member stands apart', () => {
+    const link = { summary: 'Breakfast', group: 'g1' };
+    const sam = { summary: 'Morning meal', group: 'g1' };
+    const days = ['2027-01-12', '2027-01-13', '2027-01-14'];
+    const events = [];
+    for (const day of days) {
+      events.push(on(ALEX, `${day}T07:00`, `${day}T07:30`, { ...link, uid: 'a', recurrence_id: day }));
+      // Sam's Thursday was moved by a quarter of an hour.
+      const start = day === '2027-01-14' ? '07:15' : '07:00';
+      const end = day === '2027-01-14' ? '07:45' : '07:30';
+      events.push(on(SAM, `${day}T${start}`, `${day}T${end}`, { ...sam, uid: 's', recurrence_id: day }));
+    }
+    const blocks = mergeEvents(indexAll(events), LOOKS);
+    const merged = blocks.filter((b) => b.members.length === 2);
+    expect(merged.map((b) => b.startDay)).toEqual(['2027-01-12', '2027-01-13']);
+    expect(blocks).toHaveLength(4);
+    // A merged block shows its first typed member.
+    expect(merged[0].entity).toBe(ALEX);
+    expect(merged[0].summary).toBe('Breakfast');
+  });
+
+  it('keeps linked events with other actual times apart, and merges the same actual times', () => {
+    const plan = ['2027-01-12T15:00', '2027-01-12T16:00'];
+    const swim = { summary: 'Swimming', group: 'g2' };
+    expect(
+      blocksOf([
+        done(ALEX, plan, ['2027-01-12T15:10', '2027-01-12T16:00'], swim),
+        done(SAM, plan, ['2027-01-12T15:00', '2027-01-12T16:00'], swim),
+      ]),
+    ).toEqual(['alex', 'sam']);
+    expect(
+      blocksOf([
+        done(ALEX, plan, ['2027-01-12T15:10', '2027-01-12T16:05'], swim),
+        done(SAM, plan, ['2027-01-12T15:10', '2027-01-12T16:05'], swim),
+      ]),
+    ).toEqual(['alex+sam']);
+    // A planned member and one done at other times stand apart.
+    expect(
+      blocksOf([
+        on(ALEX, ...plan, swim),
+        done(SAM, plan, ['2027-01-12T15:10', '2027-01-12T16:05'], swim),
+      ]),
+    ).toEqual(['alex', 'sam']);
+  });
+
+  it('keeps a skipped member with the others done at another time than planned', () => {
+    const plan = ['2027-01-12T15:00', '2027-01-12T16:00'];
+    const actual = ['2027-01-12T15:20', '2027-01-12T16:20'];
+    const swim = { summary: 'Swimming' };
+    expect(
+      blocksOf([
+        done(ALEX, plan, actual, swim),
+        on(SAM, ...plan, { ...swim, progress: 'skipped', reason: 'Ill' }),
+        done(KIM, plan, actual, swim),
+      ]),
+    ).toEqual(['alex+sam+kim']);
+    // Skipped alone with a planned one: the same plan, one block.
+    expect(blocksOf([on(ALEX, ...plan, { ...swim, progress: 'skipped' }), on(SAM, ...plan, swim)])).toEqual([
+      'alex+sam',
+    ]);
+  });
+
+  it('lets a typed event with a source always absorb its foreign copy', () => {
+    const copy = on(GOOGLE, '2027-01-12T10:00', '2027-01-12T11:00', {
+      summary: 'Dentist appointment',
+      uid: 'google-1',
+      event_type: undefined,
+      progress: undefined,
+    });
+    const ours = done(KIM, ['2027-01-12T10:00', '2027-01-12T11:00'], ['2027-01-12T10:20', '2027-01-12T11:30'], {
+      summary: 'Dentist',
+      source: { calendar: GOOGLE, uid: 'google-1', recurrence_id: null, missing: false },
+    });
+    // Another title and other actual times: still one block.
+    const blocks = mergeEvents(indexAll([copy, ours]), LOOKS);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].members.map((m) => m.entity)).toEqual([KIM, GOOGLE]);
+    expect(blocks[0].entity).toBe(KIM);
+    expect(blocks[0].index).toBe(ours.index);
+  });
+
+  it('absorbs the foreign occurrence of the same day for a linked series, also when skipped', () => {
+    const copies = ['2027-01-12', '2027-01-13'].map((day) =>
+      on(GOOGLE, `${day}T18:00`, `${day}T19:00`, { summary: 'Choir', uid: 'g-series', recurrence_id: `${day}x` }),
+    );
+    const source = { calendar: GOOGLE, uid: 'g-series', recurrence_id: null, missing: false };
+    const ours = [
+      on(SAM, '2027-01-12T18:00', '2027-01-12T19:00', { summary: 'Singing', source, uid: 's', recurrence_id: 'a' }),
+      on(SAM, '2027-01-13T18:00', '2027-01-13T19:00', {
+        summary: 'Singing',
+        source,
+        uid: 's',
+        recurrence_id: 'b',
+        progress: 'skipped',
+      }),
+    ];
+    const blocks = mergeEvents(indexAll([...copies, ...ours]), LOOKS);
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(block.members.map((m) => m.entity)).toEqual([SAM, GOOGLE]);
+      expect(block.members[0].startDay).toBe(block.members[1].startDay);
+    }
+  });
+
+  it('merges a foreign copy without a person by title and plan', () => {
+    const plan = ['2027-01-12T15:00', '2027-01-12T16:00'];
+    const actual = ['2027-01-12T15:30', '2027-01-12T16:30'];
+    expect(
+      blocksOf([on(GOOGLE, ...plan, { summary: 'Swimming', event_type: undefined }), done(ALEX, plan, actual, { summary: 'Swimming' })]),
+    ).toEqual(['alex+family_google']);
+  });
+
+  it('never puts two events of one calendar into one block', () => {
+    const swim = { summary: 'Swimming' };
+    expect(
+      blocksOf([on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', swim), on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', swim)]),
+    ).toEqual(['alex', 'alex']);
+  });
+
+  it('leaves calendars that are not loaded out, and one calendar alone', () => {
+    // Sam's calendar failed to load: Alex and Kim still merge.
+    const swim = { summary: 'Swimming' };
+    expect(
+      blocksOf([on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', swim), on(KIM, '2027-01-12T15:00', '2027-01-12T16:00', swim)]),
+    ).toEqual(['alex+kim']);
+    expect(mergeEvents([], LOOKS)).toEqual([]);
+    const single = indexAll([event({}), event({ summary: 'Other' })]);
+    const blocks = mergeEvents(single, calendarLooks([{ entity: ALEX }], { [ALEX]: {} }, HASS));
+    expect(blocks.map((b) => b.members)).toEqual([[single[0]], [single[1]]]);
+    expect(membersOf(single[0])).toEqual([single[0]]);
+  });
+});
+
+describe('several calendars: look of a merged event', () => {
+  const now = at('2027-01-12T08:30:00Z');
+  const ctx = {
+    ...EN,
+    now,
+    today: '2027-01-12',
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    views: [...VIEWS],
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+  };
+  const swimmers = () =>
+    mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming', event_type: undefined }),
+      ]),
+      LOOKS,
+    );
+
+  it('has a band per person in the order of entities, and every picture', () => {
+    const [block] = swimmers();
+    const view = eventView(block, ctx);
+    // The foreign calendar without a person adds only its icon.
+    expect(view.bands).toEqual([LOOKS[ALEX].color, LOOKS[SAM].color]);
+    expect(view.people.map((p) => p.name)).toEqual(['Alex', 'Sam', 'Family']);
+    expect(view.icon).toBe('mdi:sleep');
+    expect(view.fields[0].value).toBe('Alex, Sam, Family');
+    expect(eventLabel(view)).toBe('15:00 – 16:00 · Swimming · Sleep · Planned · Alex, Sam, Family');
+  });
+
+  it('draws diagonal bands, the pictures and names the people', () => {
+    const [block] = swimmers();
+    const node = renderBlock(fakeDocument(), eventView(block, ctx));
+    expect(node.style.backgroundImage).toBe(bandBackground([LOOKS[ALEX].color, LOOKS[SAM].color]));
+    expect(node.style.backgroundImage).toMatch(/^linear-gradient\(135deg, #2196f3 0\.00% 50\.00%, #ff9800 50\.00% 100\.00%\)$/);
+    expect(node.attributes['aria-label']).toContain('Alex, Sam, Family');
+    expect(node.attributes['data-index']).toBe(String(block.index));
+    const nodes = walk(node);
+    const people = nodes.find((n) => n.className === 'people');
+    expect(people.children.map((n) => [n.tagName, n.className, n.attributes.title])).toEqual([
+      ['img', 'avatar', 'Alex'],
+      ['span', 'avatar initial', 'Sam'],
+      ['ha-icon', 'avatar calendar-icon', 'Family'],
+    ]);
+    expect(people.children[0].attributes.src).toBe('/api/image/alex.png');
+    expect(people.children[1].text).toBe('S');
+    expect(people.children[2].attributes.icon).toBe('mdi:home');
+  });
+
+  it('keeps text readable on every band', () => {
+    expect(bandText(['#000000', '#3f51b5'])).toEqual({ color: '#ffffff', halo: false });
+    expect(bandText(['#ffeb3b', '#ffffff'])).toEqual({ color: '#000000', halo: false });
+    expect(bandText(['#ffeb3b', '#000000'])).toEqual({ color: '#ffffff', halo: true });
+    expect(bandBackground(['#123456'])).toBe('#123456');
+    expect(bandBackground([])).toBeNull();
+    const node = renderBlock(fakeDocument(), { ...eventView(swimmers()[0], ctx), bands: ['#ffeb3b', '#000000'] });
+    expect(node.attributes).toHaveProperty('data-halo');
+    expect(STYLES).toMatch(/\[data-halo\][^}]*text-shadow/);
+  });
+
+  it('keeps icon, title and pictures in a very short block', () => {
+    const blocks = mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T07:00', '2027-01-12T07:20', { summary: 'Teeth' }),
+        on(SAM, '2027-01-12T07:00', '2027-01-12T07:20', { summary: 'Teeth' }),
+        on(ALEX, '2027-01-12T07:20', '2027-01-12T09:00', { summary: 'Walk' }),
+      ]),
+      LOOKS,
+    );
+    const grid = renderTimeGrid(fakeDocument(), viewPeriod('day', '2027-01-12'), blocks, ctx);
+    const short = walk(grid).find((n) => n.className === 'block' && n.attributes.title.includes('Teeth'));
+    expect(short.attributes).toHaveProperty('data-compact');
+    expect(short.attributes).toHaveProperty('data-people');
+    expect(walk(short).map((n) => n.className)).toEqual(
+      expect.arrayContaining(['block-icon', 'block-title', 'people']),
+    );
+    expect(STYLES).toContain('.block[data-compact]:not([data-people]) > * { display: none; }');
+  });
+
+  it('draws the day as one common area with merged and side-by-side events', () => {
+    const events = mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(SAM, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' }),
+        on(KIM, '2027-01-12T15:30', '2027-01-12T17:00', { summary: 'Piano' }),
+      ]),
+      LOOKS,
+    );
+    const nodes = walk(renderTimeGrid(fakeDocument(), viewPeriod('day', '2027-01-12'), events, ctx));
+    expect(nodes.filter((n) => n.className.split(' ')[0] === 'col')).toHaveLength(1);
+    const blocks = nodes.filter((n) => n.className === 'block');
+    expect(blocks).toHaveLength(2);
+    expect(blocks.map((b) => b.style.width)).toEqual(['calc(50% - 2px)', 'calc(50% - 2px)']);
+  });
+
+  it('puts the bands into the month bar and the pictures at the end of a list row', () => {
+    const events = swimmers();
+    const month = walk(renderMonth(fakeDocument(), viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY }), events, ctx));
+    const bar = month.find((n) => n.className === 'bar');
+    expect(bar.style.backgroundImage).toContain('linear-gradient');
+    expect(month.filter((n) => n.className === 'month-event')).toHaveLength(1);
+    const row = renderEvent(fakeDocument(), eventView(events[0], ctx));
+    expect(row.children.at(-1).className).toBe('people');
+    expect(renderPeople(fakeDocument(), []).children).toEqual([]);
+  });
+
+  it('colors by type when asked, with the pictures still shown', () => {
+    const view = eventView(swimmers()[0], { ...ctx, colorBy: 'type' });
+    expect(view.color).toBe('#3f51b5');
+    expect(view.bands).toBeNull();
+    expect(view.people).toHaveLength(3);
+  });
+
+  it('opens nothing for an event only of a foreign calendar', () => {
+    const [block] = mergeEvents(indexAll([on(GOOGLE, '2027-01-12T10:00', '2027-01-12T11:00', { summary: 'Dentist' })]), LOOKS);
+    const view = eventView(block, ctx);
+    expect(view.editable).toBe(false);
+    expect(view.bands).toEqual([LOOKS[GOOGLE].color]);
+    expect(renderBlock(fakeDocument(), view).attributes.role).toBe('img');
+  });
+
+  it('looks exactly as before with one calendar', () => {
+    const single = { ...ctx, hass: HASS, calendars: { [ALEX]: { control: true } }, showCalendar: false, colorBy: 'type' };
+    const looks = calendarLooks([{ entity: ALEX }], single.calendars, HASS);
+    const events = indexAll([timed('2027-01-12T09:00', '2027-01-12T10:00'), timed('2027-01-12T09:00', '2027-01-12T10:00')]);
+    const plain = renderTimeGrid(fakeDocument(), viewPeriod('day', '2027-01-12'), events, { ...single, looks: undefined });
+    const merged = renderTimeGrid(fakeDocument(), viewPeriod('day', '2027-01-12'), mergeEvents(events, looks), {
+      ...single,
+      looks,
+    });
+    const strip = (node) => JSON.stringify(walk(node).map((n) => [n.tagName, n.className, n.attributes, n.style, n.text]));
+    expect(strip(merged)).toBe(strip(plain));
   });
 });
