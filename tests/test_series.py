@@ -1026,8 +1026,9 @@ def _clock(event: Mapping[str, Any]) -> tuple[str, str]:
     return event["start"][11:16], event["end"][11:16]
 
 
+@pytest.mark.parametrize("started", [False, True], ids=["finished", "started"])
 async def test_first_day_of_a_split_keeps_its_record(
-    hass: HomeAssistant, sleep: None
+    hass: HomeAssistant, sleep: None, started: bool
 ) -> None:
     """1: the split-off part and the override share the recurrence id."""
     uid = await _create_series(hass)
@@ -1040,13 +1041,13 @@ async def test_first_day_of_a_split_keeps_its_record(
         recurrence_range="THISANDFUTURE",
         summary="Late",
     )
-    await _action(
-        hass, "start_event", uid=uid, recurrence_id=rid, time=_night(13, 21, 30)
-    )
+    start = _night(13, 21, 30) if started else _night(13)
+    if started:
+        await _action(hass, "start_event", uid=uid, recurrence_id=rid, time=start)
     await _action(hass, "finish_event", uid=uid, recurrence_id=rid, time=_night(14, 6))
     await _action(hass, "update_event", uid=uid, recurrence_id=rid, summary="Bad night")
 
-    night = (await _by_start(hass))["2027-01-13 21:30"]
+    night = (await _by_start(hass))[start.strftime("%Y-%m-%d %H:%M")]
     assert night["summary"] == "Bad night"
     assert night["progress"] == PROGRESS_DONE
     assert night["end"][:16] == "2027-01-14T06:00"
