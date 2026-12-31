@@ -109,6 +109,24 @@ import {
   panelCalendars,
   panelLayout,
   renderPanel,
+  LINK_TEXT_MAX,
+  actionCalls,
+  actionLabel,
+  actionTargets,
+  actionTime,
+  detailActions,
+  eventDetails,
+  eventTargets,
+  failureText,
+  findOpened,
+  fixedTimesNote,
+  linkOffers,
+  linkParts,
+  openedKey,
+  planBars,
+  planDifferenceText,
+  renderDetails,
+  renderLinkedText,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -2160,12 +2178,16 @@ describe('several calendars: look of a merged event', () => {
     expect(view.people).toHaveLength(3);
   });
 
-  it('opens nothing for an event only of a foreign calendar', () => {
+  it('opens an event only of a foreign calendar to show it, not to edit it', () => {
     const [block] = mergeEvents(indexAll([on(GOOGLE, '2027-01-12T10:00', '2027-01-12T11:00', { summary: 'Dentist' })]), LOOKS);
     const view = eventView(block, ctx);
     expect(view.editable).toBe(false);
+    expect(view.openable).toBe(true);
     expect(view.bands).toEqual([LOOKS[GOOGLE].color]);
-    expect(renderBlock(fakeDocument(), view).attributes.role).toBe('img');
+    expect(renderBlock(fakeDocument(), view).attributes.role).toBe('button');
+    const details = eventDetails(block, { ...ctx, all: [block] });
+    expect(details.actions).toEqual({ buttons: [], menu: [] });
+    expect(details.offers).toEqual([]);
   });
 
   it('looks exactly as before with one calendar', () => {
@@ -2539,5 +2561,505 @@ describe('panel: rendering', () => {
     );
     expect(byClass(panel, 'next-when')[0].text).toBe('Loading…');
     expect(byClass(panel, 'calendar-name')[0].text).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+// --- Opened event (ADR-0009, issue #65) --------------------------------------
+
+describe('opened event', () => {
+  // 09:30 in Zurich.
+  const now = at('2027-01-12T08:30:00Z');
+  const ctxOf = (all, extra = {}) => ({
+    ...EN,
+    now,
+    today: '2027-01-12',
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+    views: [...VIEWS],
+    all,
+    ...extra,
+  });
+  /** The merged blocks of `events` and the details of the one holding the first. */
+  const open = (events, extra = {}, state = {}) => {
+    const all = indexAll(events);
+    const blocks = mergeEvents(all, LOOKS);
+    const block = blocks.find((b) => b.members.includes(all[0]));
+    const ctx = ctxOf(all, extra);
+    return { all, blocks, block, ctx, details: eventDetails(block, ctx, state) };
+  };
+  const texts = (entries) => entries.map((e) => (e.label ? `${e.label}: ${e.value}` : e.value));
+  const foreign = { event_type: undefined, progress: undefined };
+  const swim = (entity, raw = {}) => on(entity, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming', ...raw });
+  const pool = (raw = {}) =>
+    on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Pool', ...foreign, uid: 'g-1', ...raw });
+  const night = (raw = {}) =>
+    done(ALEX, ['2027-01-11T21:00', '2027-01-12T06:30'], ['2027-01-11T21:25', '2027-01-12T06:50'], raw);
+
+  describe('what it shows', () => {
+    it('shows a planned event with its date, time and state, and no plan', () => {
+      const { details } = open([swim(ALEX, { location: 'Front lawn' })]);
+      expect(details.title).toBe('Swimming');
+      expect(details.icon).toBe('mdi:sleep');
+      expect(details.color).toBe(LOOKS[ALEX].color);
+      expect(details.date).toBe('Tuesday 12 January');
+      expect(details.time).toBe('15:00 – 16:00');
+      expect(details.skipped).toBeNull();
+      expect(details.plan).toBeNull();
+      expect(details.rows).toEqual([]);
+      expect(texts(details.common)).toEqual(['Place: Front lawn', 'State: Planned']);
+      expect(details.actions).toEqual({ buttons: ['edit', 'start'], menu: ['skip', 'delete'] });
+    });
+
+    it('shows a running event that started late with both lines', () => {
+      const { details } = open([
+        on(ALEX, '2027-01-12T09:20', '2027-01-12T10:00', {
+          summary: 'Swimming',
+          progress: 'running',
+          planned_start: { dateTime: zurichIso('2027-01-12T09:00') },
+          planned_end: { dateTime: zurichIso('2027-01-12T10:00') },
+        }),
+      ]);
+      expect(details.plan).toMatchObject({
+        planned: '09:00 – 10:00',
+        actual: '09:20 – 10:00',
+        difference: 'Started 20 min late',
+      });
+      expect(texts(details.common)).toEqual(['State: Running']);
+      expect(details.actions).toEqual({ buttons: ['edit', 'finish'], menu: ['delete'] });
+    });
+
+    it('adds nothing for an event done as planned', () => {
+      const { details } = open([
+        done(ALEX, ['2027-01-12T07:00', '2027-01-12T08:00'], ['2027-01-12T07:02', '2027-01-12T08:03'], {
+          summary: 'Walk',
+        }),
+      ]);
+      expect(details.plan).toBeNull();
+      expect(texts(details.common)).toEqual(['State: Done']);
+      expect(details.actions).toEqual({ buttons: ['edit', 'delete'], menu: [] });
+    });
+
+    it('shows an event done at another time with the difference in words and two bars across midnight', () => {
+      const { details } = open([night()]);
+      expect(details.date).toBe('Monday 11 January');
+      expect(details.time).toBe('21:25 – 06:50');
+      expect(details.plan.planned).toBe('21:00 – 06:30');
+      expect(details.plan.actual).toBe('21:25 – 06:50');
+      expect(details.plan.difference).toBe('Started 25 min late, ended 20 min late');
+      // One scale from 21:00 to 06:50: 590 minutes.
+      const { planned, actual } = details.plan.bars;
+      expect(planned.left).toBe(0);
+      expect(planned.width).toBeCloseTo((570 / 590) * 100, 6);
+      expect(actual.left).toBeCloseTo((25 / 590) * 100, 6);
+      expect(actual.width).toBeCloseTo((565 / 590) * 100, 6);
+      expect(planDifferenceText(night(), 'de')).toBe('25 Min. später begonnen, 20 Min. später beendet');
+    });
+
+    it('says early and leaves out a difference under 5 minutes', () => {
+      const early = done(ALEX, ['2027-01-12T07:00', '2027-01-12T08:00'], ['2027-01-12T06:50', '2027-01-12T08:04']);
+      expect(planDifferenceText(early, 'en')).toBe('Started 10 min early');
+      expect(planBars(early).actual).toEqual({ left: 0, width: 100 });
+    });
+
+    it('puts a skipped event and its reason at the very top', () => {
+      const { details } = open([swim(ALEX, { progress: 'skipped', reason: 'Rain' })]);
+      expect(details.skipped).toEqual({ text: 'Skipped', reasons: ['Rain'] });
+      expect(texts(details.common)).toEqual([]);
+      expect(details.actions).toEqual({ buttons: ['undo', 'edit'], menu: ['delete'] });
+    });
+
+    it('reads the place of an event', () => {
+      expect(event({ location: 'Front lawn' }).location).toBe('Front lawn');
+      expect(event({}).location).toBe('');
+    });
+  });
+
+  describe('what is common and what stands in a row', () => {
+    it('has no row for one person', () => {
+      expect(open([swim(ALEX)]).details.rows).toEqual([]);
+    });
+
+    it('states once what all share, and rows with nothing below the name', () => {
+      const { details } = open([swim(ALEX, { fields: { quality: 'good' } }), swim(SAM, { fields: { quality: 'good' } })]);
+      expect(texts(details.common)).toEqual(['Quality: good', 'State: Planned']);
+      expect(details.rows.map((r) => [r.name, r.summary])).toEqual([
+        ['Alex', ''],
+        ['Sam', ''],
+      ]);
+      expect(details.rows[0]).toMatchObject({ picture: '/api/image/alex.png', skipped: false, expanded: false });
+      expect(details.everyone).toBe(true);
+    });
+
+    it('moves a value that differs into the rows', () => {
+      const { details } = open([swim(ALEX, { fields: { quality: 'good' } }), swim(SAM, { fields: { quality: 'bad' } })]);
+      expect(texts(details.common)).toEqual(['State: Planned']);
+      expect(details.rows.map((r) => r.summary)).toEqual(['Quality: good', 'Quality: bad']);
+    });
+
+    it('shows a value only one has in that row, and nothing in the other', () => {
+      const { details } = open([
+        swim(ALEX, { fields: { quality: 'good', room: 'front_lawn' } }),
+        swim(SAM, { fields: { room: 'front_lawn' } }),
+      ]);
+      expect(texts(details.common)).toEqual(['Room: Front lawn', 'State: Planned']);
+      expect(details.rows.map((r) => r.summary)).toEqual(['Quality: good', '']);
+    });
+
+    it('gives a skipped person a chip, the reason only in the open row, and own actions', () => {
+      const { details } = open(
+        [swim(ALEX), swim(SAM, { progress: 'skipped', reason: 'Sick' })],
+        {},
+        { expanded: new Set([SAM]) },
+      );
+      expect(details.skipped).toBeNull();
+      const [alex, sam] = details.rows;
+      expect(alex.summary).toBe('State: Planned');
+      expect(sam).toMatchObject({ skipped: true, reason: 'Sick', expanded: true, actions: ['edit', 'undo'] });
+      expect(alex.actions).toEqual(['edit']);
+      // Not everyone is skipped: the common actions keep their order.
+      expect(details.actions.buttons).toEqual(['edit', 'start']);
+      expect(details.actions.menu).toEqual(['skip', 'undo', 'delete']);
+    });
+
+    it('says skipped at the top only when all are, with each reason once', () => {
+      const { details } = open([
+        swim(ALEX, { progress: 'skipped', reason: 'Rain' }),
+        swim(SAM, { progress: 'skipped', reason: 'Rain' }),
+      ]);
+      expect(details.skipped).toEqual({ text: 'Skipped', reasons: ['Rain'] });
+      expect(details.rows.map((r) => [r.skipped, r.reason])).toEqual([
+        [true, ''],
+        [true, ''],
+      ]);
+      expect(details.actions.buttons).toEqual(['undo', 'edit']);
+    });
+
+    it('shows an own title of a linked event in its row, and the links', () => {
+      const { details } = open([swim(ALEX, { group: 'g1' }), swim(SAM, { summary: 'Swim class', group: 'g1' })]);
+      expect(details.title).toBe('Swimming');
+      expect(details.rows.map((r) => r.summary)).toEqual(['', 'Swim class']);
+      expect(details.links.map((l) => l.text)).toEqual(['Alex: Linked with Sam', 'Sam: Linked with Alex']);
+      expect(details.links[1].call).toEqual({ entity: SAM, service: 'unlink_event', data: { uid: 'uid-1' } });
+    });
+
+    it('names the foreign calendar a linked event follows', () => {
+      const { details } = open([swim(ALEX, { source: { calendar: GOOGLE, uid: 'g-1' } }), swim(GOOGLE, { ...foreign, uid: 'g-1' })]);
+      expect(details.rows.map((r) => r.name)).toEqual(['Alex', 'Family']);
+      expect(details.links.map((l) => l.text)).toEqual(['Alex: Linked with Family']);
+      // The foreign event has no state: it does not make the state differ.
+      expect(texts(details.common)).toContain('State: Planned');
+      expect(details.offers).toEqual([]);
+    });
+  });
+
+  describe('actions', () => {
+    const pair = () => open([swim(ALEX), swim(SAM)]);
+
+    it('acts on every typed person the user may change', () => {
+      const { block, ctx } = pair();
+      expect(eventTargets(block, ctx).map((m) => m.entity)).toEqual([ALEX, SAM]);
+      expect(actionLabel('edit', 'en', true)).toBe('Edit for everyone');
+      expect(actionLabel('undo', 'de')).toBe('Überspringen rückgängig');
+    });
+
+    it('starts everyone with the same time, one call per calendar', () => {
+      const { block, ctx } = pair();
+      const targets = eventTargets(block, ctx);
+      const time = actionTime('start', targets, at('2027-01-12T08:30:42.500Z'));
+      expect(time).toBe('2027-01-12T08:30:00.000Z');
+      expect(actionCalls('start', targets, { time })).toEqual([
+        { entity: ALEX, service: 'start_event', data: { uid: 'uid-0', time } },
+        { entity: SAM, service: 'start_event', data: { uid: 'uid-1', time } },
+      ]);
+      // One event takes the server's own now.
+      expect(actionTime('finish', targets.slice(0, 1), now)).toBeUndefined();
+      expect(actionTime('skip', targets, now)).toBeUndefined();
+    });
+
+    it('acts on one person alone, and only where today’s rules allow it', () => {
+      const { block, ctx } = open([swim(ALEX), swim(SAM, { progress: 'skipped' })]);
+      const targets = eventTargets(block, ctx);
+      expect(actionTargets('undo', targets, now, TYPES).map((m) => m.entity)).toEqual([SAM]);
+      expect(actionTargets('start', targets, now, TYPES).map((m) => m.entity)).toEqual([ALEX]);
+      const sam = targets.filter((m) => m.entity === SAM);
+      expect(actionCalls('undo', sam)).toEqual([
+        { entity: SAM, service: 'update_event', data: { uid: 'uid-1', progress: 'planned' } },
+      ]);
+      expect(actionCalls('skip', targets.slice(0, 1), { reason: '  Rain ' })).toEqual([
+        { entity: ALEX, service: 'skip_event', data: { uid: 'uid-0', reason: 'Rain' } },
+      ]);
+    });
+
+    it('edits and deletes each occurrence of a series in its own calendar', () => {
+      const targets = [
+        Object.assign(swim(ALEX), { uid: 'a', recurrenceId: '20270112T150000' }),
+        Object.assign(swim(SAM), { uid: 's', recurrenceId: '20270112T150000' }),
+      ];
+      const data = (uid) => ({
+        uid,
+        recurrence_id: '20270112T150000',
+        recurrence_range: 'THISANDFUTURE',
+        summary: 'Pool',
+      });
+      expect(actionCalls('update', targets, { data: { summary: 'Pool' }, scope: 'future' })).toEqual([
+        { entity: ALEX, service: 'update_event', data: data('a') },
+        { entity: SAM, service: 'update_event', data: data('s') },
+      ]);
+      expect(actionCalls('delete', targets, { scope: 'all' }).map((c) => c.data)).toEqual([{ uid: 'a' }, { uid: 's' }]);
+    });
+
+    it('names the calendar of a call that failed; one call says only the error', () => {
+      const { block, ctx } = pair();
+      const calls = actionCalls('finish', eventTargets(block, ctx), { time: '2027-01-12T08:30:00.000Z' });
+      const failed = [{ call: calls[1], error: { message: 'Sam is busy' } }];
+      expect(failureText(failed, 2, ctx)).toBe('Not changed in Sam: Sam is busy');
+      expect(failureText(failed, 1, ctx)).toBe('Sam is busy');
+      expect(failureText([], 2, ctx)).toBe('');
+      expect(failureText([{ call: calls[0], error: {} }], 2, { ...ctx, lang: 'de' })).toBe(
+        'In Alex nicht geändert: Home Assistant konnte die Änderung nicht speichern.',
+      );
+    });
+
+    it('shows read-only users no actions, no links to make and no unlink', () => {
+      const readOnly = Object.fromEntries(Object.entries(OURS).map(([id, c]) => [id, { ...c, control: false }]));
+      const { details } = open(
+        [swim(ALEX, { group: 'g1' }), swim(SAM, { group: 'g1' }), pool()],
+        { calendars: readOnly },
+        { expanded: new Set([ALEX, SAM]) },
+      );
+      expect(details.actions).toEqual({ buttons: [], menu: [] });
+      expect(details.rows.every((r) => r.actions.length === 0)).toBe(true);
+      expect(details.links.every((l) => l.call === null)).toBe(true);
+      expect(details.offers).toEqual([]);
+      const nodes = walk(renderDetails(fakeDocument(), details, ctxOf([])));
+      expect(nodes.filter((n) => n.attributes['data-act'] === 'action')).toEqual([]);
+      expect(nodes.filter((n) => n.attributes['data-act'] === 'unlink')).toEqual([]);
+    });
+  });
+
+  describe('linking', () => {
+    it('offers to link the same time under another title of another calendar', () => {
+      const { details } = open([swim(ALEX, { uid: 'a-1' }), pool()]);
+      expect(details.offers).toEqual([
+        {
+          text: 'Same time in Family: Pool. Same event?',
+          call: { entity: ALEX, service: 'link_event', data: { uid: 'a-1', with_calendar: GOOGLE, with_uid: 'g-1' } },
+        },
+      ]);
+    });
+
+    it('links two typed calendars too, if the user may change both', () => {
+      const { ctx, block } = open([swim(ALEX, { uid: 'a-1' }), swim(KIM, { summary: 'Lessons', uid: 'k-1' })]);
+      expect(linkOffers(block, ctx).map((o) => o.call.data.with_calendar)).toEqual([KIM]);
+      const kimReadOnly = { ...OURS, [KIM]: { ...OURS[KIM], control: false } };
+      expect(linkOffers(block, { ...ctx, calendars: kimReadOnly })).toEqual([]);
+    });
+
+    it('offers nothing for another time, the same calendar or what is linked already', () => {
+      const later = on(GOOGLE, '2027-01-12T15:05', '2027-01-12T16:00', { summary: 'Pool', ...foreign });
+      expect(open([swim(ALEX), later]).details.offers).toEqual([]);
+      expect(open([swim(ALEX), swim(ALEX, { summary: 'Pool' })]).details.offers).toEqual([]);
+      expect(open([swim(ALEX, { group: 'g1' }), pool()]).details.offers).toEqual([]);
+      // The foreign event already leads another typed event.
+      const led = on(SAM, '2027-01-12T09:00', '2027-01-12T10:00', { source: { calendar: GOOGLE, uid: 'g-1' } });
+      expect(open([swim(ALEX), pool(), led]).details.offers).toEqual([]);
+    });
+
+    it('links a whole series, and a single event with one occurrence', () => {
+      const series = open([swim(ALEX, { uid: 'a-1', recurrence_id: '20270112T150000' }), pool({ recurrence_id: 'g-r1' })]);
+      expect(series.details.offers[0].call.data).toEqual({ uid: 'a-1', with_calendar: GOOGLE, with_uid: 'g-1' });
+      const single = open([swim(ALEX, { uid: 'a-1' }), pool({ recurrence_id: 'g-r1' })]);
+      expect(single.details.offers[0].call.data).toEqual({
+        uid: 'a-1',
+        with_calendar: GOOGLE,
+        with_uid: 'g-1',
+        with_recurrence_id: 'g-r1',
+      });
+    });
+
+    it('shows the times of a linked event in the form as a note, not as inputs', () => {
+      const linked = swim(ALEX, { source: { calendar: GOOGLE, uid: 'g-1' } });
+      expect(fixedTimesNote(linked, ctxOf([]))).toBe('The times come from Family and cannot be changed here: 15:00 – 16:00');
+      expect(fixedTimesNote(swim(ALEX), ctxOf([]))).toBeNull();
+      const names = schemaNames(formSchema(formFromEvent(linked, EDIT), EDIT, { fixedTimes: true }));
+      expect(names).toContain('summary');
+      expect(names).toContain('description');
+      for (const name of ['all_day', 'start', 'end', 'start_date', 'end_date', 'repeat', 'until']) {
+        expect(names).not.toContain(name);
+      }
+    });
+  });
+
+  describe('found again after a reload', () => {
+    it('finds the block that holds the opened member, and nothing once it is gone', () => {
+      const { all } = open([swim(ALEX), swim(SAM)]);
+      const key = openedKey(all[1]);
+      // Reloaded: new objects, new indexes.
+      const again = mergeEvents(
+        indexAll([swim(KIM, { summary: 'Piano' }), swim(ALEX, { uid: 'uid-0' }), swim(SAM, { uid: 'uid-1' })]),
+        LOOKS,
+      );
+      expect(findOpened(again, key).members.map((m) => m.entity)).toEqual([ALEX, SAM]);
+      expect(findOpened(again.filter((b) => b.entity === KIM), key)).toBeNull();
+      expect(findOpened(again, null)).toBeNull();
+    });
+
+    it('finds an event without uid by its start and title', () => {
+      const plain = Object.assign(swim(GOOGLE, foreign), { uid: null, index: 0 });
+      expect(findOpened([plain], openedKey(plain))).toBe(plain);
+      expect(findOpened([{ ...plain, summary: 'Other' }], openedKey(plain))).toBeNull();
+    });
+  });
+
+  describe('links in texts', () => {
+    const hrefs = (text) => linkParts(text).filter((p) => p.href).map((p) => p.href);
+
+    it('makes an address in the middle of a text a link', () => {
+      expect(linkParts('Meet at https://example.com/room today')).toEqual([
+        { text: 'Meet at ' },
+        { text: 'https://example.com/room', href: 'https://example.com/room', title: 'https://example.com/room' },
+        { text: ' today' },
+      ]);
+    });
+
+    it('finds two addresses', () => {
+      expect(hrefs('http://a.example and https://b.example/x?y=1#z')).toEqual(['http://a.example/', 'https://b.example/x?y=1#z']);
+    });
+
+    it('leaves punctuation and an unbalanced bracket behind an address to the text', () => {
+      const text = 'See https://example.com/a. Or (https://example.com/b), and https://en.example.org/wiki/Foo_(bar)!';
+      const parts = linkParts(text);
+      expect(parts.filter((p) => p.href).map((p) => p.text)).toEqual([
+        'https://example.com/a',
+        'https://example.com/b',
+        'https://en.example.org/wiki/Foo_(bar)',
+      ]);
+      expect(parts.map((p) => p.text).join('')).toBe(text);
+    });
+
+    it('keeps javascript: and data: as text', () => {
+      const text = 'javascript:alert(1) data:text/html,<b>x</b> ftp://example.com';
+      expect(linkParts(text)).toEqual([{ text }]);
+      expect(hrefs('https://')).toEqual([]);
+    });
+
+    it('cuts a long address in the display, not in the link', () => {
+      const url = `https://example.com/${'a'.repeat(60)}`;
+      const [part] = linkParts(url);
+      expect(part.text).toHaveLength(LINK_TEXT_MAX);
+      expect(part.text.endsWith('…')).toBe(true);
+      expect(part.href).toBe(url);
+      expect(part.title).toBe(url);
+    });
+
+    it('builds links as elements, opening in a new tab, and shows HTML as text', () => {
+      const html = '<img src=x onerror="alert(1)"> ';
+      const node = renderLinkedText(fakeDocument(), `${html}https://example.com/x`);
+      const [text, link] = node.children;
+      expect(text).toMatchObject({ tagName: 'span', text: html });
+      expect(link.tagName).toBe('a');
+      expect(link.attributes).toEqual({
+        href: 'https://example.com/x',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: 'https://example.com/x',
+      });
+      expect(walk(node).every((n) => ['span', 'a'].includes(n.tagName))).toBe(true);
+    });
+  });
+
+  describe('rendering', () => {
+    it('makes each person row a real button with aria-expanded, open with its own actions', () => {
+      const { details, ctx } = open(
+        [swim(ALEX, { fields: { quality: 'good' } }), swim(SAM, { progress: 'skipped', reason: 'Sick' })],
+        {},
+        { expanded: new Set([SAM]) },
+      );
+      const nodes = walk(renderDetails(fakeDocument(), details, ctx));
+      const toggles = nodes.filter((n) => n.attributes['data-act'] === 'row');
+      expect(toggles.map((n) => [n.tagName, n.attributes['aria-expanded'], n.attributes['data-entity']])).toEqual([
+        ['button', 'false', ALEX],
+        ['button', 'true', SAM],
+      ]);
+      expect(toggles.every((n) => n.attributes.type === 'button')).toBe(true);
+      const more = nodes.filter((n) => n.className === 'person-more');
+      expect(more.map((n) => n.hidden)).toEqual([true, false]);
+      expect(toggles[1].attributes['aria-controls']).toBe(more[1].attributes.id);
+      const own = walk(more[1]).filter((n) => n.attributes['data-act'] === 'action');
+      expect(own.map((n) => [n.text, n.attributes['data-target']])).toEqual([
+        ['Edit', SAM],
+        ['Undo skip', SAM],
+      ]);
+      expect(walk(more[1]).some((n) => n.textContent === 'Skipped: Sick')).toBe(true);
+      expect(walk(toggles[1]).some((n) => n.className === 'chip-skipped')).toBe(true);
+    });
+
+    it('has a close button first, two buttons for everyone and the rest behind ⋯', () => {
+      const { details, ctx } = open([swim(ALEX, { description: 'Bring https://example.com/list' }), swim(SAM)]);
+      const nodes = walk(renderDetails(fakeDocument(), { ...details, sheet: true }, ctx));
+      const buttons = nodes.filter((n) => n.tagName === 'button');
+      expect(buttons[0].attributes).toMatchObject({
+        'data-act': 'close',
+        'data-focus': 'details-close',
+        'aria-label': 'Close',
+      });
+      const actions = nodes.filter((n) => n.attributes['data-act'] === 'action');
+      expect(actions.map((n) => n.text)).toEqual(['Edit for everyone', 'Start now for everyone']);
+      const more = nodes.find((n) => n.attributes['data-act'] === 'menu');
+      expect(more.attributes['aria-expanded']).toBe('false');
+      expect(nodes.find((n) => n.className === 'details-menu').hidden).toBe(true);
+      const opened = walk(renderDetails(fakeDocument(), { ...details, menuOpen: true }, ctx));
+      expect(opened.find((n) => n.className === 'details-back').attributes['aria-label']).toBe('Back');
+      expect(opened.filter((n) => n.attributes['data-act'] === 'action').map((n) => n.text)).toEqual([
+        'Edit for everyone',
+        'Start now for everyone',
+        'Skip for everyone',
+        'Delete for everyone',
+      ]);
+    });
+
+    it('shows the description of one event with its link, and the plan bars', () => {
+      const { details, ctx } = open([night({ description: 'Notes: https://example.com/sleep.' })]);
+      const nodes = walk(renderDetails(fakeDocument(), details, ctx));
+      expect(nodes.find((n) => n.tagName === 'a').attributes.href).toBe('https://example.com/sleep');
+      const bars = nodes.filter((n) => n.className.startsWith('plan-bar'));
+      expect(bars.map((n) => [n.className, n.style.left])).toEqual([
+        ['plan-bar planned', '0.00%'],
+        ['plan-bar actual', '4.24%'],
+      ]);
+      expect(nodes.find((n) => n.className === 'plan-difference').text).toBe('Started 25 min late, ended 20 min late');
+      expect(nodes.every((n) => ['div', 'span', 'ha-icon', 'button', 'a'].includes(n.tagName))).toBe(true);
+    });
+
+    it('offers the link as a button and disables everything but closing while busy', () => {
+      const { details, ctx } = open([swim(ALEX), pool()]);
+      const nodes = walk(renderDetails(fakeDocument(), { ...details, busy: true, error: 'Not changed in Family: x' }, ctx));
+      const link = nodes.find((n) => n.attributes['data-act'] === 'link');
+      expect(link.text).toBe('Link them');
+      expect(link.attributes).toHaveProperty('disabled');
+      expect(nodes.find((n) => n.attributes['data-act'] === 'close').attributes).not.toHaveProperty('disabled');
+      expect(nodes.find((n) => n.className === 'error').attributes.role).toBe('alert');
+    });
+
+    it('opens the same view for a card with one calendar', () => {
+      const calendars = { [ALEX]: { control: true } };
+      const single = calendarLooks([{ entity: ALEX }], calendars, HASS);
+      const all = indexAll([timed('2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Swimming' })]);
+      const [block] = mergeEvents(all, single);
+      const ctx = { ...EN, now, types: TYPES, hass: HASS, calendars, looks: single, all };
+      const details = eventDetails(block, ctx);
+      expect(details.rows).toEqual([]);
+      expect(details.color).toBe('#3f51b5');
+      expect(details.actions.buttons).toEqual(['edit', 'start']);
+      const nodes = walk(renderDetails(fakeDocument(), { ...details, sheet: true }, ctx));
+      expect(nodes.find((n) => n.className === 'details-name').text).toBe('Swimming');
+      expect(nodes.filter((n) => n.attributes['data-act'] === 'action').map((n) => n.text)).toEqual(['Edit', 'Start now']);
+      expect(STYLES).toMatch(/\.sheet \{[^}]*position: fixed/);
+      expect(STYLES).toMatch(/\[data-open\] \{[^}]*outline/);
+    });
   });
 });
