@@ -535,6 +535,7 @@ describe('config', () => {
       types: [],
       views: ['month', 'week', 'days', 'day', 'list'],
       default_view: 'list',
+      color_by: 'type',
     });
     expect(normalizeConfig({ entity: ALEX }).entities).toEqual([ALEX]);
     expect(normalizeConfig({ entities: ALEX, days_back: 0, types: ['sleep'] })).toMatchObject({

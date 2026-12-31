@@ -119,6 +119,9 @@ export const TEXTS = {
     editor_views: 'Views',
     editor_default_view: 'View shown first',
     editor_days_count: 'Days in the days view',
+    editor_color_by: 'Color by',
+    color_by_type: 'Event type',
+    color_by_calendar: 'Calendar',
   },
   de: {
     planned: 'Geplant',
@@ -189,6 +192,9 @@ export const TEXTS = {
     editor_views: 'Ansichten',
     editor_default_view: 'Zuerst gezeigte Ansicht',
     editor_days_count: 'Tage in der Mehrtagesansicht',
+    editor_color_by: 'Farbe nach',
+    color_by_type: 'Terminart',
+    color_by_calendar: 'Kalender',
   },
 };
 
@@ -500,6 +506,10 @@ export function normalizeEvent(raw, entity, timeZone) {
     plannedEnd: parseTime(raw.planned_end, timeZone)?.date ?? null,
     description: raw.description ?? '',
     rrule: raw.rrule || null,
+    // ADR-0008: the foreign event that leads, or the id shared by linked
+    // events of typed calendars.
+    source: raw.source && typeof raw.source === 'object' && raw.source.uid ? raw.source : null,
+    group: typeof raw.group === 'string' && raw.group ? raw.group : null,
   };
 }
 
@@ -567,6 +577,212 @@ export function groupByDay(events, { firstDay, lastDay, today }) {
 function compareEvents(a, b) {
   if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
   return a.start - b.start || a.end - b.end || a.summary.localeCompare(b.summary);
+}
+
+// --- Several calendars ---------------------------------------------------
+// ADR-0009 with its amendment of 2026-12-31: who a calendar belongs to, and
+// the same event of several calendars as one block.
+
+export const COLOR_BY = Object.freeze(['type', 'calendar']);
+
+// A calendar without a color of its own gets one by its place in `entities`.
+// The 500 shades of Material Design's 2014 palette
+// (https://m2.material.io/design/color/the-color-system.html#tools-for-picking-colors):
+// blue, orange, green, purple, teal, pink, indigo, amber.
+export const CALENDAR_PALETTE = Object.freeze([
+  '#2196f3',
+  '#ff9800',
+  '#4caf50',
+  '#9c27b0',
+  '#009688',
+  '#e91e63',
+  '#3f51b5',
+  '#ffc107',
+]);
+
+export const DEFAULT_CALENDAR_ICON = 'mdi:home';
+
+/**
+ * Who and what each shown calendar stands for, by entity id: the card's
+ * values first, then those of cunning_plan/config, then the person's state.
+ * `typed` is false for a calendar that is not ours (read-only). Without a
+ * person the icon stands for the calendar; with a person without a picture
+ * the first letter of the name does.
+ */
+export function calendarLooks(entries, calendars = {}, hass = undefined) {
+  const looks = {};
+  entries.forEach((entry, order) => {
+    const own = calendars?.[entry.entity];
+    const person = entry.person ?? own?.person ?? null;
+    const personState = person ? hass?.states?.[person] : undefined;
+    const name =
+      entry.name ||
+      personState?.attributes?.friendly_name ||
+      own?.name ||
+      hass?.states?.[entry.entity]?.attributes?.friendly_name ||
+      entry.entity;
+    const picture = personState?.attributes?.entity_picture || null;
+    looks[entry.entity] = {
+      entity: entry.entity,
+      order,
+      typed: Boolean(own),
+      person,
+      name,
+      picture,
+      initial: person && !picture ? firstLetter(name) : '',
+      icon: entry.icon || own?.icon || DEFAULT_CALENDAR_ICON,
+      color: entry.color || own?.color || CALENDAR_PALETTE[order % CALENDAR_PALETTE.length],
+    };
+  });
+  return looks;
+}
+
+function firstLetter(text) {
+  const [letter = ''] = String(text).trim();
+  return letter.toLocaleUpperCase();
+}
+
+/** Title as compared for merging: case and outer spaces do not count. */
+export function mergeTitle(event) {
+  return (event.summary ?? '').trim().toLocaleLowerCase();
+}
+
+const minuteKey = (start, end) => `${Math.floor(start / MINUTE_MS)}/${Math.floor(end / MINUTE_MS)}`;
+
+/**
+ * The start and end shown for an event, to the minute: the actual times
+ * where there are any, else the planned ones. The card gets the actual
+ * times as start and end once an event is under way, the plan beside them.
+ */
+export function shownKey(event) {
+  return minuteKey(event.start, event.end);
+}
+
+/**
+ * The planned start and end, to the minute. A skipped and a foreign event
+ * have no actual times, so for them this is also what is shown.
+ */
+export function plannedKey(event) {
+  return minuteKey(event.plannedStart ?? event.start, event.plannedEnd ?? event.end);
+}
+
+/** The foreign events a typed event with a `source` leads to, best first. */
+function sourceCopy(event, foreign) {
+  const { source } = event;
+  if (!source) return null;
+  const found = foreign.filter(
+    (other) =>
+      other.entity === source.calendar &&
+      other.uid === source.uid &&
+      (source.recurrence_id == null || other.recurrenceId === source.recurrence_id),
+  );
+  if (found.length < 2) return found[0] ?? null;
+  // A whole linked series: the occurrence of the same day, else the nearest.
+  return found.reduce((best, other) =>
+    Math.abs(other.start - event.start) < Math.abs(best.start - event.start) ? other : best,
+  );
+}
+
+/**
+ * The events of all shown calendars with the same event only once (ADR-0009,
+ * amendment of 2026-12-31). Candidates are linked events (`source`, `group`)
+ * and events with the same title, both all-day or both timed. They become
+ * one block only when the start and end shown for them are equal to the
+ * minute; a skipped and a foreign event are compared by their plan, so
+ * neither separates a block. A typed event with a `source` always absorbs
+ * its foreign copy. One calendar has at most one member in a block.
+ *
+ * Each result is the first typed member (by the order of `entities`) with
+ * `members`, all events of the block in that order. An event alone is
+ * returned with `members: [event]`.
+ */
+export function mergeEvents(events, looks = {}) {
+  const order = (event) => looks[event.entity]?.order ?? Infinity;
+  const typed = (event) => looks[event.entity]?.typed ?? true;
+  const sorted = [...events].sort((a, b) => order(a) - order(b) || (a.index ?? 0) - (b.index ?? 0));
+
+  // Candidate sets: union-find over the links and over equal titles.
+  const parent = new Map(sorted.map((event) => [event, event]));
+  const find = (event) => {
+    let root = event;
+    while (parent.get(root) !== root) root = parent.get(root);
+    parent.set(event, root);
+    return root;
+  };
+  const join = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  const byKey = new Map();
+  const joinBy = (key, event) => {
+    if (byKey.has(key)) join(byKey.get(key), event);
+    else byKey.set(key, event);
+  };
+  const foreign = sorted.filter((event) => !typed(event));
+  const absorbed = new Map();
+  for (const event of sorted) {
+    const title = mergeTitle(event);
+    if (title) joinBy(`title:${event.allDay ? 'day' : 'time'}:${title}`, event);
+    if (event.group && typed(event)) joinBy(`group:${event.group}`, event);
+    if (typed(event)) {
+      const copy = sourceCopy(event, foreign);
+      if (copy && !absorbed.has(copy)) {
+        absorbed.set(copy, event);
+        join(event, copy);
+      }
+    }
+  }
+
+  const sets = new Map();
+  for (const event of sorted) {
+    const root = find(event);
+    if (!sets.has(root)) sets.set(root, []);
+    sets.get(root).push(event);
+  }
+
+  const blocks = [];
+  for (const members of sets.values()) {
+    const own = [];
+    const fits = (block, event) => !block.some((other) => other.entity === event.entity);
+    // Typed events that are not skipped place the blocks: their shown times.
+    for (const event of members) {
+      if (absorbed.has(event) || !typed(event) || event.progress === 'skipped') continue;
+      const key = shownKey(event);
+      const block = own.find((b) => b.key === key && fits(b.members, event));
+      if (block) block.members.push(event);
+      else own.push({ key, members: [event] });
+    }
+    // The rest joins a block with the same plan, or stands apart. Foreign
+    // copies come last, so that a skipped event that absorbs one already
+    // has its block.
+    const rest = members.filter((event) => !own.some((b) => b.members.includes(event)));
+    rest.sort((a, b) => absorbed.has(a) - absorbed.has(b));
+    for (const event of rest) {
+      const leader = absorbed.get(event);
+      let block = leader ? own.find((b) => b.members.includes(leader)) : null;
+      if (!block) {
+        const key = plannedKey(event);
+        block = own.find(
+          (b) => fits(b.members, event) && b.members.some((other) => plannedKey(other) === key || b.key === key),
+        );
+      }
+      if (block && fits(block.members, event)) block.members.push(event);
+      else own.push({ key: shownKey(event), members: [event] });
+    }
+    blocks.push(...own);
+  }
+
+  return blocks.map(({ members }) => {
+    members.sort((a, b) => order(a) - order(b) || (a.index ?? 0) - (b.index ?? 0));
+    const lead = members.find(typed) ?? members[0];
+    return { ...lead, members };
+  });
+}
+
+/** The members of a shown event: itself when it was not merged. */
+export function membersOf(event) {
+  return event.members?.length ? event.members : [event];
 }
 
 // --- Time grid and month -------------------------------------------------
@@ -816,16 +1032,32 @@ export function eventView(event, ctx) {
     stateText = t(ctx.lang, 'skipped_reason', { reason: event.reason });
   }
   const fields = fieldEntries(event, type.def, ctx.hass);
+  const looks = membersOf(event)
+    .map((member) => ctx.looks?.[member.entity])
+    .filter((look, i, all) => look && all.indexOf(look) === i);
+  const people = ctx.showCalendar ? looks.map(({ name, picture, initial, icon }) => ({ name, picture, initial, icon })) : [];
   if (ctx.showCalendar) {
-    const name = ctx.hass?.states?.[event.entity]?.attributes?.friendly_name || event.entity;
+    const name = looks.length
+      ? people.map((person) => person.name).join(', ')
+      : ctx.hass?.states?.[event.entity]?.attributes?.friendly_name || event.entity;
     fields.unshift({ key: '', label: '', value: name });
+  }
+  let color = type.color;
+  let bands = null;
+  if (ctx.colorBy === 'calendar' && looks.length) {
+    // A foreign calendar without a person adds its icon, but no band.
+    const banded = looks.filter((look) => look.typed || look.person);
+    bands = (banded.length ? banded : looks.slice(0, 1)).map((look) => look.color);
+    color = bands[0];
   }
   return {
     time: eventTimeText(event, state, ctx),
     title: event.summary || type.name,
     typeName: type.name,
     icon: type.icon,
-    color: type.color,
+    color,
+    bands,
+    people,
     state,
     stateText,
     stateIcon: state ? PROGRESS_ICONS[state] : null,
@@ -886,7 +1118,58 @@ export function renderEvent(doc, view) {
     main.appendChild(fields);
   }
   row.appendChild(main);
+  if (view.people?.length) row.appendChild(renderPeople(doc, view.people));
   return row;
+}
+
+/**
+ * The pictures of the people of an event: the person's picture, else the
+ * first letter of the name, else the calendar's icon. Each names its person
+ * in `title`; the event's own label names them all.
+ */
+export function renderPeople(doc, people) {
+  const box = el(doc, 'span', 'people');
+  for (const person of people) {
+    let node;
+    if (person.picture) {
+      node = el(doc, 'img', 'avatar');
+      node.setAttribute('src', person.picture);
+      node.setAttribute('alt', '');
+    } else if (person.initial) {
+      node = el(doc, 'span', 'avatar initial', person.initial);
+    } else {
+      node = el(doc, 'ha-icon', 'avatar calendar-icon');
+      node.setAttribute('icon', person.icon);
+    }
+    node.setAttribute('title', person.name);
+    box.appendChild(node);
+  }
+  return box;
+}
+
+/**
+ * Diagonal bands, one per color, as a CSS background; a single color stays
+ * a plain color.
+ */
+export function bandBackground(colors, angle = 135) {
+  if (!colors?.length) return null;
+  if (colors.length === 1) return colors[0];
+  const step = 100 / colors.length;
+  const stops = colors.map((color, i) => `${color} ${(i * step).toFixed(2)}% ${((i + 1) * step).toFixed(2)}%`);
+  return `linear-gradient(${angle}deg, ${stops.join(', ')})`;
+}
+
+/**
+ * The text color on bands: black or white if it suits every band, else white
+ * with a dark halo (`halo`), which stays readable on any of them.
+ */
+export function bandText(colors) {
+  const texts = new Set((colors ?? []).map((color) => textColorOn(color)));
+  if (texts.size === 1) {
+    const [text] = texts;
+    return { color: text, halo: false };
+  }
+  return { color: '#ffffff', halo: true };
 }
 
 /** The day sections. The row closest to now carries `data-now`. */
@@ -915,7 +1198,8 @@ export function renderDays(doc, groups, ctx) {
 /** The full text of an event for `title` and `aria-label`: time, title, type, progress. */
 export function eventLabel(view) {
   const type = view.typeName && view.typeName !== view.title ? view.typeName : '';
-  return [view.time, view.title, type, view.stateText].filter(Boolean).join(' · ');
+  const people = (view.people ?? []).map((person) => person.name).join(', ');
+  return [view.time, view.title, type, view.stateText, people].filter(Boolean).join(' · ');
 }
 
 // Progress is shown by an icon, not by color alone; planned and done need none.
@@ -941,6 +1225,12 @@ export function renderBlock(doc, view, className = 'block') {
   markEvent(node, view);
   node.style.backgroundColor = view.color || 'var(--primary-color)';
   node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
+  if (view.bands?.length > 1) {
+    node.style.backgroundImage = bandBackground(view.bands);
+    const text = bandText(view.bands);
+    node.style.color = text.color;
+    if (text.halo) node.setAttribute('data-halo', '');
+  }
   if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
     const state = el(doc, 'ha-icon', 'block-state');
     state.setAttribute('icon', view.stateIcon);
@@ -950,6 +1240,10 @@ export function renderBlock(doc, view, className = 'block') {
   icon.setAttribute('icon', view.icon);
   node.appendChild(icon);
   node.appendChild(el(doc, 'span', 'block-title', view.title));
+  if (view.people?.length) {
+    node.setAttribute('data-people', '');
+    node.appendChild(renderPeople(doc, view.people));
+  }
   return node;
 }
 
@@ -1071,6 +1365,7 @@ export function renderMonth(doc, period, events, ctx) {
         markEvent(line, view);
         const bar = el(doc, 'span', 'bar');
         bar.style.backgroundColor = view.color || 'var(--primary-color)';
+        if (view.bands?.length > 1) bar.style.backgroundImage = bandBackground(view.bands);
         line.appendChild(bar);
         if (!event.allDay) line.appendChild(el(doc, 'span', 'line-time', time.format(event.start)));
         line.appendChild(el(doc, 'span', 'line-title', view.title));
@@ -1099,10 +1394,10 @@ export function normalizeConfig(config) {
   if (!config || typeof config !== 'object') {
     throw new Error('cunning-plan-card: the config must be a mapping');
   }
-  let entities = config.entities ?? (config.entity ? [config.entity] : []);
-  if (typeof entities === 'string') entities = [entities];
-  if (!Array.isArray(entities) || entities.some((e) => typeof e !== 'string' || !e)) {
-    throw new Error('cunning-plan-card: "entities" must be a list of calendar entity ids');
+  const entities = calendarEntries(config).map((entry) => entry.entity);
+  const colorBy = config.color_by ?? (entities.length > 1 ? 'calendar' : 'type');
+  if (!COLOR_BY.includes(colorBy)) {
+    throw new Error(`cunning-plan-card: "color_by" must be one of ${COLOR_BY.join(', ')}`);
   }
   const merged = { ...CARD_DEFAULTS, ...config };
   for (const key of ['days_back', 'days_ahead']) {
@@ -1141,7 +1436,39 @@ export function normalizeConfig(config) {
     types,
     views: [...new Set(views)],
     default_view: defaultView,
+    color_by: colorBy,
   };
+}
+
+const ENTRY_KEYS = ['person', 'color', 'icon', 'name'];
+
+/**
+ * `entities` as `{entity, person, color, icon, name}`, one per calendar in
+ * the configured order; a plain entity id has only `entity`. Any calendar
+ * entity is allowed (ADR-0009); one that is not ours is read-only.
+ */
+export function calendarEntries(config) {
+  let entities = config?.entities ?? (config?.entity ? [config.entity] : []);
+  if (typeof entities === 'string' || (entities && !Array.isArray(entities) && typeof entities === 'object')) {
+    entities = [entities];
+  }
+  const wrong = () =>
+    new Error('cunning-plan-card: "entities" must be a list of calendar entity ids or {entity, person, color, icon, name}');
+  if (!Array.isArray(entities)) throw wrong();
+  const entries = entities.map((item) => {
+    if (typeof item === 'string' && item) return { entity: item };
+    if (!item || typeof item !== 'object' || typeof item.entity !== 'string' || !item.entity) throw wrong();
+    const entry = { entity: item.entity };
+    for (const key of ENTRY_KEYS) {
+      if (item[key] == null || item[key] === '') continue;
+      if (typeof item[key] !== 'string') throw wrong();
+      entry[key] = item[key];
+    }
+    return entry;
+  });
+  // A calendar listed twice would show each of its events twice.
+  const seen = new Set();
+  return entries.filter((entry) => !seen.has(entry.entity) && seen.add(entry.entity));
 }
 
 /** The view shown first when none is set: the list, or the first of `views`. */
@@ -1161,18 +1488,30 @@ export function stubConfig(hass) {
 /** What the editor's form shows: the config with the defaults filled in. */
 export function editorData(config) {
   const views = Array.isArray(config.views) && config.views.length ? config.views : [...VIEWS];
-  return { ...CARD_DEFAULTS, ...config, views, default_view: config.default_view ?? firstView(views) };
+  const data = { ...CARD_DEFAULTS, ...config, views, default_view: config.default_view ?? firstView(views) };
+  // The entity picker knows only ids; objects written in YAML show as theirs.
+  if (Array.isArray(config.entities)) {
+    data.entities = config.entities.map((item) => (typeof item === 'string' ? item : item?.entity)).filter(Boolean);
+  }
+  return data;
 }
 
 /**
  * The config after an edit in the editor. A first view the user took out of
  * `views` is dropped, so the card falls back to its default instead of
- * failing; an empty `views` is left for normalizeConfig to report.
+ * failing; an empty `views` is left for normalizeConfig to report. A
+ * calendar written as an object in YAML (`previous`) keeps its object.
  */
-export function editorConfig(value) {
+export function editorConfig(value, previous = {}) {
   const config = { ...value };
   if (Array.isArray(config.views) && config.views.length && !config.views.includes(config.default_view)) {
     delete config.default_view;
+  }
+  if (Array.isArray(config.entities) && Array.isArray(previous.entities)) {
+    const objects = new Map(
+      previous.entities.filter((item) => item && typeof item === 'object').map((item) => [item.entity, item]),
+    );
+    config.entities = config.entities.map((id) => objects.get(id) ?? id);
   }
   return config;
 }
@@ -1192,9 +1531,16 @@ export function editorSchema(
     {
       name: 'entities',
       required: true,
-      selector: { entity: { multiple: true, filter: { domain: 'calendar', integration: DOMAIN } } },
+      // Every calendar: one that is not ours is shown read-only (ADR-0009).
+      selector: { entity: { multiple: true, filter: { domain: 'calendar' } } },
     },
     { name: 'title', selector: { text: {} } },
+    {
+      name: 'color_by',
+      selector: {
+        select: { mode: 'dropdown', options: COLOR_BY.map((value) => ({ value, label: t(lang, `color_by_${value}`) })) },
+      },
+    },
     {
       type: 'grid',
       name: '',
@@ -1801,7 +2147,19 @@ export const STYLES = `
     border-radius: 4px; padding: 1px 2px; box-sizing: border-box; line-height: 1.3; }
   .block { position: absolute; margin-left: 1px; }
   .block[data-compact] { padding: 0; }
-  .block[data-compact] > * { display: none; }
+  .block[data-compact]:not([data-people]) > * { display: none; }
+  .block[data-halo] { text-shadow: 0 0 2px #000, 0 0 3px #000; }
+  .people { display: inline-flex; gap: 1px; flex: none; overflow: hidden; }
+  .avatar { width: 16px; height: 16px; border-radius: 50%; flex: none; object-fit: cover;
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+    font-size: 10px; line-height: 1; --mdc-icon-size: 12px;
+    background: var(--card-background-color, #fff); color: var(--primary-text-color); text-shadow: none; }
+  .event > .people { align-self: center; }
+  .event .avatar { width: 24px; height: 24px; font-size: 12px; --mdc-icon-size: 16px; }
+  .block[data-people] .people { position: absolute; right: 1px; bottom: 1px; max-width: calc(100% - 2px); }
+  .block[data-compact][data-people] { align-items: center; }
+  .block[data-compact][data-people] .people { position: static; flex: 0 1 auto; min-width: 0; }
+  .block[data-compact][data-people] .avatar { width: 12px; height: 12px; font-size: 8px; }
   .chip { min-height: 18px; align-items: center; }
   .block-icon, .block-state { --mdc-icon-size: 12px; flex: none; }
   .block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1850,6 +2208,7 @@ export class CunningPlanCard extends Base {
 
   setConfig(config) {
     this._config = normalizeConfig(config);
+    this._entries = calendarEntries(config);
     // A new config (e.g. from the editor) keeps the view if it still offers it.
     if (!this._config.views.includes(this._view)) this._view = this._config.default_view;
     this._events = null;
@@ -2366,7 +2725,9 @@ export class CunningPlanCard extends Base {
       types: this._types ?? {},
       calendars: this._calendars ?? {},
       showCalendar: this._config.entities.length > 1,
+      colorBy: this._config.color_by,
     };
+    ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass);
     this._addButton.textContent = t(ctx.lang, 'add_event');
     this._actions.hidden = !this._controllable().length;
     const messages = [];
@@ -2391,7 +2752,9 @@ export class CunningPlanCard extends Base {
 
     // Until the events of a new period arrive, its frame is drawn empty.
     const loaded = this._window.firstDay === period.firstDay && this._window.lastDay === period.lastDay;
-    const events = loaded ? this._events : [];
+    // The same event of several calendars is one block (ADR-0009); its
+    // `index` is that of its first typed member, which a tap opens.
+    const events = loaded ? mergeEvents(this._events, ctx.looks) : [];
     if (!loaded) this._messages.appendChild(el(document, 'div', 'message', t(ctx.lang, 'loading')));
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';
@@ -2446,7 +2809,7 @@ export class CunningPlanCardEditor extends Base {
       this._form = document.createElement('ha-form');
       this._form.addEventListener('value-changed', (ev) => {
         ev.stopPropagation();
-        this._config = editorConfig(ev.detail.value);
+        this._config = editorConfig(ev.detail.value, this._config);
         this.dispatchEvent(
           new CustomEvent('config-changed', {
             detail: { config: this._config },
