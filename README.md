@@ -206,8 +206,7 @@ foreign calendar always takes its copy along. Such a block has a diagonal
 band per person in the order of `entities` (a foreign calendar without a
 person adds only its icon), the pictures at the lower right and the type as
 the icon before the title; its label names the people. The day view is one
-area like a day of the week, overlapping events side by side. Tapping a
-merged block opens the event of the first Cunning Plan calendar in it.
+area like a day of the week, overlapping events side by side.
 
 **Panel.** With several calendars (or `panel: auto`) the card has a panel.
 It shows the event running now or coming next, also past the shown period
@@ -234,10 +233,44 @@ day or the length of the list. Switching to the next days starts at today
 if the period shown before contains it, otherwise at its first day (the 1st
 for a month). The view and day you chose stay when the calendar changes.
 
-The card creates, edits and deletes events: "Add event", tapping an event,
-and "Start now", "Finish now" and "Skip" for what really happened. In the
-month, week, next days and day view a new event starts on the shown day. The card is
-loaded by the integration, there is nothing to add as a dashboard resource.
+**Opened event.** Tapping an event shows it; it is edited only on demand.
+In a card of 900 px or more with the panel, the event takes the panel's
+place, with a back button, and a ring marks it in the calendar. Otherwise,
+also in a card with one calendar, it opens as a sheet from below. Escape,
+the back button and a tap beside the sheet close it. From top to bottom,
+leaving out what is empty:
+
+- Title with the type's icon, date and time, in the event's color.
+- A skipped event says so with its reason at the very top; with several
+  people only if all of them skipped it.
+- If the actual times differ from the plan by 5 minutes or more: both, the
+  difference in words and two bars on one scale.
+- What all people share, once: repetition, place, fields, description and
+  state. `http://` and `https://` addresses in place, description and text
+  fields are links that open in a new tab; long ones are cut in the display.
+- With several people, a row per person with picture, name and only what
+  differs from the others (own title, planned time, first differing field).
+  A skipped person has a "Skipped" chip. Tapping the row shows the rest, the
+  reason, and "Edit" (and "Undo skip") for this person alone.
+- Links: "Linked with …" with "Unlink". If another shown calendar has an
+  event at exactly the same planned time under another title and neither is
+  linked, the card asks "Same event?" and offers "Link them"; an occurrence
+  of a series links the whole series.
+- The actions, as far as the event allows them: "Edit", "Start now",
+  "Finish now", "Skip", "Undo skip" (back to planned) and "Delete". Two
+  stand as buttons, the rest behind "⋯"; for a skipped event "Undo skip"
+  comes first. With several people they act on everyone ("Edit for
+  everyone"): one call per calendar, start and finish with the same time.
+  If one calendar fails, the card names it; the others stay done.
+
+An event linked to a foreign calendar shows its times in the form, but they
+come from that calendar and cannot be changed in the card. An event only of a
+foreign calendar, and every event for a user who may not change the
+calendar, shows its details without actions.
+
+"Add event" creates events. In the month, week, next days and day view a new
+event starts on the shown day. The card is loaded by the integration, there
+is nothing to add as a dashboard resource.
 
 ## Actions
 

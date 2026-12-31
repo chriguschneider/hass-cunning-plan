@@ -1929,6 +1929,18 @@ export function actionCalls(action, targets, { time, reason, data = {}, scope = 
   });
 }
 
+/**
+ * The `time` that start and finish pass to several events: now, to the whole
+ * minute. Shown times are compared to the minute, so the events stay one
+ * block; and the server refuses a time ahead of its own clock, which a
+ * browser clock a few seconds fast would otherwise hit. One event gets none:
+ * the server takes its own now.
+ */
+export function actionTime(action, targets, now = new Date()) {
+  if ((action !== 'start' && action !== 'finish') || targets.length < 2) return undefined;
+  return new Date(Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS).toISOString();
+}
+
 /** True when an event of another calendar names `event` as its `source`. */
 function isSourceOf(event, all) {
   return all.some(
@@ -3752,9 +3764,9 @@ export class CunningPlanCard extends Base {
       this._setMode('skip');
       return;
     }
-    const targets = actionTargets(action, this._edit.targets, new Date(), this._types);
-    const time = action === 'skip' ? undefined : new Date().toISOString();
-    this._callTargets(actionCalls(action, targets, { time, reason: this._edit.reason }));
+    const now = new Date();
+    const targets = actionTargets(action, this._edit.targets, now, this._types);
+    this._callTargets(actionCalls(action, targets, { time: actionTime(action, targets, now), reason: this._edit.reason }));
   }
 
   /**
@@ -3997,8 +4009,8 @@ export class CunningPlanCard extends Base {
       if (chosen.length) this._openDialog(chosen[0], { targets: chosen, mode: 'skip' });
     } else {
       // Everyone gets the same time, so the events stay together.
-      const time = action === 'start' || action === 'finish' ? now.toISOString() : undefined;
-      this._detailsCall(actionCalls(action, actionTargets(action, targets, now, this._types), { time }));
+      const chosen = actionTargets(action, targets, now, this._types);
+      this._detailsCall(actionCalls(action, chosen, { time: actionTime(action, chosen, now) }));
     }
   }
 

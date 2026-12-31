@@ -162,8 +162,7 @@ hat einen schrägen Streifen pro Person in der Reihenfolge von `entities`
 (ein fremder Kalender ohne Person fügt nur sein Symbol hinzu), die Bilder
 unten rechts und die Terminart als Symbol vor dem Titel; seine Beschriftung
 nennt die Personen. Die Tagesansicht ist eine Fläche wie ein Tag der Woche,
-überlappende Termine nebeneinander. Antippen eines zusammengeführten Blocks
-öffnet den Termin des ersten Cunning-Plan-Kalenders darin.
+überlappende Termine nebeneinander.
 
 **Leiste.** Mit mehreren Kalendern (oder `panel: auto`) hat die Karte eine
 Leiste. Sie zeigt den Termin, der gerade läuft oder als Nächstes kommt, auch
@@ -193,10 +192,50 @@ nächsten Tagen beginnt die Ansicht heute, wenn der vorher gezeigte Zeitraum
 heute enthält, sonst an seinem ersten Tag (dem 1. bei einem Monat). Die gewählte Ansicht und der Tag bleiben,
 wenn sich der Kalender ändert.
 
-Die Karte legt Termine an, bearbeitet und löscht sie: "Termin hinzufügen",
-Antippen eines Termins sowie "Jetzt starten", "Jetzt beenden" und
-"Überspringen" für das, was wirklich geschah. In der Monats-, Wochen-,
-Mehrtages- und Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
+**Geöffneter Termin.** Antippen eines Termins zeigt ihn; bearbeitet wird er
+erst auf Wunsch. In einer Karte ab 900 px mit Leiste nimmt der Termin den
+Platz der Leiste ein, mit einem Zurück-Knopf, und ein Ring markiert ihn im
+Kalender. Sonst, auch in einer Karte mit einem Kalender, öffnet er sich als
+Blatt von unten. Escape, der Zurück-Knopf und Antippen neben dem Blatt
+schliessen ihn. Von oben nach unten, was leer ist, fehlt:
+
+- Titel mit dem Symbol der Terminart, Datum und Zeit, in der Farbe des
+  Termins.
+- Ein übersprungener Termin sagt das mit seinem Grund ganz oben; bei
+  mehreren Personen nur, wenn alle ihn übersprungen haben.
+- Weichen die tatsächlichen Zeiten 5 Minuten oder mehr vom Plan ab: beide,
+  der Unterschied in Worten und zwei Balken auf einer Skala.
+- Was alle Personen teilen, einmal: Wiederholung, Ort, Felder, Beschreibung
+  und Stand. `http://`- und `https://`-Adressen in Ort, Beschreibung und
+  Textfeldern sind Links, die in einem neuen Tab öffnen; lange werden in der
+  Anzeige gekürzt.
+- Bei mehreren Personen eine Zeile pro Person mit Bild, Name und nur dem,
+  was von den anderen abweicht (eigener Titel, geplante Zeit, erstes
+  abweichendes Feld). Eine übersprungene Person hat den Chip
+  "Übersprungen". Antippen der Zeile zeigt den Rest, den Grund und
+  "Bearbeiten" (und "Überspringen rückgängig") für diese Person allein.
+- Verknüpfungen: "Verknüpft mit …" mit "Verknüpfung lösen". Hat ein anderer
+  gezeigter Kalender einen Termin zur genau gleichen geplanten Zeit unter
+  einem anderen Titel und ist keiner der beiden verknüpft, fragt die Karte
+  "Derselbe Termin?" und bietet "Verknüpfen" an; ein Vorkommen einer Serie
+  verknüpft die ganze Serie.
+- Die Aktionen, soweit der Termin sie zulässt: "Bearbeiten", "Jetzt
+  starten", "Jetzt beenden", "Überspringen", "Überspringen rückgängig"
+  (zurück auf geplant) und "Löschen". Zwei stehen als Knöpfe da, der Rest
+  hinter "⋯"; bei einem übersprungenen Termin kommt "Überspringen
+  rückgängig" zuerst. Bei mehreren Personen wirken sie auf alle
+  ("Bearbeiten für alle"): ein Aufruf pro Kalender, Starten und Beenden mit
+  derselben Zeit. Scheitert ein Kalender, nennt die Karte ihn; die anderen
+  bleiben erledigt.
+
+Ein mit einem fremden Kalender verknüpfter Termin zeigt seine Zeiten im
+Formular, aber sie kommen aus jenem Kalender und lassen sich in der Karte
+nicht ändern. Ein Termin nur eines fremden Kalenders, und jeder Termin für
+jemanden, der den Kalender nicht ändern darf, zeigt seine Angaben ohne
+Aktionen.
+
+"Termin hinzufügen" legt Termine an. In der Monats-, Wochen-, Mehrtages- und
+Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
 lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 ## Aktionen
