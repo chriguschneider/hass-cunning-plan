@@ -39,8 +39,8 @@ Eine Terminart gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
   dieser Art zählt als erledigt, sobald sein Ende erreicht ist. Das passt für
   Dinge, die niemand meldet (Schule);
 - die Option **Alltag**: Termine dieser Art wiederholen sich fast jeden Tag,
-  etwa Aufstehen oder Schule. Der Monat und die Liste der Karte fassen sie in
-  einer Zeile zusammen (die Karte tut das noch nicht);
+  etwa Aufstehen oder Schule. Die Liste der Karte fasst sie pro Tag in einer
+  Zeile zusammen (der Monat tut das noch nicht);
 - eine Liste von **Feldern**. Jedes Feld hat einen Namen und eine Art: *Text*,
   *Auswahl* (mit Optionen), *Person* oder *Bereich*.
 
@@ -139,7 +139,22 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   rückt sie mit heute weiter, ausser du hast woandershin geblättert.
 - **Tag**: dasselbe Raster für einen Tag.
 - **Liste**: der Verlauf nach Tagen, `days_back` vor und `days_ahead` nach
-  dem gezeigten Tag.
+  dem gezeigten Tag, die Überschrift von heute in der Akzentfarbe. Jeder
+  Termin ist eine Zeile: das Symbol seiner Terminart auf einem runden
+  Abzeichen in der Farbe des Termins (ein Streifen pro Person, wenn mehrere
+  ihn teilen), Titel, Zeit, der Ort oder sonst das erste Feld mit einem
+  Wert, der Stand und, bei mehreren Kalendern, die Bilder. Fand er zu einer
+  anderen Zeit statt als geplant (ab 5 Minuten), steht "geplant 17:00 –
+  18:30" in einer zweiten Farbe neben der tatsächlichen Zeit. Auf einer
+  schmalen Karte steht der Ort in einer eigenen Zeile und der Stand in
+  Worten entfällt; die Beschriftung der Zeile nennt ihn trotzdem.
+
+  **Alltag.** Termine von Terminarten mit *Alltag* sind eine Zeile zuoberst
+  in ihrem Tag: bis zu vier Symbole der Terminarten, "Alltag", der erste
+  Beginn jeder Terminart und die Zahl der Termine. Antippen öffnet sie und
+  zeigt deren Zeilen, nochmaliges Antippen schliesst sie. Welche Tage offen
+  sind, merkt sich die Karte nur, solange sie gezeigt wird. Ein Tag mit nur
+  einem solchen Termin zeigt ihn als normale Zeile.
 
 **Mehrere Kalender.** `entities` kann jeden Kalender nennen, auch einen,
 der nicht zu Cunning Plan gehört, etwa Google; der wird nur gezeigt, nicht

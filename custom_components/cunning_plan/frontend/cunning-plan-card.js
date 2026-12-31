@@ -156,6 +156,8 @@ export const TEXTS = {
     link_them: 'Link them',
     times_from: 'The times come from {calendar} and cannot be changed here: {range}',
     failed_in: 'Not changed in {calendar}: {error}',
+    daily_routine: 'Daily routine',
+    routine_count: '{count} events',
   },
   de: {
     planned: 'Geplant',
@@ -263,6 +265,8 @@ export const TEXTS = {
     link_them: 'Verknüpfen',
     times_from: 'Die Zeiten kommen aus {calendar} und können hier nicht geändert werden: {range}',
     failed_in: 'In {calendar} nicht geändert: {error}',
+    daily_routine: 'Alltag',
+    routine_count: '{count} Termine',
   },
 };
 
@@ -1072,13 +1076,31 @@ export function formatRange(start, end, ctx) {
   return `${time.format(start)} – ${endText}`;
 }
 
-/** The time line of an event: all day, or its range with the plan if it moved. */
-export function eventTimeText(event, state, ctx) {
-  if (event.allDay) return t(ctx.lang, 'all_day');
-  const range = formatRange(event.start, event.end, ctx);
-  if (state !== 'done' || !planDiffers(event)) return range;
-  const planned = formatRange(event.plannedStart ?? event.start, event.plannedEnd ?? event.end, ctx);
-  return `${range} (${t(ctx.lang, 'planned_range', { range: planned })})`;
+/** The time shown for an event: all day, or its range (the actual one if any). */
+export function eventTimeText(event, ctx) {
+  return event.allDay ? t(ctx.lang, 'all_day') : formatRange(event.start, event.end, ctx);
+}
+
+/**
+ * "planned 17:00 – 18:30" when the plan is 5 minutes or more away from the
+ * times shown, else ''. A skipped event has no actual times to compare.
+ */
+export function plannedText(event, state, ctx) {
+  if (event.allDay || state === 'skipped' || !planDiffers(event)) return '';
+  const range = formatRange(event.plannedStart ?? event.start, event.plannedEnd ?? event.end, ctx);
+  return t(ctx.lang, 'planned_range', { range });
+}
+
+/**
+ * The one line of detail a list row has room for: the place, else the first
+ * field with a value as "Label: value".
+ */
+export function rowDetail(event, fields) {
+  const place = (event.location ?? '').trim();
+  if (place) return place;
+  const [first] = fields;
+  if (!first) return '';
+  return first.label ? `${first.label}: ${first.value}` : first.value;
 }
 
 export function dayTitle(day, isToday, ctx) {
@@ -1100,16 +1122,16 @@ export function eventView(event, ctx) {
   if (state === 'skipped' && event.reason) {
     stateText = t(ctx.lang, 'skipped_reason', { reason: event.reason });
   }
-  const fields = fieldEntries(event, type.def, ctx.hass);
   const looks = membersOf(event)
     .map((member) => ctx.looks?.[member.entity])
     .filter((look, i, all) => look && all.indexOf(look) === i);
   const people = ctx.showCalendar ? looks.map(({ name, picture, initial, icon }) => ({ name, picture, initial, icon })) : [];
+  // Who it belongs to, for the label: the people, else the calendar's name.
+  let who = '';
   if (ctx.showCalendar) {
-    const name = looks.length
+    who = looks.length
       ? people.map((person) => person.name).join(', ')
       : ctx.hass?.states?.[event.entity]?.attributes?.friendly_name || event.entity;
-    fields.unshift({ key: '', label: '', value: name });
   }
   let color = type.color;
   let bands = null;
@@ -1120,17 +1142,19 @@ export function eventView(event, ctx) {
     color = bands[0];
   }
   return {
-    time: eventTimeText(event, state, ctx),
+    time: eventTimeText(event, ctx),
+    planned: plannedText(event, state, ctx),
     title: event.summary || type.name,
     typeName: type.name,
     icon: type.icon,
     color,
     bands,
     people,
+    who,
     state,
     stateText,
     stateIcon: state ? PROGRESS_ICONS[state] : null,
-    fields,
+    detail: rowDetail(event, fieldEntries(event, type.def, ctx.hass)),
     ended: event.end <= ctx.now,
     editable: Boolean(event.uid) && canControl(ctx.calendars, event.entity),
     // Every shown event opens: a read-only one shows its details without
@@ -1151,6 +1175,12 @@ function el(doc, tag, className, text) {
   return node;
 }
 
+/**
+ * One row of the list (ADR-0009, amendment of 2026-12-31): the round icon of
+ * the type in the event's color (bands with several people), title, time
+ * with a differing plan beside it, place or first field, the state and the
+ * pictures. `aria-label` names everything, also what a narrow card hides.
+ */
 export function renderEvent(doc, view) {
   const row = el(doc, 'div', 'event');
   if (view.state) row.setAttribute('data-progress', view.state);
@@ -1158,40 +1188,165 @@ export function renderEvent(doc, view) {
     row.setAttribute('data-index', String(view.index));
     row.setAttribute('role', 'button');
     row.setAttribute('tabindex', '0');
+    row.setAttribute('aria-label', eventLabel(view));
   }
 
+  const badge = el(doc, 'span', 'type-badge');
+  const bands = view.bands?.length > 1 ? view.bands : null;
+  if (bands) {
+    badge.style.backgroundImage = bandBackground(bands);
+    const text = bandText(bands);
+    badge.style.color = text.color;
+    if (text.halo) badge.setAttribute('data-halo', '');
+  } else if (view.color) {
+    badge.style.backgroundColor = view.color;
+    badge.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
+  }
+  if (view.typeName) badge.setAttribute('title', view.typeName);
   const icon = el(doc, 'ha-icon', 'type-icon');
   icon.setAttribute('icon', view.icon);
-  if (view.color) icon.style.color = view.color;
-  if (view.typeName) icon.setAttribute('title', view.typeName);
-  row.appendChild(icon);
+  badge.appendChild(icon);
+  row.appendChild(badge);
 
   const main = el(doc, 'div', 'main');
-  const head = el(doc, 'div', 'head');
-  head.appendChild(el(doc, 'span', 'time', view.time));
+  main.appendChild(el(doc, 'div', 'title', view.title));
+  const sub = el(doc, 'div', 'sub');
+  sub.appendChild(el(doc, 'span', 'time', view.time));
+  if (view.planned) sub.appendChild(el(doc, 'span', 'planned-time', view.planned));
+  if (view.detail) sub.appendChild(el(doc, 'span', 'detail', view.detail));
+  main.appendChild(sub);
+  row.appendChild(main);
+
   if (view.state) {
     const state = el(doc, 'span', 'state');
     const stateIcon = el(doc, 'ha-icon', 'state-icon');
     stateIcon.setAttribute('icon', view.stateIcon);
     state.appendChild(stateIcon);
-    state.appendChild(el(doc, 'span', '', view.stateText));
-    head.appendChild(state);
+    state.appendChild(el(doc, 'span', 'state-text', view.stateText));
+    row.appendChild(state);
   }
-  main.appendChild(head);
-  main.appendChild(el(doc, 'div', 'title', view.title));
-  if (view.fields.length) {
-    const fields = el(doc, 'div', 'fields');
-    for (const field of view.fields) {
-      const item = el(doc, 'span', 'field');
-      if (field.label) item.appendChild(el(doc, 'span', 'label', `${field.label}: `));
-      item.appendChild(el(doc, 'span', 'value', field.value));
-      fields.appendChild(item);
-    }
-    main.appendChild(fields);
-  }
-  row.appendChild(main);
   if (view.people?.length) row.appendChild(renderPeople(doc, view.people));
   return row;
+}
+
+// --- Daily routine (ADR-0007 and ADR-0009, amendments of 2026-12-31) -------
+
+/** At most this many type icons stand in the row of the daily routine. */
+export const ROUTINE_ICONS_MAX = 4;
+
+/**
+ * True for an event of our calendars whose type has `daily_routine`. A
+ * merged event counts by its lead, the first typed member.
+ */
+export function isRoutine(event, ctx) {
+  if (!event.type || !typedIn(ctx, event)) return false;
+  return ctx.types?.[event.type]?.daily_routine === true;
+}
+
+/**
+ * The row of a day's daily routine: its types by their first start, each
+ * with that start, and the number of events (a merged event counts once).
+ */
+export function routineSummary(events, ctx) {
+  const sorted = [...events].sort(compareEvents);
+  const time = timeFormat(ctx, { hour: '2-digit', minute: '2-digit' });
+  const firsts = [];
+  for (const event of sorted) {
+    if (firsts.some((first) => first.type === event.type)) continue;
+    const type = typeInfo(event, ctx.types);
+    firsts.push({
+      type: event.type,
+      name: type.name,
+      icon: type.icon,
+      start: event.allDay ? t(ctx.lang, 'all_day') : time.format(event.start),
+    });
+  }
+  return {
+    events: sorted,
+    count: sorted.length,
+    icons: firsts.slice(0, ROUTINE_ICONS_MAX).map((first) => first.icon),
+    firsts,
+    text: firsts.map((first) => `${first.name} ${first.start}`).join(' · '),
+  };
+}
+
+/**
+ * The rows of one day: the daily routine as one row at the top when the day
+ * has two events of it or more, then every other event in its order. A
+ * single such event stands as a normal row in its place.
+ */
+export function dayRows(events, ctx) {
+  const routine = events.filter((event) => isRoutine(event, ctx));
+  if (routine.length < 2) return events.map((event) => ({ event }));
+  return [
+    { routine: routineSummary(routine, ctx) },
+    ...events.filter((event) => !routine.includes(event)).map((event) => ({ event })),
+  ];
+}
+
+/** The button of a day's daily routine; `aria-expanded` tells if it is open. */
+export function renderRoutine(doc, day, summary, open, ctx) {
+  const button = el(doc, 'button', 'event routine');
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-routine', day);
+  button.setAttribute('aria-expanded', String(open));
+  const icons = el(doc, 'span', 'routine-icons');
+  for (const name of summary.icons) {
+    const icon = el(doc, 'ha-icon', 'routine-icon');
+    icon.setAttribute('icon', name);
+    icons.appendChild(icon);
+  }
+  button.appendChild(icons);
+  const main = el(doc, 'span', 'main');
+  main.appendChild(el(doc, 'span', 'title', t(ctx.lang, 'daily_routine')));
+  main.appendChild(el(doc, 'span', 'sub', summary.text));
+  button.appendChild(main);
+  button.appendChild(el(doc, 'span', 'routine-count', t(ctx.lang, 'routine_count', { count: summary.count })));
+  const chevron = el(doc, 'ha-icon', 'routine-chevron');
+  chevron.setAttribute('icon', open ? 'mdi:chevron-up' : 'mdi:chevron-down');
+  button.appendChild(chevron);
+  return button;
+}
+
+/**
+ * The rows of one day, for the list and for a single chosen day. `open` is
+ * the set of days whose daily routine is open. The first row of today that
+ * is not over carries `data-now`; `marked` tells whether there was one.
+ */
+export function renderDayRows(doc, group, ctx, open = new Set()) {
+  const nodes = [];
+  let marked = false;
+  const markNow = (node, events) => {
+    if (group.isToday && !marked && events.some((event) => event.end > ctx.now)) {
+      node.setAttribute('data-now', '');
+      marked = true;
+    }
+  };
+  for (const row of dayRows(group.events, ctx)) {
+    if (row.event) {
+      const node = renderEvent(doc, eventView(row.event, ctx));
+      markNow(node, [row.event]);
+      nodes.push(node);
+      continue;
+    }
+    const isOpen = open.has(group.day);
+    const button = renderRoutine(doc, group.day, row.routine, isOpen, ctx);
+    nodes.push(button);
+    if (!isOpen) {
+      markNow(button, row.routine.events);
+      continue;
+    }
+    const items = el(doc, 'div', 'routine-items');
+    items.setAttribute('role', 'group');
+    items.setAttribute('aria-label', t(ctx.lang, 'daily_routine'));
+    for (const event of row.routine.events) {
+      const node = renderEvent(doc, eventView(event, ctx));
+      markNow(node, [event]);
+      items.appendChild(node);
+    }
+    nodes.push(items);
+  }
+  return { nodes, marked };
 }
 
 /**
@@ -1250,34 +1405,33 @@ export function bandText(colors) {
   return { color: '#ffffff', halo: true };
 }
 
-/** The day sections. The row closest to now carries `data-now`. */
-export function renderDays(doc, groups, ctx) {
+/**
+ * The day sections. The row closest to now carries `data-now`; `open` is the
+ * set of days whose daily routine is open.
+ */
+export function renderDays(doc, groups, ctx, open = new Set()) {
   const sections = [];
   for (const group of groups) {
     const section = el(doc, 'section', group.isToday ? 'day today' : 'day');
     const header = el(doc, 'div', 'day-title', dayTitle(group.day, group.isToday, ctx));
     section.appendChild(header);
-    let nowMarked = false;
-    for (const event of group.events) {
-      const row = renderEvent(doc, eventView(event, ctx));
-      if (group.isToday && !nowMarked && event.end > ctx.now) {
-        row.setAttribute('data-now', '');
-        nowMarked = true;
-      }
-      section.appendChild(row);
-    }
+    const { nodes, marked } = renderDayRows(doc, group, ctx, open);
+    for (const node of nodes) section.appendChild(node);
     if (!group.events.length) section.appendChild(el(doc, 'div', 'empty', t(ctx.lang, 'nothing')));
-    if (group.isToday && !nowMarked) header.setAttribute('data-now', '');
+    if (group.isToday && !marked) header.setAttribute('data-now', '');
     sections.push(section);
   }
   return sections;
 }
 
-/** The full text of an event for `title` and `aria-label`: time, title, type, progress. */
+/**
+ * The full text of an event for `title` and `aria-label`: time, plan, title,
+ * type, place or field, progress and people.
+ */
 export function eventLabel(view) {
   const type = view.typeName && view.typeName !== view.title ? view.typeName : '';
-  const people = (view.people ?? []).map((person) => person.name).join(', ');
-  return [view.time, view.title, type, view.stateText, people].filter(Boolean).join(' · ');
+  const people = view.who ?? (view.people ?? []).map((person) => person.name).join(', ');
+  return [view.time, view.planned, view.title, type, view.detail, view.stateText, people].filter(Boolean).join(' · ');
 }
 
 // Progress is shown by an icon, not by color alone; planned and done need none.
@@ -3086,7 +3240,8 @@ export const STYLES = `
   ha-card { overflow: hidden; }
   .card-content { padding: 0 16px 8px; }
   ha-card:not([header]) .card-content { padding-top: 8px; }
-  .timeline { max-height: 480px; overflow-y: auto; position: relative; }
+  .timeline { max-height: 480px; overflow-x: hidden; overflow-y: auto; position: relative;
+    container-type: inline-size; }
   .day-title {
     position: sticky; top: 0; z-index: 1;
     background: var(--ha-card-background, var(--card-background-color, #fff));
@@ -3094,18 +3249,40 @@ export const STYLES = `
     padding: 8px 0 4px; border-bottom: 1px solid var(--divider-color);
   }
   .today .day-title { color: var(--primary-color); font-weight: 700; }
-  .event { display: flex; gap: 12px; padding: 8px 0; align-items: flex-start; }
-  .event + .event { border-top: 1px solid var(--divider-color); }
-  .type-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
-  .main { flex: 1; min-width: 0; }
-  .head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center;
-    color: var(--secondary-text-color); font-size: 0.875em; }
-  .state { display: inline-flex; align-items: center; gap: 4px; }
+  .event { display: flex; gap: 12px; padding: 8px 0; align-items: center; min-width: 0; }
+  .event + .event, .routine-items, .routine-items + .event { border-top: 1px solid var(--divider-color); }
+  .type-badge { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex;
+    align-items: center; justify-content: center; --mdc-icon-size: 20px;
+    background-color: var(--state-icon-color, var(--secondary-text-color));
+    color: var(--card-background-color, #fff); }
+  .type-badge[data-halo] .type-icon { filter: drop-shadow(0 0 1px #000); }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .title { color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { display: flex; gap: 0 8px; min-width: 0; font-size: 0.875em; color: var(--secondary-text-color); }
+  .sub > * { white-space: nowrap; }
+  .time, .planned-time { flex: none; }
+  .planned-time { color: var(--warning-color, #ff9800); }
+  .detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .detail::before { content: '· '; }
+  .state { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em;
+    color: var(--secondary-text-color); }
   .state-icon { --mdc-icon-size: 16px; }
-  .title { color: var(--primary-text-color); overflow-wrap: anywhere; }
-  .fields { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 0.875em;
-    color: var(--secondary-text-color); overflow-wrap: anywhere; }
-  .label { opacity: 0.8; }
+  .routine { width: 100%; font: inherit; color: inherit; background: none; border: none; margin: 0;
+    text-align: start; cursor: pointer; }
+  .routine:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .routine .title { color: var(--secondary-text-color); }
+  .routine .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .routine-icons { flex: none; width: 36px; height: 36px; display: grid; grid-template-columns: repeat(2, 1fr);
+    place-items: center; --mdc-icon-size: 15px; color: var(--secondary-text-color); }
+  .routine-count { flex: none; font-size: 0.75em; color: var(--secondary-text-color); }
+  .routine-chevron { flex: none; --mdc-icon-size: 20px; color: var(--secondary-text-color); }
+  .routine-items { padding-left: 12px; }
+  @container (max-width: 420px) {
+    .event .sub { flex-wrap: wrap; }
+    .event .detail { flex-basis: 100%; }
+    .event .detail::before { content: none; }
+    .state-text { display: none; }
+  }
   .empty, .message { color: var(--secondary-text-color); padding: 8px 0; }
   .error { color: var(--error-color); padding: 4px 0; white-space: pre-line; }
   [data-progress="running"] .state { color: var(--primary-color); }
@@ -3340,6 +3517,8 @@ export class CunningPlanCard extends Base {
     if (!this._config.views.includes(this._view)) this._view = this._config.default_view;
     // Calendars switched off live in the card only (ADR-0009), not stored.
     if (!this._hidden) this._hidden = new Set();
+    // So do the days whose daily routine is open in the list.
+    if (!this._routinesOpen) this._routinesOpen = new Set();
     this._events = null;
     this._upcoming = null;
     this._errors = [];
@@ -4079,6 +4258,13 @@ export class CunningPlanCard extends Base {
     return key;
   }
 
+  /** Open or close a day's daily routine in the list; only the card keeps it. */
+  _toggleRoutine(day) {
+    if (this._routinesOpen.has(day)) this._routinesOpen.delete(day);
+    else this._routinesOpen.add(day);
+    this._render();
+  }
+
   /** Redraw the view; an event or day that had the keyboard focus keeps it. */
   _replaceView(nodes) {
     const focused = this._root.activeElement;
@@ -4086,8 +4272,10 @@ export class CunningPlanCard extends Base {
     if (focused && this._timeline.contains(focused)) {
       const index = focused.getAttribute('data-index');
       const day = focused.getAttribute('data-day');
+      const routine = focused.getAttribute('data-routine');
       if (index != null) selector = `[data-index="${index}"]`;
       else if (day != null) selector = `[role="button"][data-day="${day}"]`;
+      else if (routine != null) selector = `[data-routine="${routine}"]`;
     }
     this._timeline.replaceChildren(...nodes);
     // The opened event gets a ring outside its block.
@@ -4110,6 +4298,11 @@ export class CunningPlanCard extends Base {
       this._toolbar = this._createToolbar();
       this._timeline = el(document, 'div', 'timeline');
       const open = (ev) => {
+        const routine = ev.target.closest?.('[data-routine]')?.getAttribute('data-routine');
+        if (routine) {
+          this._toggleRoutine(routine);
+          return true;
+        }
         const row = ev.target.closest?.('[data-index]');
         if (row) {
           this._openDetails(Number(row.getAttribute('data-index')));
@@ -4226,7 +4419,7 @@ export class CunningPlanCard extends Base {
     this._timeline.className = 'timeline';
     const scrollTop = this._timeline.scrollTop;
     const range = { today: ctx.today, firstDay: period.firstDay, lastDay: period.lastDay };
-    this._replaceView(renderDays(document, groupByDay(events, range), ctx));
+    this._replaceView(renderDays(document, groupByDay(events, range), ctx, this._routinesOpen));
     if (this._scrolled) {
       this._timeline.scrollTop = scrollTop;
       return;
