@@ -94,6 +94,7 @@ entities:
     name: Sam
 title: Alex und Sam
 color_by: calendar
+panel: auto
 days_back: 1
 days_ahead: 7
 types:
@@ -111,6 +112,7 @@ days_count: 3
 | `entities` | Die anzuzeigenden Kalender, als Entitäts-IDs oder als `{entity, person, color, icon, name}`. Pflicht. |
 | `title` | Titel der Karte. Optional. |
 | `color_by` | `type` (Farbe der Terminart) oder `calendar` (Farbe des Kalenders). Standard `type` mit einem Kalender, `calendar` mit mehreren. |
+| `panel` | `auto` (die Leiste mit heute, nächstem Termin, kleinem Monat und den Kalendern) oder `off`. Standard `off` mit einem Kalender, `auto` mit mehreren. |
 | `days_back` | Tage vor heute in der Liste. Standard 1. |
 | `days_ahead` | Tage nach heute in der Liste. Standard 7. |
 | `types` | Schlüssel der anzuzeigenden Terminarten. Leer zeigt alle. |
@@ -162,6 +164,27 @@ unten rechts und die Terminart als Symbol vor dem Titel; seine Beschriftung
 nennt die Personen. Die Tagesansicht ist eine Fläche wie ein Tag der Woche,
 überlappende Termine nebeneinander. Antippen eines zusammengeführten Blocks
 öffnet den Termin des ersten Cunning-Plan-Kalenders darin.
+
+**Leiste.** Mit mehreren Kalendern (oder `panel: auto`) hat die Karte eine
+Leiste. Sie zeigt den Termin, der gerade läuft oder als Nächstes kommt, auch
+über den gezeigten Zeitraum hinaus (bis 7 Tage voraus; ganztägige,
+übersprungene und erledigte Termine zählen nicht), einen kleinen Monat mit
+heute und den gezeigten Tagen markiert, und jeden Kalender mit Bild, Name
+und Schalter. Antippen eines Tages im kleinen Monat zeigt diesen Tag in der
+aktuellen Ansicht; die Monatsansicht hat keinen kleinen Monat. Ein
+ausgeschalteter Kalender verschwindet aus jeder Ansicht, auch aus
+zusammengeführten Terminen; die Wahl gilt, bis die Seite neu geladen wird,
+nichts wird gespeichert.
+
+- Ab 900 px Kartenbreite ist die Leiste eine Spalte links, mit dem heutigen
+  Datum oben und "Termin hinzufügen" unten.
+- In einer schmaleren Karte ist sie eine Zeile über dem Kalender: die Bilder
+  (eines antippen schaltet diesen Kalender aus oder ein) und der nächste
+  Termin. Antippen des Namens des gezeigten Zeitraums öffnet den kleinen
+  Monat und die ganze Liste der Schalter, nochmaliges Antippen schliesst sie.
+
+Die Breite der Karte entscheidet, nicht die des Bildschirms, und sie folgt
+einer Änderung sofort.
 
 Die Woche beginnt mit dem ersten Wochentag aus deinem Home-Assistant-Profil.
 "Zurück", "Heute" und "Weiter" springen um einen Monat, eine Woche,
