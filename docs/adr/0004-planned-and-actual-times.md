@@ -85,6 +85,30 @@ An edit of a series must not touch what is recorded. An occurrence is
   later parts are absorbed.
 - **Deleting is different.** Deleting a series, or "this and future", deletes
   the recorded occurrences in that range too: the user asked for it.
+- **One place for series** (#55). Every edit and delete of a uid that has a
+  series, single occurrences included, is done in `series.py`; ical's
+  `EventStore` only adds events and changes events without a series.
+  Reading and writing agree on two helpers: *the override of an occurrence*
+  (same uid and recurrence id, **no** `RRULE`) and *the part that holds an
+  occurrence*. An occurrence without an override takes type, fields, title
+  and length from the part that holds it.
+- **Deleting one occurrence** removes its override and leaves an `EXDATE`
+  in the part. **Deleting "this and future"** ends the part before the
+  anchor and removes later parts and every override from the anchor on,
+  recorded ones too. Anchored on the first day, the series is gone;
+  recorded occurrences detached earlier (own uid) stay.
+- **Moving to another weekday.** If an edit moves the anchor (for "all": the
+  first occurrence) to another day and the rule is weekly with `BYDAY`, the
+  anchor's weekday is replaced by the new one; the other weekdays stay. A
+  rule that cannot be adapted this way (for example monthly with `BYDAY` or
+  `BYMONTHDAY`) is refused with an error asking for a new repetition;
+  nothing changes.
+- **Excluded days stay with the series**, also where the new rule has no
+  occurrence. A move by days moves the exclusions of the occurrences it
+  moves; a new repetition keeps them by date.
+- **Length is wall-clock time**: 21:00 to 07:00 stays 21:00 to 07:00 on
+  every night and with every `ical` version, also when an occurrence on the
+  night of a clock change is started, skipped or renamed.
 - The same rules hold for the actions, the card and Home Assistant's own
   calendar panel, and for every `ical` version the manifest allows.
 - Setting the progress back to `planned` removes the `planned` block and the
