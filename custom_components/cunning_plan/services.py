@@ -262,35 +262,26 @@ async def _async_targets(
     """Return the loaded calendar entities the call targets.
 
     Writing actions need ``POLICY_CONTROL``, reading ones ``POLICY_READ``.
-    As in core, targeting ``all`` keeps the permitted calendars, while a
-    calendar named or reached through an area or device must be permitted.
+    As in core, every calendar the call names, or reaches through an area or
+    a device, must be permitted; checked before anything else is said about
+    it.
     """
     check = await _async_entity_permission(call)
     loaded: Mapping[str, CunningPlanEntity] = call.hass.data.get(DATA_ENTITIES, {})
-    explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or []))
+    explicit = set(cv.ensure_list(call.data.get(ATTR_ENTITY_ID) or [])) - {
+        ENTITY_MATCH_ALL,
+        ENTITY_MATCH_NONE,
+    }
+    entity_ids = await async_extract_entity_ids(call)
     if check is not None:
-        for entity_id in sorted(explicit - {ENTITY_MATCH_ALL, ENTITY_MATCH_NONE}):
+        for entity_id in sorted(explicit | (entity_ids & loaded.keys())):
             if not check(entity_id, policy):
                 raise Unauthorized(
                     context=call.context, entity_id=entity_id, permission=policy
                 )
-    for entity_id in sorted(
-        explicit - {ENTITY_MATCH_ALL, ENTITY_MATCH_NONE} - loaded.keys()
-    ):
+    for entity_id in sorted(explicit - loaded.keys()):
         raise _error("calendar_not_loaded", entity_id=entity_id)
-    entity_ids = await async_extract_entity_ids(call)
     targets = [loaded[entity_id] for entity_id in sorted(entity_ids & loaded.keys())]
-    if check is not None:
-        if call.data.get(ATTR_ENTITY_ID) == ENTITY_MATCH_ALL:
-            targets = [t for t in targets if check(t.entity_id, policy)]
-        else:
-            for target in targets:
-                if not check(target.entity_id, policy):
-                    raise Unauthorized(
-                        context=call.context,
-                        entity_id=target.entity_id,
-                        permission=policy,
-                    )
     if not targets:
         raise _error("no_calendar_targeted")
     return targets

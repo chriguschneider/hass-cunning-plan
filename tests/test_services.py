@@ -10,14 +10,14 @@ from typing import Any
 
 import pytest
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import area_registry as ar
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
 from ical.types import ExtraProperty, Recur
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.cunning_plan.const import DOMAIN
 from custom_components.cunning_plan.model import (
@@ -669,6 +669,102 @@ async def test_actions_exist_without_any_entry(hass: HomeAssistant) -> None:
     assert err.value.translation_key == "calendar_not_loaded"
 
 
+# --- permissions -------------------------------------------------------------
+
+_WRITING_CALLS = {
+    "create_event": {
+        "summary": "Nap",
+        "start_date_time": "2027-01-15 13:00:00",
+        "end_date_time": "2027-01-15 14:00:00",
+    },
+    "update_event": {"uid": SERIES_UID, "summary": "Mow, renamed"},
+    "delete_event": {"uid": SERIES_UID},
+    "start_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
+    "finish_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
+    "skip_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
+}
+_GET_EVENTS = {
+    "start_date_time": "2027-01-10 00:00:00",
+    "end_date_time": "2027-01-20 00:00:00",
+}
+
+
+async def _call_as(
+    hass: HomeAssistant,
+    user_id: str | None,
+    service: str,
+    entity_id: Any = ALEX,
+    **data: Any,
+) -> Any:
+    return await hass.services.async_call(
+        DOMAIN,
+        service,
+        {"entity_id": entity_id, **data},
+        blocking=True,
+        context=Context(user_id=user_id),
+        return_response=service in ("get_events", "create_event", *_RECORDING_SERVICES),
+    )
+
+
+@pytest.mark.parametrize("service", sorted(_WRITING_CALLS))
+async def test_read_only_user_cannot_write(
+    hass: HomeAssistant, loaded: None, hass_read_only_user: MockUser, service: str
+) -> None:
+    """Writing needs control, as for core's entity services; nothing changes."""
+    before = _file(hass)
+    with pytest.raises(Unauthorized):
+        await _call_as(hass, hass_read_only_user.id, service, **_WRITING_CALLS[service])
+    assert _file(hass) == before
+
+
+async def test_read_only_user_can_read(
+    hass: HomeAssistant, loaded: None, hass_read_only_user: MockUser
+) -> None:
+    response = await _call_as(
+        hass, hass_read_only_user.id, "get_events", [ALEX, SAM], **_GET_EVENTS
+    )
+    assert len(response[ALEX]["events"]) == 5
+    assert response[SAM]["events"] == []
+
+
+async def test_user_without_access_to_a_calendar(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """Every targeted calendar must be permitted."""
+    user = MockUser().add_to_hass(hass)
+    user.mock_policy({"entities": {"entity_ids": {SAM: True}}})
+
+    with pytest.raises(Unauthorized):
+        await _call_as(hass, user.id, "get_events", ALEX, **_GET_EVENTS)
+    with pytest.raises(Unauthorized):
+        await _call_as(hass, user.id, "get_events", [ALEX, SAM], **_GET_EVENTS)
+    with pytest.raises(Unauthorized):
+        await _call_as(hass, user.id, "delete_event", ALEX, uid=SERIES_UID)
+
+    assert await _call_as(hass, user.id, "get_events", SAM, **_GET_EVENTS) == {
+        SAM: {"events": []}
+    }
+    created = await _call_as(
+        hass, user.id, "create_event", SAM, **_WRITING_CALLS["create_event"]
+    )
+    assert created["uid"]
+
+
+async def test_unknown_user_is_refused(hass: HomeAssistant, loaded: None) -> None:
+    with pytest.raises(UnknownUser):
+        await _call_as(hass, "no-such-user", "get_events", **_GET_EVENTS)
+
+
+@pytest.mark.parametrize("admin", [True, False])
+async def test_admin_and_calls_without_a_user_may_write(
+    hass: HomeAssistant, loaded: None, hass_admin_user: MockUser, admin: bool
+) -> None:
+    """An automation's call carries no user and is allowed, as in core."""
+    user_id = hass_admin_user.id if admin else None
+    await _call_as(hass, user_id, "delete_event", uid=SERIES_UID)
+    assert SERIES_UID not in _file(hass)
+
+
 # --- start_event, finish_event, skip_event (ADR-0004) ----------------------
 
 MOW_12 = "20270112T090000"
@@ -738,6 +834,30 @@ async def test_the_plan_is_stored_once(
     assert event["start"] == "2027-01-12T09:15:00+00:00"
     assert event["planned_start"] == "2027-01-12T09:00:00+00:00"
     assert event["planned_end"] == "2027-01-12T10:00:00+00:00"
+
+
+async def test_back_to_planned_drops_the_plan_and_reason(
+    hass: HomeAssistant, loaded: None, freezer
+) -> None:
+    """start and end are the plan again (ADR-0004, amendment 2026-12-31)."""
+    freezer.move_to("2027-01-12T09:20:00+00:00")
+    await _call(hass, "start_event", uid=SERIES_UID, recurrence_id=MOW_12)
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id=MOW_12,
+        progress="planned",
+        reason="Started by mistake",
+    )
+    event = _by_id((await _events(hass))[ALEX]["events"])[MOW_12]
+    assert event["progress"] == "planned"
+    assert event["start"] == "2027-01-12T09:20:00+00:00"
+    assert event["planned_start"] is None
+    assert event["planned_end"] is None
+    assert event["reason"] is None
+    assert event["fields"] == {"note": "front", "mood": "good"}
+    assert "x-other-app" in _file(hass).lower()
 
 
 async def test_uid_wins_over_filters(
