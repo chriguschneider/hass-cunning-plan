@@ -164,6 +164,11 @@
         "done": "Done",
         "skipped": "Skipped"
       }
+    },
+    "recurrence_range": {
+      "options": {
+        "THISANDFUTURE": "This and future"
+      }
     }
   },
   "services": {
@@ -269,7 +274,7 @@
         },
         "summary": {
           "name": "Title",
-          "description": "Title of the event. Defaults to the name of the event type."
+          "description": "Title of the event. Unchanged if left out."
         },
         "description": {
           "name": "Description",
@@ -309,7 +314,7 @@
         },
         "end_date": {
           "name": "End date",
-          "description": "Day after the last day of an all-day event. One day if left out."
+          "description": "Day after the last day of an all-day event."
         },
         "fields": {
           "name": "Fields",
@@ -331,13 +336,13 @@
         },
         "recurrence_range": {
           "name": "Range",
-          "description": "This and future: also change the following occurrences. Needs a recurrence ID."
+          "description": "This and future: also delete the following occurrences. Needs a recurrence ID."
         }
       }
     },
     "start_event": {
       "name": "Start event",
-      "description": "Records that an event has started. The plan is kept next to the actual start. Without a planned event a new running one is created.",
+      "description": "Records that an event has started. The plan is kept next to the actual start. Without a planned event a new running one is created that ends an hour later unless it is finished.",
       "fields": {
         "uid": {
           "name": "UID",
@@ -361,7 +366,7 @@
         },
         "tolerance": {
           "name": "Tolerance",
-          "description": "How far the planned start may lie from the time. 3 hours if left out."
+          "description": "How far the planned start may lie from the time. 3 hours if left out. A planned event that is under way at that time is found however long ago it began."
         },
         "summary": {
           "name": "Title",
@@ -417,7 +422,7 @@
         },
         "tolerance": {
           "name": "Tolerance",
-          "description": "How far the planned start may lie from now. 3 hours if left out."
+          "description": "How far the planned start may lie from now. 3 hours if left out. A planned event that is under way now is found however long ago it began."
         },
         "reason": {
           "name": "Reason",

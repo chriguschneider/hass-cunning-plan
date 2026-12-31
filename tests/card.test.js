@@ -311,7 +311,7 @@ describe('progress', () => {
 
   it('shows the reason of a skipped event', () => {
     const view = eventView(e('skipped', { reason: 'rain' }), { ...DE, now: during, types: TYPES, hass: HASS });
-    expect(view.stateText).toBe('Ausgelassen: rain');
+    expect(view.stateText).toBe('Übersprungen: rain');
   });
 });
 

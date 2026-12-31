@@ -125,8 +125,8 @@ export const TEXTS = {
     running: 'Läuft',
     overrun: 'Läuft über das Ende hinaus',
     done: 'Erledigt',
-    skipped: 'Ausgelassen',
-    skipped_reason: 'Ausgelassen: {reason}',
+    skipped: 'Übersprungen',
+    skipped_reason: 'Übersprungen: {reason}',
     not_recorded: 'Nicht erfasst',
     planned_range: 'geplant {range}',
     all_day: 'Ganztägig',
@@ -139,12 +139,12 @@ export const TEXTS = {
     editor_title: 'Titel',
     editor_days_back: 'Tage zurück',
     editor_days_ahead: 'Tage voraus',
-    editor_types: 'Nur diese Ereignistypen',
-    add_event: 'Ereignis hinzufügen',
-    new_event: 'Neues Ereignis',
-    edit_event: 'Ereignis bearbeiten',
+    editor_types: 'Nur diese Terminarten',
+    add_event: 'Termin hinzufügen',
+    new_event: 'Neuer Termin',
+    edit_event: 'Termin bearbeiten',
     form_calendar: 'Kalender',
-    form_type: 'Typ',
+    form_type: 'Terminart',
     form_summary: 'Titel (optional)',
     form_all_day: 'Ganztägig',
     form_start: 'Beginn',
@@ -163,14 +163,14 @@ export const TEXTS = {
     delete: 'Löschen',
     start_now: 'Jetzt starten',
     finish_now: 'Jetzt beenden',
-    skip: 'Auslassen',
+    skip: 'Überspringen',
     skip_reason: 'Grund (optional)',
-    skip_confirm: 'Ereignis auslassen',
-    confirm_delete: 'Dieses Ereignis löschen?',
-    scope_save: 'Dieses Ereignis wiederholt sich. Welche ändern?',
-    scope_delete: 'Dieses Ereignis wiederholt sich. Welche löschen?',
-    scope_this: 'Nur dieses',
-    scope_future: 'Dieses und die folgenden',
+    skip_confirm: 'Termin überspringen',
+    confirm_delete: 'Diesen Termin löschen?',
+    scope_save: 'Dieser Termin wiederholt sich. Welche ändern?',
+    scope_delete: 'Dieser Termin wiederholt sich. Welche löschen?',
+    scope_this: 'Nur diesen',
+    scope_future: 'Diesen und die folgenden',
     scope_all: 'Alle',
     error_time_required: 'Beginn und Ende sind nötig.',
     error_end_before_start: 'Das Ende muss nach dem Beginn liegen.',
@@ -538,7 +538,8 @@ export function planDiffers(event) {
 
 /**
  * Events grouped by the day they start, clamped to the first shown day.
- * An all-day event appears on every day it covers. Today is always there.
+ * An all-day event appears on every day it covers. Today is there, even
+ * without events, when it lies in the shown range.
  */
 export function groupByDay(events, { firstDay, lastDay, today }) {
   const days = new Map();
@@ -1641,9 +1642,9 @@ export function withScope(data, event, scope) {
 }
 
 /**
- * The progress buttons ADR-0004 allows: a planned event can be started or
- * skipped, a running one finished. Done and skipped ones have none; untyped
- * and new events neither.
+ * The progress buttons the card chooses to offer (the actions allow more):
+ * a planned event can be started or skipped, a running one finished. Done
+ * and skipped ones have none; untyped and new events neither.
  */
 export function lifecycleActions(event, now = new Date(), typeDef) {
   if (!event?.uid) return [];

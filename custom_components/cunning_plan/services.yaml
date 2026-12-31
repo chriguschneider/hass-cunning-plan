@@ -131,9 +131,9 @@ update_event:
       required: false
       selector:
         select:
+          translation_key: recurrence_range
           options:
-            - label: "This and future"
-              value: THISANDFUTURE
+            - THISANDFUTURE
     summary:
       required: false
       selector:
@@ -211,9 +211,9 @@ delete_event:
       required: false
       selector:
         select:
+          translation_key: recurrence_range
           options:
-            - label: "This and future"
-              value: THISANDFUTURE
+            - THISANDFUTURE
 
 start_event:
   target:
