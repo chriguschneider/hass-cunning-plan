@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.trigger import (
     async_initialize_triggers,
     async_validate_trigger_config,
@@ -181,6 +182,39 @@ def _uids(calls: Calls) -> list[str]:
 
 
 # --- planned edges -----------------------------------------------------------
+
+
+async def test_trigger_sees_the_links(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    """``source`` is a mapping with the current entity id (ADR-0008)."""
+    entry = er.async_get(hass).async_get_or_create(
+        "calendar", "google", "family-calendar", suggested_object_id="family"
+    )
+    hass.states.async_set(entry.entity_id, "off")
+    uid = await _mowing(hass)
+    await _call(
+        hass,
+        "link_event",
+        uid=uid,
+        with_calendar=entry.entity_id,
+        with_uid="abc123@google.com",
+    )
+    er.async_get(hass).async_update_entity(
+        entry.entity_id, new_entity_id="calendar.home"
+    )
+    started = await attach("event_started")
+
+    await _at(hass, freezer, "2027-01-12T09:00:00+00:00")
+    [payload] = started
+    event = payload["calendar_event"]
+    assert event["source"] == {
+        "calendar": "calendar.home",
+        "uid": "abc123@google.com",
+        "recurrence_id": None,
+        "missing": False,
+    }
+    assert event["group"] is None
 
 
 async def test_planned_start_and_end_fire_once(

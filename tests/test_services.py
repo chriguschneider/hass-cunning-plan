@@ -9,10 +9,12 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+from homeassistant.components.calendar import DATA_COMPONENT
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 from ical.calendar import Calendar
 from ical.calendar_stream import IcsCalendarStream
 from ical.event import Event
@@ -24,6 +26,7 @@ from custom_components.cunning_plan.model import (
     METADATA_PROPERTY,
     Metadata,
     dump_metadata,
+    read_metadata,
 )
 
 ALEX = "calendar.alex"
@@ -685,6 +688,8 @@ _WRITING_CALLS = {
     "start_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
     "finish_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
     "skip_event": {"uid": SERIES_UID, "recurrence_id": "20270112T090000"},
+    "link_event": {"uid": SERIES_UID, "with_calendar": SAM, "with_uid": "x"},
+    "unlink_event": {"uid": SERIES_UID},
 }
 _GET_EVENTS = {
     "start_date_time": "2027-01-10 00:00:00",
@@ -1032,6 +1037,402 @@ async def test_a_night_across_a_clock_change(
     assert event["planned_end"] == "2027-03-28T07:00:00+02:00"
 
 
+# --- link_event, unlink_event (ADR-0008) -------------------------------------
+
+FAMILY = "calendar.family"
+GOOGLE_UID = "abc123@google.com"
+
+
+def _foreign_calendar(hass: HomeAssistant) -> str:
+    """A calendar of another integration, as Google's would be; its registry id."""
+    entry = er.async_get(hass).async_get_or_create(
+        "calendar", "google", "family-calendar", suggested_object_id="family"
+    )
+    assert entry.entity_id == FAMILY
+    hass.states.async_set(FAMILY, "off", {"friendly_name": "Family"})
+    return entry.id
+
+
+def _stored(hass: HomeAssistant, calendar_id: str = ALEX_ID) -> list[Metadata]:
+    """The metadata of every component in a calendar file, in file order."""
+    path = Path(hass.config.path(".storage", f"cunning_plan.{calendar_id}.ics"))
+    calendar = IcsCalendarStream.calendar_from_ics(path.read_text(encoding="utf-8"))
+    return [read_metadata(event.extras) for event in calendar.events]
+
+
+async def _single(hass: HomeAssistant, entity_id: str, summary: str) -> str:
+    created = await _call(
+        hass,
+        "create_event",
+        entity_id,
+        summary=summary,
+        event_type="sleep",
+        start_date_time="2027-01-15 21:00:00",
+        end_date_time="2027-01-16 07:00:00",
+    )
+    return created["uid"]
+
+
+async def _group_of(hass: HomeAssistant, entity_id: str, uid: str) -> str | None:
+    events = (await _events(hass, entity_id))[entity_id]["events"]
+    [group] = {e["group"] for e in events if e["uid"] == uid}
+    return group
+
+
+async def test_link_to_a_foreign_event(
+    hass: HomeAssistant, loaded: None, hass_client
+) -> None:
+    """``source`` is stored by registry id and shown by entity id."""
+    registry_id = _foreign_calendar(hass)
+    await _call(
+        hass,
+        "link_event",
+        uid=SERIES_UID,
+        with_calendar=FAMILY,
+        with_uid=GOOGLE_UID,
+    )
+
+    stored = _stored(hass)
+    assert {m.source["calendar"] for m in stored} == {registry_id}
+    assert stored[0].source == {
+        "calendar": registry_id,
+        "uid": GOOGLE_UID,
+        "recurrence_id": None,
+        "missing": False,
+    }
+    assert stored[0].event_type == "mowing"
+    assert stored[0].fields == {"note": "front", "mood": "good"}
+    assert "x-other-app" in _file(hass).lower()
+
+    events = (await _events(hass))[ALEX]["events"]
+    assert len(events) == 5
+    for event in events:
+        assert event["source"] == {
+            "calendar": FAMILY,
+            "uid": GOOGLE_UID,
+            "recurrence_id": None,
+            "missing": False,
+        }
+        assert event["group"] is None
+        assert event["summary"] == "Mow"
+
+    client = await hass_client()
+    response = await client.get(
+        f"/api/calendars/{ALEX}?start=2027-01-10T00:00:00Z&end=2027-01-20T00:00:00Z"
+    )
+    assert response.status == 200
+    for event in await response.json():
+        assert event["source"]["calendar"] == FAMILY
+        assert event["source"]["uid"] == GOOGLE_UID
+        assert event["group"] is None
+
+
+async def test_a_renamed_foreign_calendar_keeps_the_link(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    registry_id = _foreign_calendar(hass)
+    await _call(
+        hass,
+        "link_event",
+        uid=SERIES_UID,
+        recurrence_id="20270112T090000",
+        with_calendar=FAMILY,
+        with_uid=GOOGLE_UID,
+        with_recurrence_id="abc123_20270112T090000Z",
+    )
+    er.async_get(hass).async_update_entity(FAMILY, new_entity_id="calendar.home")
+
+    events = _by_id((await _events(hass))[ALEX]["events"])
+    linked = events.pop("20270112T090000")
+    assert linked["source"] == {
+        "calendar": "calendar.home",
+        "uid": GOOGLE_UID,
+        "recurrence_id": "abc123_20270112T090000Z",
+        "missing": False,
+    }
+    assert all(event["source"] is None for event in events.values())
+    sources = [m.source for m in _stored(hass) if m.source]
+    assert [source["calendar"] for source in sources] == [registry_id]
+
+
+async def test_a_foreign_calendar_without_registry_entry_is_stored_by_entity_id(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    hass.states.async_set("calendar.yaml_only", "off")
+    await _call(
+        hass,
+        "link_event",
+        uid=SERIES_UID,
+        with_calendar="calendar.yaml_only",
+        with_uid=GOOGLE_UID,
+    )
+    assert _stored(hass)[0].source["calendar"] == "calendar.yaml_only"
+
+
+async def test_link_two_typed_events(hass: HomeAssistant, loaded: None) -> None:
+    """Both get the same group; nothing gets a ``source``."""
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+
+    group = await _group_of(hass, ALEX, SERIES_UID)
+    assert group
+    assert await _group_of(hass, SAM, sam) == group
+    for event in (await _events(hass, [ALEX, SAM]))[SAM]["events"]:
+        assert event["source"] is None
+
+
+async def test_link_two_events_of_one_calendar(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    other = await _single(hass, ALEX, "Nap")
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=ALEX, with_uid=other)
+    group = await _group_of(hass, ALEX, SERIES_UID)
+    assert group
+    assert await _group_of(hass, ALEX, other) == group
+
+
+async def test_linking_two_groups_makes_them_one(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    alex = await _single(hass, ALEX, "Alex night")
+    sam_a = await _single(hass, SAM, "Sam night")
+    sam_b = await _single(hass, SAM, "Sam nap")
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam_a)
+    await _call(hass, "link_event", uid=alex, with_calendar=SAM, with_uid=sam_b)
+    first = await _group_of(hass, ALEX, SERIES_UID)
+    second = await _group_of(hass, ALEX, alex)
+    assert first != second
+
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam_b)
+
+    groups = {
+        await _group_of(hass, ALEX, SERIES_UID),
+        await _group_of(hass, ALEX, alex),
+        await _group_of(hass, SAM, sam_a),
+        await _group_of(hass, SAM, sam_b),
+    }
+    assert groups == {first}
+
+
+async def test_unlink(hass: HomeAssistant, loaded: None) -> None:
+    """Removes source and group; a group of one goes as well."""
+    _foreign_calendar(hass)
+    sam = await _single(hass, SAM, "Sleepover")
+    sam_b = await _single(hass, SAM, "Nap")
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam_b)
+    await _call(
+        hass, "link_event", uid=SERIES_UID, with_calendar=FAMILY, with_uid=GOOGLE_UID
+    )
+    group = await _group_of(hass, ALEX, SERIES_UID)
+
+    await _call(hass, "unlink_event", SAM, uid=sam_b)
+    assert await _group_of(hass, SAM, sam_b) is None
+    assert await _group_of(hass, SAM, sam) == group
+
+    await _call(hass, "unlink_event", uid=SERIES_UID)
+    assert await _group_of(hass, ALEX, SERIES_UID) is None
+    assert await _group_of(hass, SAM, sam) is None
+    for metadata in _stored(hass):
+        assert metadata.source is None
+        assert metadata.group is None
+        assert metadata.event_type == "mowing"
+    for metadata in _stored(hass, SAM_ID):
+        assert metadata.group is None
+
+
+async def test_unlink_an_untyped_event_adds_no_metadata(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    created = await _call(
+        hass,
+        "create_event",
+        SAM,
+        summary="Plain",
+        start_date_time="2027-01-15 13:00:00",
+        end_date_time="2027-01-15 14:00:00",
+    )
+    await _call(hass, "unlink_event", SAM, uid=created["uid"])
+    assert _stored(hass, SAM_ID) == [None]
+
+
+@pytest.mark.parametrize(
+    ("data", "key"),
+    [
+        (
+            {"uid": "no-such-event", "with_calendar": SAM, "with_uid": "x"},
+            "event_not_found",
+        ),
+        ({"uid": SERIES_UID, "with_calendar": SAM, "with_uid": "x"}, "event_not_found"),
+        (
+            {
+                "uid": SERIES_UID,
+                "recurrence_id": "20270125T090000",
+                "with_calendar": FAMILY,
+                "with_uid": "x",
+            },
+            "event_not_found",
+        ),
+        (
+            {"uid": SERIES_UID, "with_calendar": "calendar.nowhere", "with_uid": "x"},
+            "unknown_calendar",
+        ),
+        (
+            {"uid": SERIES_UID, "with_calendar": ALEX, "with_uid": SERIES_UID},
+            "link_to_itself",
+        ),
+    ],
+)
+async def test_link_refuses_what_does_not_exist(
+    hass: HomeAssistant, loaded: None, data: dict[str, Any], key: str
+) -> None:
+    _foreign_calendar(hass)
+    before = _file(hass)
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "link_event", **data)
+    assert err.value.translation_key == key
+    assert _file(hass) == before
+
+
+async def test_unlink_refuses_a_missing_event(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "unlink_event", uid="no-such-event")
+    assert err.value.translation_key == "event_not_found"
+
+
+async def test_link_needs_permission_for_both_calendars(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """Control of every calendar written, read of the foreign one."""
+    _foreign_calendar(hass)
+    sam = await _single(hass, SAM, "Sleepover")
+    before = _file(hass)
+    user = MockUser().add_to_hass(hass)
+    user.mock_policy({"entities": {"entity_ids": {ALEX: True}}})
+
+    for other, uid in ((SAM, sam), (FAMILY, GOOGLE_UID)):
+        with pytest.raises(Unauthorized):
+            await _call_as(
+                hass,
+                user.id,
+                "link_event",
+                uid=SERIES_UID,
+                with_calendar=other,
+                with_uid=uid,
+            )
+    assert _file(hass) == before
+
+    user.mock_policy(
+        {
+            "entities": {
+                "entity_ids": {ALEX: True, SAM: {"read": True}, FAMILY: {"read": True}}
+            }
+        }
+    )
+    with pytest.raises(Unauthorized):
+        await _call_as(
+            hass, user.id, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam
+        )
+    await _call_as(
+        hass,
+        user.id,
+        "link_event",
+        uid=SERIES_UID,
+        with_calendar=FAMILY,
+        with_uid=GOOGLE_UID,
+    )
+    assert _stored(hass)[0].source["uid"] == GOOGLE_UID
+
+
+async def test_unlink_leaves_a_group_of_one_where_the_user_may_not_write(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+    group = await _group_of(hass, SAM, sam)
+    user = MockUser().add_to_hass(hass)
+    user.mock_policy({"entities": {"entity_ids": {ALEX: True, SAM: {"read": True}}}})
+
+    await _call_as(hass, user.id, "unlink_event", uid=SERIES_UID)
+
+    assert await _group_of(hass, ALEX, SERIES_UID) is None
+    assert await _group_of(hass, SAM, sam) == group
+
+
+async def test_new_times_of_a_linked_event_are_refused(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """By update_event and the calendar panel; everything else can change."""
+    _foreign_calendar(hass)
+    single = await _single(hass, ALEX, "Night")
+    for uid in (SERIES_UID, single):
+        await _call(
+            hass, "link_event", uid=uid, with_calendar=FAMILY, with_uid=GOOGLE_UID
+        )
+    before = _file(hass)
+
+    for data in (
+        {"uid": single, "start_date_time": "2027-01-15 22:00:00"},
+        {"uid": single, "end_date_time": "2027-01-16 08:00:00"},
+        {"uid": SERIES_UID, "start_date_time": "2027-01-11 10:00:00"},
+        {
+            "uid": SERIES_UID,
+            "recurrence_id": "20270112T090000",
+            "start_date_time": "2027-01-12 10:00:00",
+            "end_date_time": "2027-01-12 11:00:00",
+        },
+    ):
+        with pytest.raises(ServiceValidationError) as err:
+            await _call(hass, "update_event", **data)
+        assert err.value.translation_key == "linked_times"
+        assert err.value.translation_placeholders == {"calendar": "Family"}
+    assert _file(hass) == before
+
+    entity = hass.data[DATA_COMPONENT].get_entity(ALEX)
+    with pytest.raises(ServiceValidationError) as err:
+        await entity.async_update_event(
+            SERIES_UID,
+            {
+                "summary": "Mow",
+                "dtstart": datetime.datetime(2027, 1, 12, 10, 0, tzinfo=datetime.UTC),
+                "dtend": datetime.datetime(2027, 1, 12, 11, 0, tzinfo=datetime.UTC),
+            },
+            recurrence_id="20270112T090000",
+        )
+    assert err.value.translation_key == "linked_times"
+    assert _file(hass) == before
+
+    # The panel sends the unchanged times with every edit.
+    await entity.async_update_event(
+        SERIES_UID,
+        {
+            "summary": "Mow the lawn",
+            "dtstart": datetime.datetime(2027, 1, 12, 9, 0, tzinfo=datetime.UTC),
+            "dtend": datetime.datetime(2027, 1, 12, 10, 0, tzinfo=datetime.UTC),
+        },
+        recurrence_id="20270112T090000",
+    )
+    await _call(
+        hass,
+        "update_event",
+        uid=single,
+        summary="Long night",
+        fields={},
+        progress="skipped",
+        start_date_time="2027-01-15 21:00:00",
+    )
+    events = (await _events(hass))[ALEX]["events"]
+    renamed = next(e for e in events if e["recurrence_id"] == "20270112T090000")
+    assert renamed["summary"] == "Mow the lawn"
+    assert renamed["source"]["calendar"] == FAMILY
+    night = next(e for e in events if e["uid"] == single)
+    assert night["summary"] == "Long night"
+    assert night["progress"] == "skipped"
+    assert night["start"] == "2027-01-15T21:00:00+00:00"
+
+
 # --- translations ----------------------------------------------------------
 
 
@@ -1053,6 +1454,8 @@ def test_every_action_and_error_is_translated() -> None:
         "update_event",
         "delete_event",
         *_RECORDING_SERVICES,
+        "link_event",
+        "unlink_event",
     ):
         assert name in strings["services"]
         assert (

@@ -853,7 +853,10 @@ async def _async_unlink_event(call: ServiceCall) -> None:
         for member in await calendar.async_group_uids(group)
     ]
     if len(members) == 1:
-        # A group of one links nothing; it goes as well.
+        # A group of one links nothing; it goes as well. Only where the caller
+        # may write: the unlink itself is already done, and a leftover group
+        # of one is harmless.
         [(calendar, _)] = members
-        await _async_require(call, calendar.entity_id, POLICY_CONTROL)
-        await calendar.async_change_group(group, None)
+        check = await _async_entity_permission(call)
+        if check is None or check(calendar.entity_id, POLICY_CONTROL):
+            await calendar.async_change_group(group, None)
