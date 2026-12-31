@@ -114,9 +114,12 @@ Claude Code users get automatic prompts via the repo-local skills in
 
 ### Automation
 
-Opt-in, draft-PR-only (see [`docs/agent-automation.md`](docs/agent-automation.md)):
-add the **`agent:go`** label to hand an issue to Claude, or write
-**@claude** in a comment (owner/collaborators only). The model comes from
+Agents open draft PRs, never push to `master` (see
+[`docs/agent-automation.md`](docs/agent-automation.md)). Add the
+**`agent:go`** label to hand an issue to Claude, or write **@claude** in a
+comment (owner/collaborators only). The autopilot also takes the owner's
+P-labelled issues by itself. A PR the reviewer approves is merged once CI
+is green. The model comes from
 the issue's labels via `.github/scripts/pick-model.sh`. Unattended runs
 use a tool allowlist, cannot write to `.github/` or `.claude/` (path guard
 hook), and only act on issue text from people with write access.
@@ -146,7 +149,7 @@ or CalDAV. Core's Local Calendar stays untouched next to it.
 and screenshots use invented people, rooms and times ("Alex", "Front
 lawn"), never a real household's.
 
-### Repo structure (target)
+### Repo structure
 
 ```
 custom_components/cunning_plan/
@@ -165,6 +168,7 @@ custom_components/cunning_plan/
 ├── frontend/
 │   └── cunning-plan-card.js  # the card: plain ES module, no build step
 ├── brand/               # icon.png, icon@2x.png
+├── icons.json           # icons of the actions and triggers
 ├── strings.json / translations/
 └── manifest.json
 tests/                   # pytest (+ HA harness) and vitest (*.test.js)
@@ -173,9 +177,6 @@ tests/                   # pytest (+ HA harness) and vitest (*.test.js)
 package.json             # card tests only (vitest), nothing is shipped
 docs/adr/                # decisions
 ```
-
-The tree above is the plan; the scaffold ships only the skeleton. Issues
-fill it in.
 
 ### Non-negotiables from the ADRs
 
@@ -214,7 +215,7 @@ Releases are automated via tag push (`.github/workflows/release.yml`, ADR-0001):
    | `package.json` (and `package-lock.json`) | `version` |
 
    For the last row use `npm version X.Y.Z --no-git-tag-version`, which
-   writes both files.
+   writes both files. No test reads `package-lock.json`.
    Then rename `## [Unreleased]` to `## [vX.Y.Z] — YYYY-MM-DD`, add a
    fresh empty `## [Unreleased]` and the link definition. Commit as
    `chore(release): vX.Y.Z`.
@@ -280,8 +281,8 @@ is shipped.
   per HA run: it cannot be unregistered, and registering it twice raises)
   and adds the module URL with `add_extra_js_url` on every setup, removing
   it on every unload. A reload must neither lose nor double the card;
-  `tests/test_card.py` checks it. With more than one config entry, count
-  entries before removing the URL.
+  `tests/test_card.py` checks it. There is only ever one config entry
+  (`single_config_entry`).
 - **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
   `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
   `tests/card.test.js`). The URL carries `?v=VERSION`, so browsers fetch the

@@ -55,3 +55,32 @@ and targeting a calendar entity.
   the card marks it.
 - High-frequency data (lights, motion) does not belong here. It stays in
   Home Assistant's history.
+
+## Amendment 2026-12-31 (review before v0.1.0)
+
+An edit of a series must not touch what is recorded. An occurrence is
+**recorded** when its progress is `running`, `done` or `skipped`.
+
+- **Only single occurrences carry a record.** The metadata of a series, and
+  of every part a "this and future" edit splits off, never holds `running`,
+  `done`, `skipped`, a `planned` block or a `reason`.
+- **An edit without new times or a new repetition** ("all" or "this and
+  future") leaves every occurrence that has its own component as it is:
+  recorded ones, and planned ones that were moved or edited on their own.
+  If the edit is anchored on such an occurrence, the given title,
+  description, type and fields also apply to that one; its times and
+  progress stay.
+- **An edit with new times or a new repetition** creates new occurrences.
+  Recorded ones in the edited range become single events of their own: same
+  title, times, progress, plan, fields and foreign properties, new uid, no
+  recurrence. The series gets an `EXDATE` for its new occurrence on the same
+  local day, so the day does not show up twice. Planned occurrences moved on
+  their own follow the new series, as in other calendars.
+- **Deleting is different.** Deleting a series, or "this and future", deletes
+  the recorded occurrences in that range too: the user asked for it.
+- The same rules hold for the actions, the card and Home Assistant's own
+  calendar panel, and for every `ical` version the manifest allows.
+- Setting the progress back to `planned` removes the `planned` block and the
+  `reason`: `start` and `end` are the plan again.
+
+Decided by: owner.
