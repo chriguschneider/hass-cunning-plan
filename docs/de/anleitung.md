@@ -179,6 +179,19 @@ gehören zu jedem Termin in `get_events`, der Kalender-API und den Auslösern;
 `source.calendar` ist die Entitäts-ID des anderen Kalenders, auch nachdem er
 umbenannt wurde.
 
+Ein verknüpfter Termin folgt dem fremden: Beginn, Ende und Ort kommen von
+dort. Home Assistant liest den fremden Kalender für die nächsten 60 Tage beim
+Start, wenn sich dieser Kalender ändert, alle 15 Minuten und gleich nach dem
+Verknüpfen. Nur geplante Vorkommen verschieben sich; ein laufendes,
+erledigtes oder ausgelassenes bleibt, wie es erfasst ist. Die Vorkommen einer
+Serie folgen dem fremden Vorkommen am selben Tag, sonst dem nächstgelegenen,
+höchstens drei Tage entfernt. Fehlt der fremde Termin in zwei Abfragen, die
+mindestens 15 Minuten auseinanderliegen, wird unserer `skipped`, mit dem
+Grund „Removed in" und dem Namen des Kalenders und `source.missing` auf true;
+taucht er wieder auf, ist unserer wieder geplant, mit den neuen Zeiten.
+Solange der fremde Kalender nicht lesbar ist, ändert sich nichts, und im Log
+steht eine Warnung.
+
 Einen Mähtermin planen:
 
 ```yaml
@@ -293,4 +306,7 @@ Zeiten.
 - Cunning Plan meldet Zeiten und steuert keine Geräte; das tun
   Automationen.
 - Alles bleibt lokal. Es gibt keinen Netzwerkzugriff und keine Telemetrie.
-- Es synchronisiert nicht mit Google- oder CalDAV-Kalendern.
+- Es synchronisiert nicht mit Google- oder CalDAV-Kalendern. Ein verknüpfter
+  Termin übernimmt Zeiten und Ort aus einem Kalender, den Home Assistant
+  schon hat; zurückgeschrieben wird nichts, und fremde Termine werden nie von
+  selbst übernommen.

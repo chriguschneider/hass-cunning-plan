@@ -146,9 +146,7 @@ def pair(
 
     for (our_uid, source_uid), members in groups.items():
         taken = claimed.get(our_uid, set())
-        candidates = [
-            f for f in foreign if f.uid == source_uid and id(f) not in taken
-        ]
+        candidates = [f for f in foreign if f.uid == source_uid and id(f) not in taken]
         if (
             len(members) == 1
             and len(candidates) == 1
@@ -187,8 +185,10 @@ def _pair_series(
 
     assign(
         candidates(
-            lambda i, j: starts[i].astimezone(tz).date()
-            == foreign_starts[j].astimezone(tz).date()
+            lambda i, j: (
+                starts[i].astimezone(tz).date()
+                == foreign_starts[j].astimezone(tz).date()
+            )
         )
     )
     assign(candidates(lambda i, j: abs(starts[i] - foreign_starts[j]) <= PAIR_LIMIT))
@@ -459,9 +459,7 @@ class Follower:
         def compute(
             ours: Sequence[Linked],
         ) -> tuple[list[Follow], dict[OccurrenceKey, datetime]]:
-            return plan(
-                ours, foreign, missing_since=missing_since, now=now, tz=tz
-            )
+            return plan(ours, foreign, missing_since=missing_since, now=now, tz=tz)
 
         end = now + FOLLOW_AHEAD
         ours = await entity.async_linked(foreign_id, now, end)

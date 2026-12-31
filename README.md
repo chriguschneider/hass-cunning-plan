@@ -219,6 +219,17 @@ access to a foreign one. `source` and `group` are part of every event in
 `get_events`, the calendar API and triggers; `source.calendar` is the other
 calendar's entity id, also after it was renamed.
 
+A linked event follows the foreign one: start, end and location come from
+it, read inside Home Assistant for the next 60 days at start, when that
+calendar changes, every 15 minutes and right after linking. Only planned
+occurrences move; one that is running, done or skipped stays as recorded.
+The occurrences of a series follow the foreign occurrence of the same day,
+otherwise the nearest one at most three days apart. A foreign event gone in
+two reads at least 15 minutes apart makes ours `skipped`, with the reason
+"Removed in" and the calendar's name, and `source.missing` true; if it comes
+back, ours is planned again with the new times. While the foreign calendar
+cannot be read, nothing changes and the log has one warning.
+
 Plan a mowing:
 
 ```yaml
@@ -327,7 +338,9 @@ The diagnostics download holds counts only, no event text, names or times.
   in Home Assistant's history.
 - It reports times and does not control devices; automations do that.
 - Everything stays local. There is no network access and no telemetry.
-- It does not sync with Google or CalDAV calendars.
+- It does not sync with Google or CalDAV calendars. A linked event takes its
+  times and location from a calendar Home Assistant already has; nothing is
+  written back, and foreign events are never imported by themselves.
 
 ## AI-assisted development
 

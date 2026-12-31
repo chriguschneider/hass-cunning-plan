@@ -610,6 +610,9 @@ class CunningPlanEntity(CalendarEntity):
             changes, still_missing = compute(
                 _linked(occurrences, foreign_id, start, end)
             )
+            if not changes:
+                # Changed in between; raising keeps the file unwritten.
+                raise _NothingToFollow(still_missing)
             for follow in changes:
                 before = _follow_occurrence(calendar, follow, reason)
                 if follow.kind is FollowKind.MOVE:
@@ -629,7 +632,10 @@ class CunningPlanEntity(CalendarEntity):
                 )
             return still_missing
 
-        still_missing = await self._async_change(change)
+        try:
+            still_missing = await self._async_change(change)
+        except _NothingToFollow as nothing:
+            return nothing.still_missing
         self._send_progress(progress)
         return still_missing
 
@@ -757,6 +763,14 @@ class UnreadableMetadataError(ServiceValidationError):
             translation_key="metadata_unreadable",
             translation_placeholders={"uid": uid},
         )
+
+
+class _NothingToFollow(Exception):
+    """A follow found nothing to change once the calendar was locked."""
+
+    def __init__(self, still_missing: dict[tuple[str, str | None], datetime]):
+        super().__init__()
+        self.still_missing = still_missing
 
 
 class OccurrenceRequiredError(ServiceValidationError):
