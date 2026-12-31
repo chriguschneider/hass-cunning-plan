@@ -611,6 +611,12 @@ describe('shouldReload', () => {
     expect(shouldReload(hass(1), hass(2), [ALEX])).toBe(true);
     expect(shouldReload(hass(1), { states: {} }, [ALEX])).toBe(true);
   });
+
+  it('reloads a foreign calendar, which has no revision, when its state is updated', () => {
+    const google = (updated) => ({ states: { 'calendar.google': { state: 'off', attributes: {}, last_updated: updated } } });
+    expect(shouldReload(google('t1'), google('t1'), ['calendar.google'])).toBe(false);
+    expect(shouldReload(google('t1'), google('t2'), ['calendar.google'])).toBe(true);
+  });
 });
 
 // --- Views ---------------------------------------------------------------

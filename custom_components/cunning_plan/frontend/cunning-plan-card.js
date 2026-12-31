@@ -1583,6 +1583,9 @@ export function shouldReload(previous, next, entities) {
     const before = previous.states?.[entity];
     const after = next.states?.[entity];
     if (!before || !after) return before !== after;
+    // A foreign calendar has no revision; any update of its state may
+    // mean changed events.
+    if (after.attributes?.revision === undefined) return before.last_updated !== after.last_updated;
     return before.attributes?.revision !== after.attributes?.revision;
   });
 }
