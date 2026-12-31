@@ -13,7 +13,8 @@ Benötigt Home Assistant 2026.10.0 oder neuer.
 1. In HACS unter ⋮ → *Benutzerdefinierte Repositories* die Adresse
    `https://github.com/chriguschneider/hass-cunning-plan` als Typ
    *Integration* eintragen.
-2. **Cunning Plan** herunterladen und Home Assistant neu starten.
+2. **Cunning Plan** herunterladen, für die Beta unter *Andere Version
+   benötigt?* auswählen. Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → **Integration hinzufügen** →
    *Cunning Plan*.
 

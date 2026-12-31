@@ -45,9 +45,12 @@ Cunning Plan adds calendars whose events know what they are:
 The calendars also appear in Home Assistant's own calendar, where you can
 drag and rename events as usual. Everything stays on your system.
 
-> **Status:** in development, not usable yet. The first release will be
-> v0.1.0; progress is in the
-> [issues](https://github.com/chriguschneider/hass-cunning-plan/issues).
+![A week in the card, and next to it the list with planned and actual times](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-week-and-list.png)
+
+> **Beta:** everything below works, but few people have used it yet. Have a
+> backup, and tell me in the
+> [issues](https://github.com/chriguschneider/hass-cunning-plan/issues) what
+> goes wrong.
 
 ## Installation
 
@@ -57,7 +60,8 @@ Requires Home Assistant 2026.10.0 or newer.
 
 1. Click **Open in HACS** above, or in HACS → ⋮ → *Custom repositories* add
    `https://github.com/chriguschneider/hass-cunning-plan` as type *Integration*.
-2. Download **Cunning Plan** and restart Home Assistant.
+2. Download **Cunning Plan**; for the beta open *Need a different version?* and
+   pick it. Restart Home Assistant.
 3. Settings → Devices & services → **Add integration** → *Cunning Plan*.
 
 ### Manual

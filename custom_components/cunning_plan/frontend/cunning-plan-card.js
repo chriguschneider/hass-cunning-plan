@@ -10,7 +10,7 @@
 // from the websocket command cunning_plan/config; changes go through the
 // actions of ADR-0004.
 
-export const CARD_VERSION = '0.0.1';
+export const CARD_VERSION = '0.1.0-beta.1';
 export const CARD_TAG = 'cunning-plan-card';
 export const EDITOR_TAG = 'cunning-plan-card-editor';
 const DOMAIN = 'cunning_plan';

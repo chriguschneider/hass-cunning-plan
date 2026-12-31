@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "cunning_plan"
 # Keep in sync with manifest.json (guarded by tests/test_metadata.py).
-VERSION = "0.0.1"
+VERSION = "0.1.0-beta.1"
 
 # Subentry types (ADR-0003).
 SUBENTRY_EVENT_TYPE = "event_type"
