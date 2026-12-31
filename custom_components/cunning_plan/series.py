@@ -75,9 +75,7 @@ def edit_series(
     components = [e for e in calendar.events if e.uid == uid]
     parts = [e for e in components if e.rrule is not None]
     overrides = [e for e in components if e.rrule is None and e.recurrence_id]
-    anchor_start = (
-        None if recurrence_id is None else _rid_start(recurrence_id, tz)
-    )
+    anchor_start = None if recurrence_id is None else _rid_start(recurrence_id, tz)
     part = _part_for(parts, anchor_start, tz)
     anchor = next(
         (o for o in overrides if recurrence_id and o.recurrence_id == recurrence_id),
@@ -103,8 +101,13 @@ def edit_series(
         # the whole rest of the series.
         store_changes.pop("dtstart", None)
         store_changes.pop("dtend", None)
+    new_whole_rrule = None
     if not new_rrule:
         store_changes.pop("rrule", None)
+    elif recurrence_id is None:
+        # ical 14.x refuses a new RRULE for the whole series (docs/upstream.md);
+        # it is set on the edited series below instead.
+        new_whole_rrule = store_changes.pop("rrule")
     if change_metadata is not None:
         store_changes["extras"] = _changed_extras(part, change_metadata)
 
@@ -114,6 +117,8 @@ def edit_series(
         for day in (_local(value, tz).date() for value in part.exdate)
         if anchor_start is None or day >= anchor_start.date()
     ]
+
+    count = None if new_rrule else _count_from(part, anchor_start, tz)
 
     snapshot = list(calendar.events)
     copies = {id(e): e.model_copy(deep=True) for e in components}
@@ -134,6 +139,14 @@ def edit_series(
         # "This and future" may fork a part with a new uid (ical 16); the
         # latest new part is the one that holds the edited range.
         target = max(new_parts, key=lambda e: _part_start(e, tz))
+        if new_whole_rrule is not None:
+            target.rrule = new_whole_rrule.model_copy(deep=True)
+        elif count is not None and target.rrule is not None and target.rrule.count:
+            target.rrule.count = count
+        if new_times and changes.get("dtend") and target.dtend is not None:
+            # ical 14.x realigns the end of "this and future" to the old
+            # duration and drops the new end (docs/upstream.md).
+            target.dtend = changes["dtend"]
 
         for override in overrides:
             if id(override) not in _ids(in_scope):
@@ -269,6 +282,28 @@ def _clear_series_records(calendar: Calendar, uids: set[str]) -> None:
         event.extras = replace_metadata(event.extras, metadata)
 
 
+def _count_from(part: Event, anchor_start: datetime | None, tz: tzinfo) -> int | None:
+    """The ``COUNT`` a "this and future" part needs to keep every occurrence.
+
+    ical 14.x subtracts every occurrence before the part's *new* start, so a
+    later time loses the last night (docs/upstream.md). ``None`` when there
+    is nothing to correct.
+    """
+    if (
+        anchor_start is None
+        or part.rrule is None
+        or not part.rrule.count
+        or part.dtstart is None
+    ):
+        return None
+    before = 0
+    for value in part.rrule.as_rrule(part.dtstart):
+        if _local(value, tz) >= anchor_start:
+            break
+        before += 1
+    return part.rrule.count - before if part.rrule.count > before else None
+
+
 def _exclude_day(series: Event, day: date, tz: tzinfo) -> None:
     """Add an ``EXDATE`` for every occurrence of ``series`` on a local day."""
     occurrences = series.as_rrule() or ()
@@ -318,9 +353,7 @@ def _same(a: Any, b: Any, tz: tzinfo) -> bool:
     return _local(a, tz) == _local(b, tz)
 
 
-def _part_for(
-    parts: list[Event], anchor_start: datetime | None, tz: tzinfo
-) -> Event:
+def _part_for(parts: list[Event], anchor_start: datetime | None, tz: tzinfo) -> Event:
     """The series component that holds the edited occurrence."""
     ordered = sorted(parts, key=lambda e: _part_start(e, tz))
     if anchor_start is None:
