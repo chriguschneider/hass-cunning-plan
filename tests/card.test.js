@@ -196,9 +196,74 @@ import {
   shiftZone,
   takeOverOffers,
   tapMinutes,
+  ensureFormElements,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+// A fake custom element registry: define() resolves whenDefined().
+function fakeRegistry(defined = false) {
+  const waiting = [];
+  let has = defined;
+  return {
+    get: (name) => (has && name === 'ha-form' ? class {} : undefined),
+    whenDefined: () => (has ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))),
+    define() {
+      has = true;
+      waiting.forEach((resolve) => resolve());
+    },
+  };
+}
+
+describe('form elements', () => {
+  it('is ready at once when ha-form exists', async () => {
+    const loadHelpers = vi.fn();
+    expect(await ensureFormElements({ registry: fakeRegistry(true), loadHelpers })).toBe(true);
+    expect(loadHelpers).not.toHaveBeenCalled();
+  });
+
+  it('loads it through the card helpers', async () => {
+    const registry = fakeRegistry();
+    const loadHelpers = vi.fn(async () => ({
+      createCardElement: async () => ({
+        constructor: {
+          getConfigElement: async () => registry.define(),
+        },
+      }),
+    }));
+    expect(await ensureFormElements({ registry, loadHelpers })).toBe(true);
+    expect(loadHelpers).toHaveBeenCalledOnce();
+  });
+
+  it('waits for it to appear without helpers', async () => {
+    const registry = fakeRegistry();
+    const result = ensureFormElements({ registry, loadHelpers: undefined });
+    setTimeout(() => registry.define(), 5);
+    expect(await result).toBe(true);
+  });
+
+  it('gives up after the timeout and can be tried again', async () => {
+    vi.useFakeTimers();
+    try {
+      const registry = fakeRegistry();
+      const first = ensureFormElements({ registry, loadHelpers: undefined, timeout: 10000 });
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(await first).toBe(false);
+      const second = ensureFormElements({ registry, loadHelpers: undefined, timeout: 10000 });
+      registry.define();
+      expect(await second).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('has English and German texts', () => {
+    for (const lang of ['en', 'de']) {
+      expect(TEXTS[lang].form_unavailable).toBeTruthy();
+      expect(TEXTS[lang].try_again).toBeTruthy();
+    }
+  });
+});
 
 const TZ = 'Europe/Zurich';
 const EN = { lang: 'en', locale: 'en-GB', timeZone: TZ, hour12: false };

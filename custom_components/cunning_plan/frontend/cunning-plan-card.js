@@ -77,6 +77,8 @@ export const TEXTS = {
     no_entities: 'Choose one or more Cunning Plan calendars in the card editor.',
     load_error: 'Could not load {entity}.',
     loading: 'Loading…',
+    form_unavailable: 'The form could not be loaded. Reload the page or try again.',
+    try_again: 'Try again',
     editor_entities: 'Calendars',
     editor_title: 'Title',
     editor_days_back: 'Days back',
@@ -219,6 +221,8 @@ export const TEXTS = {
     no_entities: 'Wähle im Karteneditor einen oder mehrere Cunning-Plan-Kalender.',
     load_error: '{entity} konnte nicht geladen werden.',
     loading: 'Lädt…',
+    form_unavailable: 'Das Formular konnte nicht geladen werden. Lade die Seite neu oder versuche es noch einmal.',
+    try_again: 'Erneut versuchen',
     editor_entities: 'Kalender',
     editor_title: 'Titel',
     editor_days_back: 'Tage zurück',
@@ -5214,17 +5218,38 @@ export function renderQuick(doc, model, ctx) {
   return box;
 }
 
-// ha-form and its selectors are loaded lazily by the frontend; a dashboard
-// without an editor open may not have them yet. Opening a core card's editor
-// loads them.
-async function ensureFormElements() {
-  if (globalThis.customElements?.get('ha-form')) return;
+export const FORM_TIMEOUT_MS = 10000;
+
+// ha-form and its selectors are loaded lazily by the frontend. Home Assistant
+// defines them by itself shortly after the start, also on a page without a
+// dashboard (docs/upstream.md), so waiting is enough; on a dashboard the card
+// helpers can load them sooner. Resolves true once ha-form exists, false after
+// `timeout` ms.
+export async function ensureFormElements({
+  registry = globalThis.customElements,
+  loadHelpers = globalThis.loadCardHelpers,
+  timeout = FORM_TIMEOUT_MS,
+} = {}) {
+  if (registry?.get('ha-form')) return true;
+  if (!registry?.whenDefined) return false;
+  const helpers = (async () => {
+    try {
+      const loaded = await loadHelpers?.();
+      const card = await loaded?.createCardElement({ type: 'entities', entities: [] });
+      await card?.constructor?.getConfigElement?.();
+    } catch {
+      // Waiting for the definition below still works.
+    }
+  })();
+  let timer;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), timeout);
+  });
   try {
-    const helpers = await globalThis.loadCardHelpers?.();
-    const card = await helpers?.createCardElement({ type: 'entities', entities: [] });
-    await card?.constructor?.getConfigElement?.();
-  } catch {
-    // The form then appears once the elements are defined.
+    return await Promise.race([registry.whenDefined('ha-form').then(() => true), expired]);
+  } finally {
+    clearTimeout(timer);
+    helpers.catch(() => {});
   }
 }
 
@@ -6116,10 +6141,37 @@ export class CunningPlanCard extends Base {
       busy: false,
       reason: '',
     };
-    await ensureFormElements();
+    // The delete question needs no form.
+    if (mode !== 'delete' && !globalThis.customElements?.get('ha-form')) {
+      this._edit.mode = 'loading';
+      this._renderDialog();
+      if (!(await this._waitForForm())) return;
+      this._edit.mode = 'edit';
+    }
     if (mode === 'delete') this._delete();
     else if (mode === 'skip') this._setMode('skip');
     else this._renderDialog();
+  }
+
+  /** Waits for ha-form; false if it took too long or the dialog was closed. */
+  async _waitForForm() {
+    const edit = this._edit;
+    const ready = await ensureFormElements();
+    if (this._edit !== edit) return false;
+    if (!ready) {
+      edit.mode = 'unavailable';
+      this._renderDialog();
+    }
+    return ready;
+  }
+
+  async _retryForm() {
+    const start = this._edit.start;
+    this._edit.mode = 'loading';
+    this._renderDialog();
+    if (!(await this._waitForForm())) return;
+    if (start === 'skip') this._setMode('skip');
+    else this._setMode('edit');
   }
 
   /** Back from skip, a question or a confirmation: to the form, or closed. */
@@ -6224,6 +6276,15 @@ export class CunningPlanCard extends Base {
       right.append(
         this._button(t(lang, 'cancel'), () => this._closeDialog(), { plain: true }),
         this._button(t(lang, 'save'), () => this._save(), { primary: true }),
+      );
+    } else if (edit.mode === 'loading') {
+      extra.push(el(document, 'div', 'message', t(lang, 'loading')));
+      right.appendChild(this._button(t(lang, 'cancel'), () => this._closeDialog(), { plain: true }));
+    } else if (edit.mode === 'unavailable') {
+      extra.push(el(document, 'div', 'message', t(lang, 'form_unavailable')));
+      right.append(
+        this._button(t(lang, 'cancel'), () => this._closeDialog(), { plain: true }),
+        this._button(t(lang, 'try_again'), () => this._retryForm(), { primary: true }),
       );
     } else if (edit.mode === 'skip') {
       const reason = document.createElement('ha-form');

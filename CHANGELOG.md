@@ -29,6 +29,7 @@ release notes.
 
 ### Changed
 
+- The edit form of the card also opens on a calendar page without a dashboard: the card waits for Home Assistant to load its form elements and shows "Loading…" meanwhile. After 10 seconds it says that the form could not be loaded and offers "Try again" instead of an empty dialog; frontend only (browser reload).
 - The card's month can be read without opening anything: lines with time and title on the event's color, "+n more", all-day events of several days as one bar per week across their days, and the daily routine as up to three icons with "Daily routine" once per day. A tap on a day no longer opens the day view, it chooses the day: beside the calendar the panel shows all its events and "Add event" for it, otherwise its rows stand below the month; its heading opens the day view. On a narrow card lines and bars are thin bars; frontend only (browser reload).
 
 - In the card, planned is an outline and happened is filled, in every view and also with one calendar: an event is a 2 px border in its color around a faint tint until it runs or was recorded, and filled afterwards. Events nobody reports (foreign calendars, untyped events) are filled once they are over; unreported and skipped events stay outlines. A merged event is filled when every member that is not skipped is filled, and one skipped person shows as a faded picture. Blocks name the state in their label and title. **Cards that showed what lies ahead filled now show it as an outline**; frontend only (browser reload).
