@@ -90,6 +90,10 @@ An event type is shared by all calendars. Examples: *Sleep*, *School*,
 - **Daily routine**: events of this type repeat nearly every day, such as
   getting up or school. The list of the card sums them up in one row per
   day, the month in one small line;
+- **Presence**: where the person is during such an event, *away* or *at
+  home*, or not set. Automations can read it; the calendar itself does
+  nothing with it. A single event can override it (see
+  [Presence](#presence));
 - a list of **fields**. Each field has a name and a kind: *text*, *choice*
   (with its options), *person* or *area*.
 
@@ -310,7 +314,7 @@ All actions take a typed calendar as target.
 
 | Action | What it does | Fields (default) |
 |---|---|---|
-| `cunning_plan.create_event` | Adds an event; returns its `uid`. | `start_date_time` and `end_date_time`, or `start_date` (and `end_date`); `event_type` (the calendar's default type), `fields`, `summary` (the type's name), `description`, `location`, `rrule`, `progress`, `reason` |
+| `cunning_plan.create_event` | Adds an event; returns its `uid`. | `start_date_time` and `end_date_time`, or `start_date` (and `end_date`); `event_type` (the calendar's default type), `fields`, `summary` (the type's name), `description`, `location`, `rrule`, `progress`, `reason`, `presence` (`inherit`) |
 | `cunning_plan.get_events` | Returns the `events` of each calendar given, with all properties and the plan. | `start_date_time` (now), `end_date_time` or `duration` (one day); filters `event_type`, `fields`, `progress` |
 | `cunning_plan.update_event` | Changes what is given; the rest stays. | `uid`, `recurrence_id` (one occurrence), `recurrence_range: THISANDFUTURE` (and the following ones); the fields of create; `fields` are merged, one set to `null` is removed |
 | `cunning_plan.delete_event` | Deletes an event or series, one occurrence, or it and the following ones. | `uid`, `recurrence_id`, `recurrence_range` |
@@ -347,6 +351,40 @@ two reads at least 15 minutes apart makes ours `skipped`, with the reason
 "Removed in" and the calendar's name, and `source.missing` true; if it comes
 back, ours is planned again with the new times. While the foreign calendar
 cannot be read, nothing changes and the log has one warning.
+
+### Presence
+
+An event says where its person should be. Its type gives the default
+(*Presence* in the type's form); `create_event` and `update_event` can
+override it for one event with `presence`:
+
+| Value | Meaning |
+|---|---|
+| `inherit` | As the type (the default; nothing is stored). |
+| `away` | Away, whatever the type says. |
+| `home` | At home, whatever the type says. |
+| `none` | Says nothing, although the type does. |
+
+In a series it behaves like `fields`: one occurrence, this and the following
+ones, or all. Every event in `get_events` and in triggers has two keys:
+`presence`, what applies (`away`, `home` or `null`), and `presence_override`,
+what the event itself stores (`away`, `home`, `none` or `null`). What applies
+is worked out when reading, so changing a type changes all its events that
+inherit. An event without a type, or whose type was deleted, has `null`
+unless it has its own value. The integration only states the presence; it
+never compares it with a person.
+
+One rule for both directions, for example in a template condition over the
+events of `get_events`:
+
+```yaml
+# Alex should be away or at home, and is not
+{{ e.progress != 'skipped' and e.presence in ['away', 'home']
+   and (states('person.alex') == 'home') != (e.presence == 'home') }}
+```
+
+The example leaves out a grace time after the start, and `unknown` or
+`unavailable` of the person, which is not "away".
 
 Plan a mowing:
 
@@ -408,8 +446,8 @@ actions:
         Mowing starts soon, event {{ trigger.calendar_event.uid }}
 ```
 
-The event is `trigger.calendar_event`, with its `event_type`, `fields` and
-`progress`. Progress changed also has `trigger.from_progress` and
+The event is `trigger.calendar_event`, with its `event_type`, `fields`,
+`progress`, `presence` and `presence_override`. Progress changed also has `trigger.from_progress` and
 `trigger.to_progress`.
 
 ## Example blueprints

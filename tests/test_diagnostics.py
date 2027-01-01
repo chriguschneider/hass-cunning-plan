@@ -59,7 +59,8 @@ async def test_diagnostics_carry_counts_not_names(
         dt_util.as_local(datetime.datetime(2027, 1, 13)),
     )
     await entity.async_set_metadata(
-        event.uid, Metadata(event_type="sleep", fields={"room": FIELD_VALUE})
+        event.uid,
+        Metadata(event_type="sleep", fields={"room": FIELD_VALUE}, presence="away"),
     )
     hass.states.async_set(FOREIGN_CALENDAR, "off", {"friendly_name": FOREIGN_NAME})
     await hass.services.async_call(
@@ -92,5 +93,8 @@ async def test_diagnostics_carry_counts_not_names(
         "21:17",
         "06:43",
         "2027",
+        # When a home is empty (ADR-0003, amendment 2027-01-01).
+        "presence",
+        "away",
     ):
         assert private not in dumped

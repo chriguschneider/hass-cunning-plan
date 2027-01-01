@@ -41,6 +41,10 @@ Eine Terminart gilt für alle Kalender. Beispiele: *Schlaf*, *Schule*,
 - die Option **Alltag**: Termine dieser Art wiederholen sich fast jeden Tag,
   etwa Aufstehen oder Schule. Die Liste der Karte fasst sie pro Tag in einer
   Zeile zusammen, der Monat in einer kleinen Zeile;
+- die **Anwesenheit**: wo die Person während eines solchen Termins ist,
+  *Abwesend* oder *Zu Hause*, oder nicht gesetzt. Automationen können sie
+  lesen; der Kalender selbst tut nichts damit. Ein einzelner Termin kann sie
+  übersteuern (siehe [Anwesenheit](#anwesenheit));
 - eine Liste von **Feldern**. Jedes Feld hat einen Namen und eine Art: *Text*,
   *Auswahl* (mit Optionen), *Person* oder *Bereich*.
 
@@ -277,7 +281,7 @@ Alle Aktionen haben einen Cunning-Plan-Kalender als Ziel.
 
 | Aktion | Wirkung | Felder (Standard) |
 |---|---|---|
-| `cunning_plan.create_event` | Legt einen Termin an und gibt seine `uid` zurück. | `start_date_time` und `end_date_time`, oder `start_date` (und `end_date`); `event_type` (die Standard-Terminart des Kalenders), `fields`, `summary` (der Name der Terminart), `description`, `location`, `rrule`, `progress`, `reason` |
+| `cunning_plan.create_event` | Legt einen Termin an und gibt seine `uid` zurück. | `start_date_time` und `end_date_time`, oder `start_date` (und `end_date`); `event_type` (die Standard-Terminart des Kalenders), `fields`, `summary` (der Name der Terminart), `description`, `location`, `rrule`, `progress`, `reason`, `presence` (`inherit`) |
 | `cunning_plan.get_events` | Gibt die `events` jedes angegebenen Kalenders zurück, mit allen Eigenschaften und dem Plan. | `start_date_time` (jetzt), `end_date_time` oder `duration` (ein Tag); Filter `event_type`, `fields`, `progress` |
 | `cunning_plan.update_event` | Ändert das Angegebene; der Rest bleibt. | `uid`, `recurrence_id` (ein Vorkommen), `recurrence_range: THISANDFUTURE` (und die folgenden); die Felder von create; `fields` werden zusammengeführt, eines mit `null` wird entfernt |
 | `cunning_plan.delete_event` | Löscht einen Termin oder eine Serie, ein Vorkommen oder dieses und die folgenden. | `uid`, `recurrence_id`, `recurrence_range` |
@@ -320,6 +324,41 @@ Grund „Removed in" und dem Namen des Kalenders und `source.missing` auf true;
 taucht er wieder auf, ist unserer wieder geplant, mit den neuen Zeiten.
 Solange der fremde Kalender nicht lesbar ist, ändert sich nichts, und im Log
 steht eine Warnung.
+
+### Anwesenheit
+
+Ein Termin sagt, wo seine Person sein soll. Seine Terminart gibt den Standard
+vor (*Anwesenheit* im Formular der Terminart); `create_event` und
+`update_event` können ihn für einen Termin mit `presence` übersteuern:
+
+| Wert | Bedeutung |
+|---|---|
+| `inherit` | Wie die Terminart (Standard; es wird nichts gespeichert). |
+| `away` | Abwesend, was auch immer die Terminart sagt. |
+| `home` | Zu Hause, was auch immer die Terminart sagt. |
+| `none` | Keine Angabe, obwohl die Terminart etwas sagt. |
+
+In einer Serie verhält es sich wie `fields`: ein Vorkommen, dieses und die
+folgenden, oder alle. Jeder Termin in `get_events` und in Auslösern hat zwei
+Schlüssel: `presence`, was gilt (`away`, `home` oder `null`), und
+`presence_override`, was der Termin selbst speichert (`away`, `home`, `none`
+oder `null`). Was gilt, wird beim Lesen bestimmt; ändert sich eine Terminart,
+ändern sich also alle ihre Termine, die ihr folgen. Ein Termin ohne Terminart
+oder mit einer gelöschten hat `null`, ausser er hat einen eigenen Wert. Die
+Integration nennt die Anwesenheit nur; sie vergleicht sie nie mit einer
+Person.
+
+Eine Regel für beide Richtungen, etwa in einer Template-Bedingung über die
+Termine von `get_events`:
+
+```yaml
+# Alex sollte abwesend oder zu Hause sein und ist es nicht
+{{ e.progress != 'skipped' and e.presence in ['away', 'home']
+   and (states('person.alex') == 'home') != (e.presence == 'home') }}
+```
+
+Das Beispiel lässt eine Karenzzeit nach dem Beginn weg, und `unknown` oder
+`unavailable` der Person, was nicht „abwesend" heisst.
 
 Einen Mähtermin planen:
 
@@ -383,8 +422,8 @@ actions:
         Mähen beginnt bald, Termin {{ trigger.calendar_event.uid }}
 ```
 
-Der Termin steht in `trigger.calendar_event`, mit `event_type`, `fields` und
-`progress`. Beim Fortschritt gibt es zusätzlich `trigger.from_progress` und
+Der Termin steht in `trigger.calendar_event`, mit `event_type`, `fields`,
+`progress`, `presence` und `presence_override`. Beim Fortschritt gibt es zusätzlich `trigger.from_progress` und
 `trigger.to_progress`.
 
 ## Beispiel-Blueprints
