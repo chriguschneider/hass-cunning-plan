@@ -695,8 +695,52 @@ describe('element', () => {
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    expect(store.size).toBe(0);
+    expect([...store.keys()]).toEqual(['cunning-plan-setup-note']);
     expect(byClass(content(failing), 'problem')[0].textContent).toBe('Not saved: No');
+  });
+
+  describe('the answer of a panel change', () => {
+    function memory() {
+      const store = new Map();
+      vi.stubGlobal('sessionStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+      return store;
+    }
+    const flush = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+
+    it.each([
+      ['the sidebar', (el) => byRole(content(el), 'switch')[0].fire('click')],
+      ['replace', (el) => byRole(content(el), 'switch')[1].fire('click')],
+      ['the name', (el) => el._saveTitle('Plans')],
+    ])('shows Saved once on the element built anew after %s', async (name, act) => {
+      memory();
+      const callWS = vi.fn(async (msg) => ({ ...config().settings, sidebar: msg.sidebar ?? true, replace_calendar: msg.replace_calendar ?? true, sidebar_title: msg.sidebar_title ?? '' }));
+      const old = start(callWS, config({ sidebar: true, replace_calendar: false }));
+      act(old);
+      await flush();
+      const second = start(vi.fn());
+      expect(content(second).textContent).toContain('Saved');
+      const third = start(vi.fn());
+      expect(content(third).textContent).not.toContain('Saved');
+    });
+
+    it('shows an error after the rebuild', async () => {
+      memory();
+      const old = start(vi.fn(async () => Promise.reject({ code: 'invalid_format', message: 'No' })));
+      byRole(content(old), 'switch')[0].fire('click');
+      await flush();
+      const second = start(vi.fn());
+      expect(byClass(content(second), 'problem')[0].textContent).toBe('Not saved: No');
+      expect(content(start(vi.fn())).textContent).not.toContain('Not saved');
+    });
+
+    it('forgets an answer that is old', async () => {
+      const store = memory();
+      store.set('cunning-plan-setup-note', JSON.stringify({ text: 'Saved', problem: false, done: true, at: Date.now() - 60000 }));
+      expect(content(start(vi.fn())).textContent).not.toContain('Saved');
+      expect(store.size).toBe(0);
+    });
   });
 
   it('reads the links for the overview and for their area, once', async () => {

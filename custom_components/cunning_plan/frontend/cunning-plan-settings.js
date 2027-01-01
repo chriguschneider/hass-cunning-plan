@@ -69,6 +69,8 @@ const DOMAIN = 'cunning_plan';
 
 // Where the scroll position waits while Home Assistant builds the page anew.
 const SCROLL_KEY = 'cunning-plan-setup-scroll';
+// The same for the answer of a panel change: the new element shows it once.
+const NOTE_KEY = 'cunning-plan-setup-note';
 const SCROLL_KEEP_MS = 15000;
 
 // joke.svg of repo-standard, docs/home-assistant-design/joke.svg at commit a73b3e5.
@@ -749,7 +751,8 @@ export const SETTINGS_STYLE = `
   .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
   .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
-  .row.humour { margin-top: var(--s3); border-top: 1px solid var(--divider-color); }
+  .row.setting > .text { flex: 1 1 16em; }
+  .row.humour { border-top: 1px solid var(--divider-color); }
   .answer > .symbol { flex: none; --mdc-icon-size: 18px; }
   .box > .answer { margin-top: var(--s2); }
   [aria-busy="true"] { cursor: progress; }
@@ -882,6 +885,26 @@ export class CunningPlanSettings extends Base {
     globalThis.sessionStorage?.setItem(SCROLL_KEY, JSON.stringify({ top: scroller.scrollTop, at: Date.now() }));
   }
 
+  /** Leave the answer for the element that Home Assistant may build in place of this one. */
+  _keepNote() {
+    const kept = this._notes.page;
+    if (kept) globalThis.sessionStorage?.setItem(NOTE_KEY, JSON.stringify({ ...kept, at: Date.now() }));
+  }
+
+  /** Take the answer the element before this one left: once, and only if it is fresh. */
+  _restoreNote() {
+    const storage = globalThis.sessionStorage;
+    const kept = storage?.getItem(NOTE_KEY);
+    if (!kept) return;
+    storage.removeItem(NOTE_KEY);
+    try {
+      const { text, problem, done, at } = JSON.parse(kept);
+      if (typeof text === 'string' && text && Date.now() - at <= SCROLL_KEEP_MS) this._note('page', text, problem === true, done === true);
+    } catch {
+      // Not ours: forget it.
+    }
+  }
+
   _restoreScroll() {
     const storage = globalThis.sessionStorage;
     const kept = storage?.getItem(SCROLL_KEY);
@@ -970,6 +993,7 @@ export class CunningPlanSettings extends Base {
       this.classList?.toggle('page', true);
     }
     globalThis.addEventListener?.('popstate', this._onPopState, true);
+    this._restoreNote();
     this._render();
   }
 
@@ -1051,10 +1075,12 @@ export class CunningPlanSettings extends Base {
       const settings = await hass.callWS(settingsMessage({ [setting]: value }));
       this._config = { ...this._config, settings };
       this._note('page', settingsText(this._lang(), 'saved'), false, true);
+      if (panel) this._keepNote();
       this.onChanged?.(this._config);
     } catch (error) {
       if (panel) globalThis.sessionStorage?.removeItem(SCROLL_KEY);
       this._fail('page', error);
+      if (panel) this._keepNote();
     }
     this._render(true);
   }
@@ -1111,10 +1137,12 @@ export class CunningPlanSettings extends Base {
       const settings = await hass.callWS(settingsMessage({ sidebar_title: title }));
       this._config = { ...this._config, settings };
       this._note('page', settingsText(this._lang(), 'saved'), false, true);
+      this._keepNote();
       this.onChanged?.(this._config);
     } catch (error) {
       globalThis.sessionStorage?.removeItem(SCROLL_KEY);
       this._fail('page', error);
+      this._keepNote();
     }
     this._render(true);
   }
