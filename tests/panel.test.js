@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CARD_CHANGED_EVENT,
   CunningPlanPanel,
+  GONE_DELAY_MS,
   PAGE_TABS,
   PAGE_TITLE,
   PANEL_TAG,
@@ -48,7 +49,7 @@ function hass(extra = {}) {
       'calendar.hidden_one': { entity_id: 'calendar.hidden_one', hidden: true },
       'calendar.school': { entity_id: 'calendar.school', hidden: false },
     },
-    callWS: vi.fn(async () => ({ calendars: OWN })),
+    callWS: vi.fn(async () => ({ calendars: OWN, settings: {} })),
     ...extra,
   };
 }
@@ -93,6 +94,28 @@ describe('pageCalendars', () => {
       'calendar.school',
       'calendar.sleep_alex',
     ]);
+  });
+
+  it('leaves out other calendars that are unavailable, but never ours', () => {
+    const states = {
+      ...hass().states,
+      'calendar.school': { state: 'unavailable', attributes: { friendly_name: 'School' } },
+      'calendar.mowing': { state: 'unavailable', attributes: { friendly_name: 'Mowing' } },
+    };
+    expect(pageCalendars(hass({ states }), OWN)).toEqual([
+      'calendar.mowing',
+      'calendar.sleep_alex',
+      'calendar.birthdays',
+    ]);
+    const keep = new Set(['calendar.school']);
+    expect(pageCalendars(hass({ states }), OWN, { keep })).toContain('calendar.school');
+  });
+
+  it('keeps the order while an unavailable calendar has lost its name', () => {
+    const states = { ...hass().states, 'calendar.mowing': { state: 'unavailable', attributes: {} } };
+    const own = { ...OWN, 'calendar.mowing': { name: 'Zone' } };
+    const names = new Map([['calendar.mowing', 'Mowing']]);
+    expect(pageCalendars(hass({ states }), own, { names })[0]).toBe('calendar.mowing');
   });
 
   it('takes only calendar entities', () => {
@@ -164,7 +187,7 @@ describe('CunningPlanPanel', () => {
     panel.hass = first;
     await vi.waitFor(() => expect(card.configs).toHaveLength(1));
     const own = { ...OWN, 'calendar.chores': { name: 'Chores' } };
-    const callWS = vi.fn(async () => ({ calendars: own }));
+    const callWS = vi.fn(async () => ({ calendars: own, settings: {} }));
     panel.hass = hass({ states: { ...first.states, 'calendar.chores': calendar('Chores') }, callWS });
     await vi.waitFor(() => expect(card.configs).toHaveLength(3));
     expect(card.configs.at(-1).entities.slice(0, 3)).toEqual([
@@ -185,6 +208,91 @@ describe('CunningPlanPanel', () => {
       'calendar.school',
       'calendar.sleep_alex',
     ]);
+  });
+});
+
+describe('calendars that come and go (#111)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const SCHOOL = 'calendar.school';
+  const down = { state: 'unavailable', attributes: {} };
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const start = async (first) => {
+    vi.useFakeTimers();
+    const panel = new CunningPlanPanel();
+    const card = (panel._card = fakeCard());
+    panel.hass = first;
+    await settle();
+    return { panel, card, shown: () => card.configs.at(-1).entities };
+  };
+
+  it('is not there when unavailable at the start, and comes without a reload', async () => {
+    const first = hass();
+    const { panel, card, shown } = await start({ ...first, states: { ...first.states, [SCHOOL]: down } });
+    expect(shown()).not.toContain(SCHOOL);
+    panel.hass = first;
+    expect(shown()).toContain(SCHOOL);
+    expect(card.configs).toHaveLength(2);
+  });
+
+  it('stays during a short outage, without a new config', async () => {
+    const first = hass();
+    const { panel, card } = await start(first);
+    panel.hass = { ...first, states: { ...first.states, [SCHOOL]: down } };
+    await vi.advanceTimersByTimeAsync(GONE_DELAY_MS - 1000);
+    // Without an entry in the registry the entity is gone for a moment.
+    const { [SCHOOL]: _gone, ...without } = first.states;
+    panel.hass = { ...first, states: without };
+    await settle();
+    panel.hass = first;
+    await vi.advanceTimersByTimeAsync(2 * GONE_DELAY_MS);
+    expect(card.configs).toHaveLength(1);
+  });
+
+  it('goes after a longer outage by itself, and comes back', async () => {
+    const first = hass();
+    const { panel, card, shown } = await start(first);
+    panel.hass = { ...first, states: { ...first.states, [SCHOOL]: down } };
+    await vi.advanceTimersByTimeAsync(GONE_DELAY_MS);
+    expect(card.configs).toHaveLength(2);
+    expect(shown()).not.toContain(SCHOOL);
+    panel.hass = first;
+    expect(shown()).toContain(SCHOOL);
+  });
+
+  it('keeps our calendars while the integration reloads, and asks again', async () => {
+    const first = hass();
+    const { panel, card } = await start(first);
+    // The answer while it loads: no settings, calendars missing.
+    const early = vi.fn(async () => ({ types: {}, calendars: {} }));
+    const states = { ...first.states, 'calendar.mowing': down, 'calendar.new_one': calendar('New') };
+    panel.hass = { ...first, states, callWS: early };
+    await settle();
+    expect(early).toHaveBeenCalledTimes(1);
+    expect(card.configs.at(-1).entities.slice(0, 2)).toEqual(['calendar.mowing', 'calendar.sleep_alex']);
+    const own = { ...OWN, 'calendar.new_one': { name: 'New' } };
+    const ready = vi.fn(async () => ({ calendars: own, settings: {} }));
+    await vi.advanceTimersByTimeAsync(3000);
+    panel.hass = { ...first, states: { ...states, ...first.states }, callWS: ready };
+    await settle();
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(card.configs.at(-1).entities.slice(0, 3)).toEqual([
+      'calendar.mowing',
+      'calendar.new_one',
+      'calendar.sleep_alex',
+    ]);
+    panel.hass = { ...first, states: { ...states, ...first.states }, callWS: ready };
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a deleted calendar of ours at once', async () => {
+    const first = hass();
+    const { panel, shown } = await start(first);
+    const { 'calendar.mowing': _gone, ...states } = first.states;
+    const callWS = async () => ({ calendars: { 'calendar.sleep_alex': OWN['calendar.sleep_alex'] }, settings: {} });
+    panel.hass = { ...first, states, callWS };
+    await settle();
+    expect(shown()).not.toContain('calendar.mowing');
   });
 });
 
@@ -575,10 +683,35 @@ describe('page colors', () => {
     expect(panel.classList.contains('dark')).toBe(true);
   });
 
+  // Home Assistant computes these on the document, so --primary-color alone
+  // does not reach its buttons (measured with frontend 20261125.7).
+  it('gives the buttons of Home Assistant the blue too', () => {
+    const host = STYLE.slice(0, STYLE.indexOf('}'));
+    expect(host).toContain('--rgb-primary-color: 68, 115, 158;');
+    for (const [name, value] of [
+      ['ha-color-fill-primary-loud-resting', 'var(--page-accent)'],
+      ['ha-color-fill-primary-loud-hover', 'var(--page-accent-hover)'],
+      ['ha-color-on-primary-loud', '#fff'],
+      ['ha-color-on-primary-normal', 'var(--page-accent-text)'],
+      ['wa-color-brand-fill-loud', 'var(--ha-color-fill-primary-loud-resting)'],
+      ['wa-color-brand-on-loud', 'var(--ha-color-on-primary-loud)'],
+      ['wa-color-brand-on-normal', 'var(--ha-color-on-primary-normal)'],
+    ]) {
+      expect(host).toContain(`--${name}: ${value};`);
+    }
+  });
+
+  it('has the surface of the page as head, wide and narrow', () => {
+    expect(STYLE).toMatch(/header \{[^}]*background: var\(--primary-background-color\);/);
+    expect(STYLE).not.toContain('app-header');
+  });
+
   it('leaves the color of a card on a dashboard alone', () => {
     const card = readFileSync(new URL('cunning-plan-card.js', FRONTEND), 'utf8');
     expect(card).not.toMatch(/--primary-color\s*:/);
     expect(card).not.toContain('--page-accent');
+    // Tints come from --primary-color, which the page sets.
+    expect(card).not.toContain('--rgb-primary-color');
   });
 
   it('keeps to the sizes of the design and never scrolls sideways', () => {

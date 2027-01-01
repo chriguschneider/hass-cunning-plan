@@ -183,25 +183,35 @@ export function calendarIdsKey(hass) {
     .join(',');
 }
 
+/** Whether calendar `id` is there and can be read. */
+export function isAvailable(hass, id) {
+  const state = hass?.states?.[id];
+  return Boolean(state) && state.state !== 'unavailable';
+}
+
 /**
  * The calendars of the page: those of cunning_plan/config (`own`) first, then
  * every other calendar entity, each group by name. A calendar hidden in the
- * entity registry is left out.
+ * entity registry is left out, and so is another calendar that is not
+ * available, as in Home Assistant's own calendar; `keep` are those that stay
+ * nevertheless. `names` are the last known names: an unavailable entity can
+ * lose its own, and the order must not change by that.
  */
-export function pageCalendars(hass, own = {}) {
+export function pageCalendars(hass, own = {}, { keep = new Set(), names = new Map() } = {}) {
   const states = hass?.states ?? {};
   const registry = hass?.entities ?? {};
   const lang = hass?.locale?.language ?? hass?.language;
   const name = (id) => {
-    const value = states[id]?.attributes?.friendly_name ?? own[id]?.name;
+    const value =
+      (isAvailable(hass, id) ? null : names.get(id)) ?? states[id]?.attributes?.friendly_name ?? own[id]?.name;
     return typeof value === 'string' && value ? value : id;
   };
   const byName = (a, b) => name(a).localeCompare(name(b), lang) || (a < b ? -1 : a > b ? 1 : 0);
   const shown = (id) => id.startsWith('calendar.') && !registry[id]?.hidden;
   const ours = Object.keys(own ?? {}).filter(shown).sort(byName);
   const mine = new Set(ours);
-  const others = Object.keys(states)
-    .filter((id) => shown(id) && !mine.has(id))
+  const others = [...new Set([...Object.keys(states), ...keep])]
+    .filter((id) => shown(id) && !mine.has(id) && (isAvailable(hass, id) || keep.has(id)))
     .sort(byName);
   return [...ours, ...others];
 }
@@ -215,6 +225,13 @@ export function pageConfig(entities, narrow) {
   return { entities: [...entities], default_view: narrow ? 'days' : 'week' };
 }
 
+// How long another calendar that was shown stays after it became unavailable:
+// reloading its integration or restarting Home Assistant must not take it, or
+// its opened event, off the page.
+export const GONE_DELAY_MS = 60000;
+// Asked again at the earliest this long after an answer without our settings.
+const ASK_AGAIN_MS = 3000;
+
 // Height of the floating button (54) and its distance to what lies below it
 // (16), plus 8 of air: the room the content keeps free at its end.
 const FAB_SPACE = '78px';
@@ -226,6 +243,41 @@ export const STYLE = `
     --page-accent: var(--ha-family-accent, #44739e);
     --page-accent-text: var(--ha-family-accent-text, #44739e);
     --primary-color: var(--page-accent);
+    --rgb-primary-color: 68, 115, 158;
+    /* Home Assistant works its other colors out on the document, from its own
+       primary color, so what its buttons, fields and dialogs take is set anew
+       (ha-button, the frontend's semantic and wa color tokens). Words keep a
+       contrast of 4.5 on every surface here, also under the pointer. */
+    --page-tint: color-mix(in srgb, var(--page-accent) 4%, transparent);
+    --page-tint-hover: color-mix(in srgb, var(--page-accent) 8%, transparent);
+    --page-accent-hover: color-mix(in srgb, var(--page-accent) 82%, #000);
+    --mdc-theme-primary: var(--page-accent);
+    --slider-color: var(--page-accent);
+    --ha-color-text-link: var(--page-accent-text);
+    --ha-color-fill-primary-loud-resting: var(--page-accent);
+    --ha-color-fill-primary-loud-hover: var(--page-accent-hover);
+    --ha-color-fill-primary-loud-active: var(--page-accent);
+    --ha-color-fill-primary-normal-resting: var(--page-tint);
+    --ha-color-fill-primary-normal-hover: var(--page-tint-hover);
+    --ha-color-fill-primary-normal-active: var(--page-tint);
+    --ha-color-fill-primary-quiet-resting: var(--page-tint);
+    --ha-color-fill-primary-quiet-hover: var(--page-tint-hover);
+    --ha-color-fill-primary-quiet-active: var(--page-tint);
+    --ha-color-border-primary-loud: var(--page-accent-text);
+    --ha-color-border-primary-normal: var(--page-accent-text);
+    --ha-color-border-primary-quiet: var(--page-tint-hover);
+    --ha-color-on-primary-loud: #fff;
+    --ha-color-on-primary-normal: var(--page-accent-text);
+    --ha-color-on-primary-quiet: var(--page-accent-text);
+    --wa-color-brand-fill-loud: var(--ha-color-fill-primary-loud-resting);
+    --wa-color-brand-fill-normal: var(--ha-color-fill-primary-normal-resting);
+    --wa-color-brand-fill-quiet: var(--ha-color-fill-primary-quiet-hover);
+    --wa-color-brand-border-loud: var(--ha-color-border-primary-loud);
+    --wa-color-brand-border-normal: var(--ha-color-border-primary-normal);
+    --wa-color-brand-border-quiet: var(--ha-color-border-primary-quiet);
+    --wa-color-brand-on-loud: var(--ha-color-on-primary-loud);
+    --wa-color-brand-on-normal: var(--ha-color-on-primary-normal);
+    --wa-color-brand-on-quiet: var(--ha-color-on-primary-quiet);
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -240,6 +292,8 @@ export const STYLE = `
   }
   :host(.dark) {
     --page-accent-text: var(--ha-family-accent-text, #84d1fd);
+    --page-tint: color-mix(in srgb, var(--page-accent) 24%, transparent);
+    --page-tint-hover: color-mix(in srgb, var(--page-accent) 40%, transparent);
   }
   [hidden] { display: none !important; }
   header {
@@ -251,9 +305,10 @@ export const STYLE = `
     box-sizing: border-box;
     min-height: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px));
     padding: calc(var(--safe-area-inset-top, 0px) + 8px) 24px 8px 24px;
-    background: var(--app-header-background-color, var(--primary-background-color));
-    color: var(--app-header-text-color, var(--primary-text-color));
-    border-bottom: var(--app-header-border-bottom, none);
+    /* The surface of the page, wide and narrow, not the theme's head color:
+       the blue button and tabs stand on it (repo-standard design.css). */
+    background: var(--primary-background-color);
+    color: var(--primary-text-color);
   }
   :host(.narrow) header { padding: var(--safe-area-inset-top, 0px) 16px 0 4px; }
   .logo { flex: none; width: 34px; height: 34px; }
@@ -418,6 +473,10 @@ export class CunningPlanPanel extends Base {
     this._route = null;
     // Our calendars from cunning_plan/config; null until it answered.
     this._own = null;
+    // Other calendars on the page, and since when one of them is unavailable.
+    this._others = [];
+    this._goneSince = new Map();
+    this._names = new Map();
     this._card = null;
     this._configKey = null;
     this._pageNarrow = null;
@@ -432,7 +491,8 @@ export class CunningPlanPanel extends Base {
     const previous = this._hass;
     this._hass = hass;
     // A calendar added or removed can be ours: ask again.
-    if (calendarIdsKey(previous) !== calendarIdsKey(hass)) this._fetchOwn();
+    const early = this._ownEarly && Date.now() - this._askedAt >= ASK_AGAIN_MS;
+    if (early || calendarIdsKey(previous) !== calendarIdsKey(hass)) this._fetchOwn();
     this._update();
   }
 
@@ -490,19 +550,48 @@ export class CunningPlanPanel extends Base {
     this._update();
   }
 
+  disconnectedCallback() {
+    clearTimeout(this._goneTimer);
+  }
+
   _fetchOwn() {
     const hass = this._hass;
     if (!hass?.callWS) return;
-    const ask = hass.callWS({ type: `${DOMAIN}/config` }).then(
-      (result) => result?.calendars ?? {},
-      () => this._own ?? {},
-    );
+    this._askedAt = Date.now();
+    const ask = hass.callWS({ type: `${DOMAIN}/config` }).catch(() => null);
     this._asking = ask;
-    ask.then((own) => {
+    ask.then((result) => {
       if (this._asking !== ask) return;
-      this._own = own;
+      // Without settings our integration is still loading and the calendars
+      // are not complete: keep those known and ask again.
+      this._ownEarly = !result?.settings;
+      this._own = (this._ownEarly && this._own) || (result?.calendars ?? {});
       this._update();
     });
+  }
+
+  /**
+   * The calendars of the page now. Another calendar that was shown and is not
+   * available stays for GONE_DELAY_MS, then it goes until it is back.
+   */
+  _calendars() {
+    const hass = this._hass;
+    const now = Date.now();
+    clearTimeout(this._goneTimer);
+    for (const id of Object.keys(hass.states ?? {})) {
+      const name = id.startsWith('calendar.') && isAvailable(hass, id) && hass.states[id].attributes?.friendly_name;
+      if (name) this._names.set(id, name);
+    }
+    const gone = this._others.filter((id) => !isAvailable(hass, id));
+    this._goneSince = new Map(gone.map((id) => [id, this._goneSince.get(id) ?? now]));
+    const keep = new Set(gone.filter((id) => now - this._goneSince.get(id) < GONE_DELAY_MS));
+    if (keep.size) {
+      const first = Math.min(...[...keep].map((id) => this._goneSince.get(id)));
+      this._goneTimer = setTimeout(() => this._update(), first + GONE_DELAY_MS - now);
+    }
+    const calendars = pageCalendars(hass, this._own, { keep, names: this._names });
+    this._others = calendars.filter((id) => !this._own[id]);
+    return calendars;
   }
 
   _build() {
@@ -733,7 +822,7 @@ export class CunningPlanPanel extends Base {
     }
     card.hass = this._hass;
     if (this._own === null) return;
-    const config = pageConfig(pageCalendars(this._hass, this._own), this._narrow);
+    const config = pageConfig(this._calendars(), this._narrow);
     // A new config reloads the events: only when the calendars change.
     const key = config.entities.join(',');
     if (key === this._configKey) return;

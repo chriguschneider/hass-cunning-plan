@@ -89,7 +89,8 @@ Nach der Installation hat die Seitenleiste einen Eintrag **Kalender** (in der
 Sprache jedes Benutzers, mit dem Symbol eines Kalenders mit Häkchen), neben
 dem Kalender von Home Assistant. Er öffnet die Karte auf einer ganzen Seite,
 für alle Benutzer: zuerst deine Cunning-Plan-Kalender, dann alle anderen
-Kalender, die nicht ausgeblendet sind, jeweils nach Namen. Sie öffnet die
+Kalender, die nicht ausgeblendet sind, jeweils nach Namen. Ein anderer
+Kalender, der nicht verfügbar ist, fehlt, bis er wieder da ist. Sie öffnet die
 Woche, auf dem Telefon die nächsten Tage, und merkt sich auf jedem Gerät die
 Ansicht und die ausgeschalteten Kalender.
 
@@ -100,8 +101,9 @@ Ansicht und die ausgeschalteten Kalender.
   Benutzers; alles andere wird so gezeigt, wie du es tippst. Der Kopf der
   Seite heisst weiterhin „Cunning Plan“.
 
-Beides gilt sofort, ohne dass die Kalender neu geladen werden, und eine
-offene Seite bleibt offen. Ein Name, den ein Administrator dem Eintrag in
+Beides gilt sofort, ohne dass die Kalender neu geladen werden. Bei einem neuen
+Namen wird eine offene Seite neu aufgebaut, speichere also zuerst einen Termin,
+den du dort gerade bearbeitest. Ein Name, den ein Administrator dem Eintrag in
 Home Assistant selbst gegeben hat (`frontend/update_panel`), geht dieser
 Einstellung vor.
 

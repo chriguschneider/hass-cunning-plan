@@ -136,8 +136,9 @@ After the installation the sidebar has an item **Calendar** (in each user's
 language, with the symbol of a calendar with a check mark), next to Home
 Assistant's own calendar. It opens the card on a full page, for every user:
 your Cunning Plan calendars first, then every other calendar that is not
-hidden, each by name. It opens on the week, on a phone on the next days,
-and remembers the view and the calendars switched off on each device.
+hidden, each by name. Another calendar that is unavailable is left out until
+it is back. It opens on the week, on a phone on the next days, and remembers
+the view and the calendars switched off on each device.
 
 **Configure** on the integration page has two settings for it:
 
@@ -146,8 +147,8 @@ and remembers the view and the calendars switched off on each device.
   anything else is shown as you type it. The head of the page keeps
   "Cunning Plan".
 
-Both apply at once, without reloading the calendars, and an open page stays
-open. A name an administrator gave the item in Home Assistant itself
+Both apply at once, without reloading the calendars. With a new name an open
+page is built anew, so save an event you are editing there first. A name an administrator gave the item in Home Assistant itself
 (`frontend/update_panel`) wins over this setting.
 
 ## The card
