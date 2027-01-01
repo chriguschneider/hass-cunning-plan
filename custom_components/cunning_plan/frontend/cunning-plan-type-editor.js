@@ -86,8 +86,8 @@ export const EDITOR_TEXTS = {
     add_type: 'Art hinzufügen',
     new_type: 'Neue Art',
     edit_type: '{name} bearbeiten',
-    types_none: 'Noch keine Typen',
-    types_summary: '{count} Typen',
+    types_none: 'Noch keine Arten',
+    types_summary: '{count} Arten',
     daily_routine: 'Alltag',
     no_fields: 'Keine Felder',
     name: 'Name',
@@ -116,7 +116,7 @@ export const EDITOR_TEXTS = {
     presence_away: 'Unterwegs',
     presence_home: 'Zuhause',
     allowed_in: 'Erlaubt in',
-    allowed_note: 'Diese Kalender erlauben nur bestimmte Typen',
+    allowed_note: 'Diese Kalender erlauben nur bestimmte Arten',
     look: 'Symbol und Farbe',
     symbol_label: 'Symbol',
     color_label: 'Farbe',
@@ -128,13 +128,13 @@ export const EDITOR_TEXTS = {
     leave_question: 'Änderungen verwerfen?',
     discard: 'Verwerfen',
     keep: 'Weiter bearbeiten',
-    need_name: 'Gib dem Typ einen Namen.',
+    need_name: 'Gib der Art einen Namen.',
     field_needs_name: 'Gib dem Feld einen Namen.',
     choice_without_options: 'Eine Auswahl braucht mindestens eine Option.',
     duplicate_field_key: 'Zwei Felder haben denselben Schlüssel.',
     field_key_changed: 'Der Schlüssel eines Feldes bleibt. Ändere stattdessen den Namen.',
-    last_type: 'Ein Kalender braucht mindestens einen erlaubten Typ.',
-    default_type_not_allowed: 'Dieser Typ ist der Standard eines Kalenders. Wähle zuerst einen anderen Standard.',
+    last_type: 'Ein Kalender braucht mindestens eine erlaubte Art.',
+    default_type_not_allowed: 'Diese Art ist der Standard eines Kalenders. Wähle zuerst einen anderen Standard.',
     unknown_calendar: 'Ein Kalender ist weg. Lade die Seite neu.',
     denied: 'Du darfst die Einstellungen nicht mehr ändern.',
     refused: 'Nicht gespeichert: {message}',
@@ -650,6 +650,7 @@ function renderEditor(doc, model, h) {
     color: draft.color,
     lang,
     query: editor.query,
+    headings: false,
     onChange: (name) => h.set?.('icon', name),
     onSearch: (text) => h.query?.(text),
   });
@@ -813,11 +814,8 @@ export const TYPES_STYLE = `
   .narrow-editor .cp-colors { margin-top: var(--s4); }
   .types .cp-symbols input[type=search] { width: 100%; border: 0; border-radius: 99px; color: inherit; padding-left: 44px;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23888'%3E%3Cpath d='M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'/%3E%3C/svg%3E") 14px center / 20px no-repeat var(--soft); }
-  /* Rows of 48 px, headings too, so the box always ends with a whole row. */
+  /* Three rows of 44 px: the box ends with a whole one. */
   .types .cp-symbol-box { max-height: 140px; }
-  .types .cp-symbol-heading { height: 44px; margin: 0 0 4px; display: flex; align-items: flex-end; padding-bottom: 4px; }
-  .types .cp-symbol-box > .cp-symbol-heading:first-child { display: none; }
-  .types .cp-symbol-grid { margin-bottom: 4px; }
   .types .cp-symbol { height: 44px; }
   .form .row { border-top: 0; padding-block: 2px; }
   .form .chips .chip:not(.add) { background: var(--soft); border-color: transparent; }

@@ -912,6 +912,8 @@ describe('the editor in the element', () => {
     const pushState = vi.fn();
     vi.stubGlobal('location', location);
     vi.stubGlobal('history', { pushState, back: vi.fn(), state: null });
+    const told = vi.fn();
+    vi.stubGlobal('dispatchEvent', told);
     const element = start(vi.fn());
     element.onPath = vi.fn();
     const back = () => {
@@ -927,7 +929,11 @@ describe('the editor in the element', () => {
     focus(element, 'type-sport').fire('click');
     focus(element, 'name').value = 'Mine';
     focus(element, 'name').fire('input');
+    // Home Assistant may have drawn the new address already: it is not remembered.
+    location.pathname = '/cunning_plan/calendar';
+    element.hass = hass({ callWS: vi.fn() });
     expect(back().stopImmediatePropagation).toHaveBeenCalled();
+    expect(told).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'location-changed' }));
     expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup');
     expect(element.onPath).not.toHaveBeenCalled();
     focus(element, 'discard').fire('click');
@@ -950,6 +956,12 @@ describe('the editor in the element', () => {
     element.width = 1200;
     focus(element, 'type-sport').fire('click');
     expect(root(element).children).toHaveLength(5);
+  });
+
+  it('heads the calendars with their section name', () => {
+    const element = start(vi.fn());
+    const box = byClass(root(element), 'calendars')[0];
+    expect(all(box, (n) => n.tagName === 'h2')[0].textContent).toBe('Calendars and people');
   });
 
   it('marks a field without a name itself', () => {

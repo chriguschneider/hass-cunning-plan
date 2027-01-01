@@ -106,8 +106,8 @@ export const SETTINGS_TEXTS = {
     links_name: 'Mit anderen Kalendern verknüpft',
     routine_name: 'Alltag',
     routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen, und „Braucht dich“ fragt nicht danach.',
-    routine_none: 'Noch keine Typen',
-    routine_summary: '{count} von {total} Typen',
+    routine_none: 'Noch keine Arten',
+    routine_summary: '{count} von {total} Arten',
     page_name: 'Seite',
     opens_with: 'Öffnet mit',
     calendar: 'Kalender',
@@ -646,8 +646,8 @@ export class CunningPlanSettings extends Base {
   }
 
   /**
-   * Back of the browser with unsaved changes: put the address back before Home
-   * Assistant sees it, and ask. Listens in the capture phase for that.
+   * Back of the browser with unsaved changes: put the address back and ask.
+   * Home Assistant may have followed Back already, so it is told again.
    */
   _popState(ev) {
     if (!this._dirtySlots().length) return;
@@ -655,6 +655,7 @@ export class CunningPlanSettings extends Base {
     const location = globalThis.location;
     const target = `${location.pathname}${location.search}`;
     globalThis.history.pushState(globalThis.history.state ?? null, '', this._address ?? target);
+    globalThis.dispatchEvent?.(new CustomEvent('location-changed', { detail: { replace: false } }));
     this._hold(() => this.onPath?.(target));
   }
 
@@ -968,8 +969,9 @@ export class CunningPlanSettings extends Base {
     this._syncLinks();
     this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
     this._content.className = this._narrow ? 'narrow' : '';
-    // Where the page is, to stay there when Back meets unsaved changes.
-    if (globalThis.location) this._address = `${globalThis.location.pathname}${globalThis.location.search}`;
+    // Where the page is, to stay there when Back meets unsaved changes. Not
+    // taken while there are some: Home Assistant may draw the address Back went to.
+    if (globalThis.location && !this._dirtySlots().length) this._address = `${globalThis.location.pathname}${globalThis.location.search}`;
     const model = settingsModel({
       config: this._config,
       hass: this._hass,

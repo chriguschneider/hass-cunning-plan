@@ -370,14 +370,14 @@ function columnsOf(button) {
 
 /**
  * The symbol picker: a search field and a scrolling `radiogroup` of icons.
- * `options`: `{ value, color, lang, query, onChange(name), onSearch(query) }`.
+ * `options`: `{ value, color, lang, query, headings, onChange(name), onSearch(query) }`.
  * Returns the root node; the host rebuilds it with a new `query`/`value`
  * after a callback (no state is kept in here).
  */
 export function renderSymbolPicker(doc, options = {}) {
   const lang = lang2(options.lang ?? 'en');
   const texts = SYMBOL_TEXTS[lang];
-  const { value = '', color = '', query = '' } = options;
+  const { value = '', color = '', query = '', headings = true } = options;
   const root = el(doc, 'div', 'cp-symbols');
   if (color) setStyle(root, { '--cp-chosen-color': color });
 
@@ -396,9 +396,17 @@ export function renderSymbolPicker(doc, options = {}) {
   box.setAttribute('aria-label', texts.symbols);
   if (!icons.length) box.appendChild(el(doc, 'div', 'cp-symbol-empty', texts.nothing));
   const buttons = [];
+  let grid = null;
   for (const group of groups) {
-    if (group.title) box.appendChild(el(doc, 'div', 'cp-symbol-heading', group.title[lang]));
-    const grid = el(doc, 'div', 'cp-symbol-grid');
+    // A chosen symbol from outside the list leads the first group instead of
+    // taking a row of its own; without headings all groups are one grid, so
+    // every row is full.
+    const joins = grid !== null;
+    if (!joins) {
+      if (group.title && headings) box.appendChild(el(doc, 'div', 'cp-symbol-heading', group.title[lang]));
+      grid = el(doc, 'div', 'cp-symbol-grid');
+      box.appendChild(grid);
+    }
     for (const icon of group.icons) {
       const b = el(doc, 'button', 'cp-symbol');
       const label = icon.label[lang];
@@ -414,7 +422,7 @@ export function renderSymbolPicker(doc, options = {}) {
       buttons.push(b);
       grid.appendChild(b);
     }
-    box.appendChild(grid);
+    if (group.key !== 'chosen' && headings) grid = null;
   }
   // Roving tabindex: the chosen icon, else the first, is the one tab stop.
   const stop = Math.max(0, icons.findIndex((i) => i.name === value));

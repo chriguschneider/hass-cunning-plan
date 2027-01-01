@@ -30,7 +30,7 @@ function besideUrl(moduleUrl, filename) {
 
 export const CALENDAR_TEXTS = {
   en: {
-    name: 'Calendars and people',
+    heading: 'Calendars and people',
     add: 'Add',
     new_calendar: 'New calendar',
     edit_calendar: 'Edit {name}',
@@ -84,7 +84,7 @@ export const CALENDAR_TEXTS = {
     refused: 'Not saved: {message}',
   },
   de: {
-    name: 'Kalender und Personen',
+    heading: 'Kalender und Personen',
     add: 'Hinzufügen',
     new_calendar: 'Neuer Kalender',
     edit_calendar: '{name} bearbeiten',
@@ -460,7 +460,7 @@ function renderList(doc, model, h) {
   const { lang } = model;
   const part = el(doc, 'div', 'types-list');
   const top = el(doc, 'div', 'top');
-  top.append(el(doc, 'h2', null, calendarText(lang, 'name')));
+  top.append(el(doc, 'h2', null, calendarText(lang, 'heading')));
   top.append(textButton(doc, calendarText(lang, 'add'), 'button outlined', 'add-calendar', () => h.add?.(), { iconName: 'mdi:plus' }));
   part.append(top);
   if (!model.rows.length) part.append(el(doc, 'p', 'small', calendarText(lang, 'none')));
@@ -523,15 +523,14 @@ function renderEditor(doc, model, h) {
   if (busy) root.setAttribute('aria-busy', 'true');
   const saveButton = () =>
     textButton(doc, calendarText(lang, editor.isNew ? 'create' : 'save'), 'button main', 'save', () => h.save?.(), { disabled: off });
-  const head = el(doc, 'div', 'top');
+  const head = el(doc, 'div', narrow ? 'top editor-head' : 'editor-title');
   if (narrow) {
-    head.className = 'top editor-head';
     head.append(iconButton(doc, calendarText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', 'cut', editor.heading));
     if (editor.editable) head.append(saveButton());
+    root.append(head);
   } else {
     head.append(el(doc, 'h3', 'cut', editor.heading));
   }
-  root.append(head);
   if (!editor.editable) {
     const locked = el(doc, 'p', 'answer notice', calendarText(lang, 'locked'));
     locked.setAttribute('role', 'status');
@@ -539,8 +538,10 @@ function renderEditor(doc, model, h) {
   }
 
   // Symbol and color at the left on a wide screen; the symbol only counts without a person.
-  const looks = group(doc, `${groupClass} looks`, calendarText(lang, 'symbol'));
-  looks.append(el(doc, 'p', 'small', calendarText(lang, 'symbol_note')));
+  // As for a type: symbol and color under the heading at the left.
+  const looks = group(doc, `${groupClass} looks`);
+  if (!narrow) looks.append(head);
+  looks.append(el(doc, 'p', 'label', calendarText(lang, 'symbol')), el(doc, 'p', 'small', calendarText(lang, 'symbol_note')));
   if (editor.editable) {
     looks.append(
       renderSymbolPicker(doc, {
@@ -548,12 +549,14 @@ function renderEditor(doc, model, h) {
         color: draft.color,
         lang,
         query: editor.query,
+        headings: false,
         onChange: (name) => h.set?.('icon', name),
         onSearch: (text) => h.query?.(text),
       }),
     );
   }
-  const colors = group(doc, groupClass, calendarText(lang, 'color'));
+  const colors = el(doc, 'div', 'color-part');
+  colors.append(el(doc, 'p', 'label colors', calendarText(lang, 'color')));
   if (editor.editable) {
     colors.append(renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }));
     colors.append(textButton(doc, calendarText(lang, 'color_clear'), 'button', 'color-clear', () => h.set?.('color', ''), { disabled: !draft.color }));
@@ -601,7 +604,8 @@ function renderEditor(doc, model, h) {
       errors.person,
     ),
   );
-  form.append(personPart, colors);
+  looks.append(colors);
+  form.append(personPart);
 
   if (draft.own && !editor.isNew) {
     const typesPart = group(doc, groupClass, calendarText(lang, 'types'));
@@ -651,8 +655,8 @@ function renderEditor(doc, model, h) {
     form.append(typesPart);
   }
 
-  const actions = el(doc, 'div', 'actions');
-  actions.append(textButton(doc, calendarText(lang, 'cancel'), 'button', 'cancel', () => h.cancel?.()));
+  const actions = el(doc, 'div', 'actions form-actions');
+  actions.append(textButton(doc, calendarText(lang, 'cancel'), 'button quiet', 'cancel', () => h.cancel?.()));
   if (!narrow && editor.editable) actions.append(saveButton());
   form.append(actions);
   const note = editor.note;
@@ -674,7 +678,7 @@ function renderEditor(doc, model, h) {
 export function renderCalendars(doc, model, handlers = {}) {
   // A third of the row beside Linked and Daily routine; with the editor, the whole row.
   const box = el(doc, 'section', model.editor ? 'box wide types calendars open' : 'box third types calendars');
-  box.setAttribute('aria-label', calendarText(model.lang, 'name'));
+  box.setAttribute('aria-label', calendarText(model.lang, 'heading'));
   if (model.narrow) {
     box.className = model.editor ? 'types wide calendars' : 'box wide types calendars';
     box.append(model.editor ? renderEditor(doc, model, handlers) : renderList(doc, model, handlers));

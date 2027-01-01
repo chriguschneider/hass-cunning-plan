@@ -335,7 +335,7 @@ describe('the editor', () => {
   it('has, for a foreign calendar, show, person, color, symbol and a name with a note, and no types', () => {
     const draft = draftFromCalendar('calendar.google_home', config(), hass());
     const out = draw(config(), editorOf(draft));
-    expect(byClass(out, 'top').map((n) => n.textContent)[1]).toContain('Edit Home');
+    expect(byClass(out, 'editor-title')[0].textContent).toContain('Edit Home');
     expect(byFocus(out, 'show').attributes['aria-checked']).toBe('true');
     expect(byFocus(out, 'person')).toBeDefined();
     expect(all(byFocus(out, 'person'), (n) => n.tagName === 'option').map((n) => n.textContent)).toEqual(['No person', 'Alex', 'Sam']);
