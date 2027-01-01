@@ -76,3 +76,14 @@ component. Its **page** may be replaced, as an option that is off by default
 entities, triggers, actions and dialogs are not touched, the standard page
 stays reachable at a second address, and switching the option off puts the
 original panel back. Decided by: owner.
+
+## Amendment 2027-01-01 (#178)
+
+For states on the calendar page the amendment above ("no jokes in states") no
+longer holds: a short expression may stand beside the plain statement, never
+instead of it, as the section "Humour" of the common design in repo-standard
+says. The setting `no_humor` (**I have no sense of humour**) takes every
+expression away; it is off from the start. Only approved expressions, only on
+the page, never in cards on dashboards, buttons, errors, questions, messages or
+names and states of entities, and never about a person or what an event is
+about. No pictures and no whole quotes stays. Decided by: owner.

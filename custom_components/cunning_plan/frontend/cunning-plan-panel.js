@@ -400,6 +400,8 @@ export class CunningPlanPanel extends Base {
     this._active = this._tabs[0]?.key ?? null;
     // The last answer of cunning_plan/config with settings, and the tab Setup.
     this._config = null;
+    // Whether the server says that expressions are shown (no_humor off).
+    this._quips = false;
     this._setup = null;
     // Content of each tab, built once on first show and kept when left.
     this._panels = new Map();
@@ -516,6 +518,8 @@ export class CunningPlanPanel extends Base {
       this._order = Array.isArray(result.order) ? result.order : null;
       this._firstTab = typeof result.settings?.first_tab === 'string' ? result.settings.first_tab : null;
       this._canEdit = result.settings?.can_edit === true;
+      // No expressions before the server has said that they are wanted.
+      this._quips = result.settings?.no_humor === false;
       this._syncTabs();
       if (!this._tabs.some((tab) => tab.key === this._active)) {
         // The right was taken away while Setup was open: the tab goes.
@@ -856,10 +860,12 @@ export class CunningPlanPanel extends Base {
     const today = this._today;
     if (!today || !this._hass) return;
     today.narrow = this._narrow;
+    today.quips = this._quips;
     today.hass = this._hass;
     if (calendars) today.calendars = calendars;
     const shown = this._active === 'today';
     if (shown && !this._todayShown) today.refresh?.();
+    else if (!shown && this._todayShown) today.leave?.();
     this._todayShown = shown;
   }
 
@@ -900,9 +906,10 @@ export class CunningPlanPanel extends Base {
   _updateCard(calendars) {
     const card = this._card;
     if (!card || !this._hass) return;
-    if (this._pageNarrow !== this._narrow) {
+    if (this._pageNarrow !== this._narrow || this._pageQuips !== this._quips) {
       this._pageNarrow = this._narrow;
-      card.page = { narrow: this._narrow };
+      this._pageQuips = this._quips;
+      card.page = { narrow: this._narrow, ...(this._quips && { quips: true }) };
     }
     card.hass = this._hass;
     if (!calendars) return;

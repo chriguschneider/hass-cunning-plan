@@ -191,6 +191,7 @@ export const TEXTS = {
     times_from: 'The times come from {calendar} and cannot be changed here: {range}',
     failed_in: 'Not changed in {calendar}: {error}',
     daily_routine: 'Daily routine',
+    routine_quip: 'Groundhog Day',
     routine_count: '{count} events',
     quick_who: 'Who',
     quick_what: 'What',
@@ -350,6 +351,7 @@ export const TEXTS = {
     times_from: 'Die Zeiten kommen aus {calendar} und können hier nicht geändert werden: {range}',
     failed_in: 'In {calendar} nicht geändert: {error}',
     daily_routine: 'Alltag',
+    routine_quip: 'Und täglich grüsst das Murmeltier',
     routine_count: '{count} Termine',
     quick_who: 'Wer',
     quick_what: 'Was',
@@ -713,6 +715,8 @@ export function normalizeEvent(raw, entity, timeZone) {
     presence: raw.presence === 'away' || raw.presence === 'home' ? raw.presence : null,
     presenceOverride: typeof raw.presence_override === 'string' ? raw.presence_override : null,
     presenceKnown: 'presence' in raw,
+    // When the integration added the event; null where it cannot say (#179).
+    created: typeof raw.created === 'string' && !Number.isNaN(Date.parse(raw.created)) ? new Date(raw.created) : null,
   };
 }
 
@@ -1758,7 +1762,10 @@ export function renderRoutine(doc, day, summary, open, ctx) {
   }
   button.appendChild(icons);
   const main = el(doc, 'span', 'main');
-  main.appendChild(el(doc, 'span', 'title', t(ctx.lang, 'daily_routine')));
+  const title = el(doc, 'span', 'title', t(ctx.lang, 'daily_routine'));
+  // Only the calendar page asks for it, and only today's line has it.
+  if (ctx.quips && day === ctx.today) title.appendChild(el(doc, 'span', 'quip', `\u00b7 ${t(ctx.lang, 'routine_quip')}`));
+  main.appendChild(title);
   main.appendChild(el(doc, 'span', 'sub', summary.text));
   button.appendChild(main);
   button.appendChild(el(doc, 'span', 'routine-count', t(ctx.lang, 'routine_count', { count: summary.count })));
@@ -3768,10 +3775,10 @@ export function fabState({ layout, canAdd, open }) {
 /** Sent on a page when the card's `covering` or `canAdd` changed (#111). */
 export const PAGE_CHANGED_EVENT = 'cunning-plan-page-changed';
 
-/** `card.page` as the card keeps it: null (a dashboard) or `{ narrow }`. */
+/** `card.page` as the card keeps it: null (a dashboard) or `{ narrow, quips? }`. */
 export function pageMode(value) {
   if (!value || typeof value !== 'object') return null;
-  return { narrow: Boolean(value.narrow) };
+  return { narrow: Boolean(value.narrow), ...(value.quips && { quips: true }) };
 }
 
 /** The classes on the host for a page: `page`, and `page-narrow` when narrow. */
@@ -5927,6 +5934,7 @@ export const STYLES = `
     text-align: start; cursor: pointer; }
   .routine:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .routine .title { color: var(--secondary-text-color); }
+  .quip { font-weight: 400; margin-left: 0.3em; }
   .routine .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .routine-icons { flex: none; width: 36px; height: 36px; display: grid; grid-template-columns: repeat(2, 1fr);
     place-items: center; --mdc-icon-size: 15px; color: var(--secondary-text-color); }
@@ -8308,7 +8316,7 @@ export class CunningPlanCard extends Base {
     this._timeline.className = 'timeline';
     const scrollTop = this._timeline.scrollTop;
     const range = { today: ctx.today, firstDay: period.firstDay, lastDay: period.lastDay };
-    this._replaceView(renderDays(document, groupByDay(events, range), ctx, this._routinesOpen));
+    this._replaceView(renderDays(document, groupByDay(events, range), { ...ctx, quips: Boolean(page?.quips) }, this._routinesOpen));
     if (this._scrolled) {
       this._timeline.scrollTop = scrollTop;
       return;

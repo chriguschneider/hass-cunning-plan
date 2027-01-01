@@ -148,8 +148,10 @@ from top to bottom:
 - **A status field**: "3 more events today" with "Next: Football at 16:00,
   Mia" below it (an event of several people counts once). With nothing more
   to come it says what runs now ("Now: Piano, Alex") or what tomorrow holds
-  ("Tomorrow: 5 events", "Tomorrow: nothing planned"). When a calendar cannot
-  be read, the field is red and names it.
+  ("Tomorrow: 5 events", "Tomorrow: nothing planned"). On a day without any
+  event besides daily routine it says "No events today"; "Nothing more today"
+  is for a day that is over. When a calendar cannot be read, the field is red
+  and names it.
 - **Needs you**: directly below the status field, at every width, the
   question "Did this happen?" for events that are over and that nobody
   reported: planned, ended in the last 7 days, newest first, of calendars
@@ -166,7 +168,8 @@ from top to bottom:
   at the right, a cross and a check. The number of rows stands beside
   "Needs you" and on the tab Today, also while another tab is open; it counts
   all rows, but only the newest five are shown until you tap "Show all".
-  Without any the block is not shown.
+  Without any the block is not shown; after you
+  answered the last row it stays with "All answered" until you leave the tab.
 - **One tile per person**: calendars with the same person share one; a
   calendar without a person gets one only on a day with an event. It shows
   the event on now in the calendar's color, filled once it runs or was
@@ -268,6 +271,44 @@ browser closes it. It has five sections so far:
 
 The server decides about the rights; if yours is taken away while the tab is
 open, the next save says so and the tab goes.
+
+### Humour
+
+The page adds a short expression behind a few plain statements; the statement
+is always there too:
+
+| Where | Expression |
+|---|---|
+| "3 more events today" | A cunning plan |
+| "No events today" | Hakuna Matata |
+| "Two events at the same time" | Time-Turner needed |
+| The first event still to come that was added today, in its person's tile | Nobody expects the Spanish Inquisition |
+| "All answered" in Needs you | A plan that came together |
+| Today's summed up daily routine in the list view of Calendar | Groundhog Day |
+
+"At the same time" means at least a minute in common between now and the end of
+today; all-day, skipped and done events, daily routine, calendars without a
+person and events shown as one do not count. Cards on dashboards, buttons,
+errors and entities never have an expression.
+
+Two things of Today are plain statements, with or without humour:
+
+- **Two events of one person at the same time**: the status field says "Two
+  events at the same time" (with more than one pair "3 times two events at the
+  same time") and below it person, time and titles of the next one, e.g.
+  "Mia, 16:30: Football and Piano". It comes after "A calendar cannot be read"
+  and before the usual sentence.
+- **Added today**: an event still to come that was added to one of the
+  integration's calendars today has a small gray "New today" at "Next" in the
+  person's tile and in the narrow list. Foreign calendars and events without a
+  reliable date (an event changed twice, a single changed occurrence of a
+  series, an old file) are never new. `get_events` and the events of the
+  calendar page carry this as `created` (UTC), `null` where it is not known.
+
+The last setting under **Page**, **I have no sense of humour** ("Plain words
+only, and no dead birds."), takes every expression away. It is off from the
+start, stored on the server for the whole household and applies at once; other
+open browser tabs follow when they are loaded again.
 
 **Configure** on the integration page has three settings for it:
 

@@ -20,6 +20,7 @@ const {
   formatRange,
   hideCalendars,
   isFilled,
+  isRoutine,
   membersOf,
   mergeEvents,
   normalizeEvent,
@@ -53,6 +54,11 @@ export const TODAY_TEXTS = {
     more_one: '1 more event today',
     more_many: '{count} more events today',
     nothing_more: 'Nothing more today',
+    no_events: 'No events today',
+    all_answered: 'All answered',
+    quip_plan: 'A cunning plan',
+    quip_empty: 'Hakuna Matata',
+    quip_answered: 'A plan that came together',
     status_next: 'Next: {title} at {time}',
     status_now: 'Now: {title}',
     status_tomorrow_one: 'Tomorrow: 1 event',
@@ -60,6 +66,12 @@ export const TODAY_TEXTS = {
     status_tomorrow_none: 'Tomorrow: nothing planned',
     problem_one: 'A calendar cannot be read',
     problem_many: '{count} calendars cannot be read',
+    overlap_one: 'Two events at the same time',
+    overlap_many: '{count} times two events at the same time',
+    overlap_detail: '{person}, {time}: {a} and {b}',
+    quip_overlap: 'Time-Turner needed',
+    new_today: 'New today',
+    quip_new: 'Nobody expects the Spanish Inquisition',
     since: 'Since {time}',
     left: '{duration} left',
     until: 'Until {day}',
@@ -88,6 +100,11 @@ export const TODAY_TEXTS = {
     more_one: 'Heute noch 1 Termin',
     more_many: 'Heute noch {count} Termine',
     nothing_more: 'Heute nichts mehr',
+    no_events: 'Heute keine Termine',
+    all_answered: 'Alles beantwortet',
+    quip_plan: 'Ein schlauer Plan',
+    quip_empty: 'Hakuna Matata',
+    quip_answered: 'Ein Plan, der funktioniert',
     status_next: 'Als Nächstes: {title} um {time}',
     status_now: 'Jetzt: {title}',
     status_tomorrow_one: 'Morgen: 1 Termin',
@@ -95,6 +112,12 @@ export const TODAY_TEXTS = {
     status_tomorrow_none: 'Morgen: nichts geplant',
     problem_one: 'Ein Kalender kann nicht gelesen werden',
     problem_many: '{count} Kalender können nicht gelesen werden',
+    overlap_one: 'Zwei Termine gleichzeitig',
+    overlap_many: '{count} Mal zwei Termine gleichzeitig',
+    overlap_detail: '{person}, {time}: {a} und {b}',
+    quip_overlap: 'Zeitumkehrer nötig',
+    new_today: 'Heute neu dazugekommen',
+    quip_new: 'Niemand erwartet die spanische Inquisition',
     since: 'Seit {time}',
     left: 'noch {duration}',
     until: 'Bis {day}',
@@ -115,7 +138,7 @@ export const TODAY_TEXTS = {
     needs_all: 'Alle {count} anzeigen',
     needs_less: 'Weniger anzeigen',
     took_place: 'Hat stattgefunden',
-    skipped: 'Übersprungen',
+    skipped: 'Ausgefallen',
     today: 'Heute',
     yesterday: 'Gestern',
   },
@@ -338,20 +361,71 @@ export function nowView({ block, member }, ctx) {
   return { ...base, time: left ? `${when} · ${left}` : when, left, until: null, progress };
 }
 
-/** "Next 17:30" with icon and title, or null. */
+/**
+ * Whether an event still to come was added today. Only the integration's own
+ * calendars say so (`created`); anything without a value is never new.
+ */
+export function isNewToday(event, ctx) {
+  return Boolean(event.created) && dayKey(event.created, ctx.timeZone) === ctx.today;
+}
+
+/** "Next 17:30" with icon and title, or null; `isNew` for one added today. */
 export function nextView(next, ctx) {
   if (!next) return null;
   return {
     time: todayText(ctx.lang, 'next_at', { time: clockText(next.member.start, ctx) }),
     title: titleOf(next.block, ctx.types),
     icon: typeInfo(next.block, ctx.types).icon,
+    isNew: isNewToday(next.member, ctx),
   };
 }
 
 /**
- * The status field: `kind` `ok` or `problem`, `title` (one sentence) and
- * `detail` (the short second line). Calendars that cannot be read come first;
- * otherwise the events still to come today, each block once.
+ * The pairs of events of one person that are at the same time for at least a
+ * minute between now and the end of today, the next one first: `name` of the
+ * person, `start` of the common time and the `titles` of both events. All-day,
+ * skipped and done events, daily routine, calendars without a person and
+ * events shown as one (a block) do not count. Two events are one pair once,
+ * also when several calendars of the person hold them.
+ */
+export function overlapPairs(blocks, looks, ctx) {
+  const until = +ctx.span.tomorrowStart;
+  const seen = [];
+  const found = new Map();
+  blocks.forEach((block, index) => {
+    if (block.allDay || isRoutine(block, ctx)) return;
+    const mine = [];
+    for (const member of membersOf(block)) {
+      const person = looks[member.entity]?.person;
+      if (!person || skipped(member) || member.progress === 'done') continue;
+      const start = Math.max(+member.start, +ctx.now);
+      const end = Math.min(+member.end, until);
+      for (const other of seen) {
+        if (other.person !== person || other.index === index) continue;
+        const common = Math.max(start, other.start);
+        if (Math.min(end, other.end) - common < MINUTE_MS) continue;
+        const key = `${other.index}|${index}|${person}`;
+        if (found.has(key) && found.get(key).start <= common) continue;
+        const [first, second] = other.block.start <= block.start ? [other.block, block] : [block, other.block];
+        found.set(key, {
+          name: looks[member.entity].name,
+          start: common,
+          titles: [titleOf(first, ctx.types), titleOf(second, ctx.types)],
+        });
+      }
+      mine.push({ person, start, end, index, block });
+    }
+    seen.push(...mine);
+  });
+  return [...found.values()].sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The status field: `kind` `ok` or `problem`, `title` (one sentence), `detail`
+ * (the short second line) and, with `ctx.quips`, `quip` (an expression behind
+ * the title). Calendars that cannot be read come first; otherwise whether
+ * there is any event today besides daily routine, then the events still to
+ * come today, each block once.
  */
 export function statusModel(blocks, looks, ctx, errors = []) {
   const { lang, now, types } = ctx;
@@ -368,10 +442,34 @@ export function statusModel(blocks, looks, ctx, errors = []) {
   }
   const span = ctx.span;
   const active = (block) => membersOf(block).filter((member) => !skipped(member));
+  const quip = (key) => (ctx.quips ? { quip: todayText(lang, key) } : {});
+  const overlaps = overlapPairs(blocks, looks, ctx);
+  if (overlaps.length) {
+    const [next] = overlaps;
+    return {
+      kind: 'notice',
+      title:
+        overlaps.length === 1
+          ? todayText(lang, 'overlap_one')
+          : todayText(lang, 'overlap_many', { count: overlaps.length }),
+      detail: todayText(lang, 'overlap_detail', {
+        person: next.name,
+        time: clockText(new Date(next.start), ctx),
+        a: next.titles[0],
+        b: next.titles[1],
+      }),
+      ...quip('quip_overlap'),
+    };
+  }
+  const free = !blocks.some(
+    (block) =>
+      !isRoutine(block, ctx) &&
+      active(block).some((member) => touchesDay(member, span.today, span.start, span.tomorrowStart)),
+  );
   const later = blocks
     .filter((block) => active(block).some((member) => isLaterToday(member, now, span)))
     .sort((a, b) => a.start - b.start || a.end - b.end);
-  if (later.length) {
+  if (later.length && !free) {
     const [first] = later;
     return {
       kind: 'ok',
@@ -382,6 +480,7 @@ export function statusModel(blocks, looks, ctx, errors = []) {
         looks,
         ctx,
       ),
+      ...quip('quip_plan'),
     };
   }
   const running = blocks
@@ -396,6 +495,7 @@ export function statusModel(blocks, looks, ctx, errors = []) {
     else if (count === 1) detail = todayText(lang, 'status_tomorrow_one');
     else detail = todayText(lang, 'status_tomorrow_many', { count });
   }
+  if (free) return { kind: 'ok', title: todayText(lang, 'no_events'), detail, ...quip('quip_empty') };
   return { kind: 'ok', title: todayText(lang, 'nothing_more'), detail };
 }
 
@@ -527,10 +627,12 @@ export function todayModel({
   answered,
   busy,
   problems,
+  quips = false,
+  answeredOne = false,
 }) {
   const display = displayContext(hass);
   const span = todaySpan(now, display.timeZone);
-  const ctx = { ...display, now, types, span, today: span.today, calendars };
+  const ctx = { ...display, now, types, span, today: span.today, calendars, quips };
   // Until the page knows its calendars, the tab is loading, not empty.
   if (!entities) return { loading: true, ctx };
   if (!entities.length) return { empty: emptyModel(hass), ctx };
@@ -552,11 +654,16 @@ export function todayModel({
     nowView: tile.now ? nowView(tile.now, ctx) : null,
     nextView: nextView(tile.next, ctx),
   }));
+  // The expression stands once on the page, at the first new event.
+  const first = tiles.find((tile) => tile.nextView?.isNew);
+  if (first && ctx.quips) first.nextView.quip = todayText(ctx.lang, 'quip_new');
   return {
     ctx,
     looks,
     status: statusModel(blocks, looks, ctx, errors),
     needs,
+    // The last row was answered here: the block stays until the tab is left.
+    ...(answeredOne && !needs.length && !errors.length ? { needsDone: true } : {}),
     tiles,
     tomorrow: { day: tomorrowDayText(span.tomorrow, ctx), rows: tomorrowRows(blocks, looks, ctx) },
   };
@@ -569,7 +676,7 @@ export function todayModel({
  */
 export function drawnKey(model, narrow) {
   const { ctx, ...shown } = model;
-  return JSON.stringify([narrow, ctx.lang, ctx.today, shown], (name, value) =>
+  return JSON.stringify([narrow, ctx.lang, ctx.today, Boolean(ctx.quips), shown], (name, value) =>
     name === 'progress' && typeof value === 'number' ? Math.round(value * 100) : value,
   );
 }
@@ -601,13 +708,23 @@ function tapTarget(doc, tag, className, target, open) {
   return node;
 }
 
+/** The expression behind a title, set apart from the plain statement. */
+function quipped(doc, node, quip) {
+  if (!quip) return node;
+  const words = el(doc, 'span', 'quip');
+  words.append(el(doc, 'span', 'dot', '\u00b7'), el(doc, 'span', null, quip));
+  node.append(' ', words);
+  return node;
+}
+
 function renderStatus(doc, status) {
   const box = el(doc, 'div', `status wide ${status.kind}`);
   box.setAttribute('role', 'status');
   const mark = el(doc, 'span', 'mark');
-  mark.append(icon(doc, status.kind === 'problem' ? 'mdi:close' : 'mdi:check'));
+  const symbols = { problem: 'mdi:close', notice: 'mdi:exclamation' };
+  mark.append(icon(doc, symbols[status.kind] ?? 'mdi:check'));
   const words = el(doc, 'span', 'text');
-  words.append(el(doc, 'strong', null, status.title));
+  words.append(quipped(doc, el(doc, 'strong', null, status.title), status.quip));
   if (status.detail) words.append(el(doc, 'span', 'detail', status.detail));
   box.append(mark, words);
   return box;
@@ -695,6 +812,20 @@ function renderNeeds(doc, model, options) {
   return box;
 }
 
+function renderNeedsDone(doc, model) {
+  const lang = model.ctx.lang;
+  const box = el(doc, 'section', 'box needs wide');
+  const head = el(doc, 'div', 'top');
+  head.append(el(doc, 'h2', null, todayText(lang, 'needs_title')));
+  const row = el(doc, 'div', 'row');
+  row.setAttribute('role', 'status');
+  const words = el(doc, 'span', 'text');
+  words.append(quipped(doc, el(doc, 'span', null, todayText(lang, 'all_answered')), model.ctx.quips && todayText(lang, 'quip_answered')));
+  row.append(icon(doc, 'mdi:check'), words);
+  box.append(head, row);
+  return box;
+}
+
 function renderTile(doc, tile, model, open) {
   const box = el(doc, 'section', 'box tile third');
   setColor(box, tile.color);
@@ -735,7 +866,13 @@ function renderNext(doc, tile, model, open) {
     icon(doc, tile.nextView.icon),
     el(doc, 'span', 'cut', tile.nextView.title),
   );
-  return line;
+  if (!tile.nextView.isNew) return line;
+  line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
+  if (!tile.nextView.quip) return line;
+  // The expression has a line of its own below "Next".
+  const group = el(doc, 'div', 'next-group');
+  group.append(line, el(doc, 'span', 'small muted quip-new', tile.nextView.quip));
+  return group;
 }
 
 function renderRow(doc, tile, model, open) {
@@ -752,7 +889,12 @@ function renderRow(doc, tile, model, open) {
   const next = tile.nextView
     ? `${tile.nextView.time} ${tile.nextView.title}`
     : todayText(model.ctx.lang, 'nothing_else');
-  words.append(el(doc, 'span', 'small cut', next));
+  if (tile.nextView?.isNew) {
+    // No room for the expression here: only the gray note.
+    const line = el(doc, 'span', 'small cut', `${next} `);
+    line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
+    words.append(line);
+  } else words.append(el(doc, 'span', 'small cut', next));
   row.append(picture(doc, tile), words);
   if (view?.left) row.append(el(doc, 'span', 'pill', view.left));
   else if (view?.until) row.append(el(doc, 'span', 'small', view.until));
@@ -817,6 +959,7 @@ export function renderToday(
   }
   root.append(renderStatus(doc, model.status));
   if (model.needs?.length) root.append(renderNeeds(doc, model, { narrow, open, answer, expanded, toggle }));
+  else if (model.needsDone) root.append(renderNeedsDone(doc, model));
   if (model.tiles.length) {
     // Narrow: one list. Wide: a box each, as many side by side as design.css lets fit.
     if (narrow) {
@@ -838,6 +981,13 @@ export const TODAY_STYLE = `
   .text > .cut, .detail { display: block; }
   .text { min-width: 0; }
   .muted { color: var(--secondary-text-color); }
+  /* An expression that does not fit moves to the next line as a whole. */
+  .quip { display: inline-block; }
+  .quip .dot { margin-right: 4px; }
+  .status .quip { font-size: 15px; }
+  /* On a phone it has a line of its own, so nothing to set it apart from. */
+  .narrow .status .quip { display: block; }
+  .narrow .status .quip .dot { display: none; }
   .loading { min-height: 76px; border-radius: var(--box); }
 
   .tile { display: flex; flex-direction: column; }
@@ -862,6 +1012,11 @@ export const TODAY_STYLE = `
   .when, .pill, .time { font-variant-numeric: tabular-nums; }
   .next { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); margin-bottom: calc(-1 * var(--s2)); }
   .next > .muted { flex: none; }
+  .new-badge { flex: none; padding: 2px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap;
+    background: var(--soft); color: var(--secondary-text-color); }
+  .next-group { margin-bottom: calc(-1 * var(--s2)); }
+  .next-group .next { margin-bottom: 0; }
+  .quip-new { display: block; }
 
   .pill { flex: none; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap;
     background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
@@ -908,6 +1063,9 @@ export class CunningPlanToday extends Base {
     this._busy = new Set();
     this._problems = {};
     this._answered = new Set();
+    // A row answered since the tab was opened, and whether expressions are shown.
+    this._answeredOne = false;
+    this._quips = false;
     this._count = 0;
     // Needs you: all rows instead of the newest five; lasts until the page is left.
     this._expanded = false;
@@ -934,6 +1092,23 @@ export class CunningPlanToday extends Base {
 
   get hass() {
     return this._hass;
+  }
+
+  /** Set by the page from the setting `no_humor`. */
+  set quips(value) {
+    if (Boolean(value) === this._quips) return;
+    this._quips = Boolean(value);
+    this._render();
+  }
+
+  get quips() {
+    return this._quips;
+  }
+
+  /** The tab is left: "All answered" goes. */
+  leave() {
+    this._answeredOne = false;
+    this._render();
   }
 
   set narrow(value) {
@@ -1109,7 +1284,10 @@ export class CunningPlanToday extends Base {
     }
     this._busy.delete(row.key);
     if (failed.length) this._problems[row.key] = errorText(failed[0], displayContext(hass).lang);
-    else this._answered.add(row.key);
+    else {
+      this._answered.add(row.key);
+      this._answeredOne = true;
+    }
     this._render();
     await this._load();
   }
@@ -1132,6 +1310,8 @@ export class CunningPlanToday extends Base {
       answered: this._answered,
       busy: this._busy,
       problems: this._problems,
+      quips: this._quips,
+      answeredOne: this._answeredOne,
     });
     const count = model.needs?.length ?? 0;
     if (count !== this._count) {

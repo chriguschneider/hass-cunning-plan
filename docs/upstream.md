@@ -225,6 +225,16 @@ There is no external service. The upstreams are Home Assistant core and the
   its own copy.
 - `EventStore.edit` with `extras` set **replaces the whole list**, dropping
   other `X-` properties.
+- **`CREATED`** (measured 2027-01-01 with ical 14.3.1, `EventStore`): `add`
+  sets `CREATED` to the `DTSTAMP` of that moment, `SEQUENCE:0`. Every `edit`
+  sets `CREATED` to the **previous `DTSTAMP`** and raises `SEQUENCE`, so it is
+  the real creation only after the first change (`SEQUENCE:1`); after the
+  second it is the time of the first change. Editing one occurrence of a
+  series writes an override with `CREATED` = the series' `DTSTAMP` (not its
+  own creation), `SEQUENCE:1` and no `RRULE`; the series itself stays at
+  `SEQUENCE:0`. Import copies the file, so `CREATED` stays as it was. An
+  event without `CREATED` reads as `None`. The integration gives `created`
+  (UTC) only for `SEQUENCE` 0 or 1 and not for an override, else `null`.
 - **Size:** a file with 3000 events (627 KB) writes in 0.06 s and parses in
   0.21 s on a desktop PC. Too slow for the event loop on small hardware, so
   both run in the executor.

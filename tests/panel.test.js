@@ -532,7 +532,7 @@ function addCard(canAdd = true) {
 
 /** A page in Node: shadow root, class list and `tabs` given. */
 function page({ tabs, narrow = false, path = '', prefix = '/cunning_plan', card = addCard(), language = 'en' } = {}) {
-  vi.stubGlobal('document', { createElement: fakeNode });
+  vi.stubGlobal('document', { createElement: fakeNode, createElementNS: (ns, tag) => fakeNode(tag) });
   const panel = new CunningPlanPanel();
   panel.classList = fakeClassList();
   panel.attachShadow = () => (panel.shadow = fakeNode('#shadow'));
@@ -953,8 +953,8 @@ describe('page colors', () => {
 // The common design (issue #159). A newer one is copied whole, with its commit
 // and its hash here.
 describe('design.css', () => {
-  const COMMIT = '8cbc018';
-  const SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
+  const COMMIT = 'a73b3e5';
+  const SHA256 = '8c6105cd092737f778fb2afd94ffd628123c0f96afb51faff1c147b2ebc8fa3a';
 
   it('is the whole file of repo-standard, unchanged, with its commit', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(SHA256);

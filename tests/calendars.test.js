@@ -105,7 +105,7 @@ function fakeNode(tag) {
   };
 }
 
-const doc = { createElement: fakeNode };
+const doc = { createElement: fakeNode, createElementNS: (ns, tag) => fakeNode(tag) };
 
 function all(node, test, found = []) {
   if (test(node)) found.push(node);

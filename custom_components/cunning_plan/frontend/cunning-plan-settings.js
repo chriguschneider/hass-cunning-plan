@@ -62,6 +62,16 @@ export const SIDE_BY_SIDE_PX = 920;
 const SCROLL_KEY = 'cunning-plan-setup-scroll';
 const SCROLL_KEEP_MS = 15000;
 
+// joke.svg of repo-standard, docs/home-assistant-design/joke.svg at commit a73b3e5.
+export const JOKE_PATHS = [
+  [null, 'M4 2.5h11l5 5v14H4zM15 2.5v5h5'],
+  ['grin', 'M8.5 11.2l1.3-1.4 1.3 1.4M13 11.2l1.3-1.4 1.3 1.4M8 14.2h8c-.4 2.8-2 4.3-4 4.3s-3.6-1.5-4-4.3z'],
+  ['censored', 'M6.5 10.4h11M6.5 14.4h11'],
+  ['straight', 'M9 18.7h6'],
+];
+// How long the joke laughs before it is blacked out.
+export const LAUGH_MS = 800;
+
 // How long the page waits for the calendars after a change, and how often it asks.
 export const SETTINGS_WAIT_MS = 15000;
 export const SETTINGS_POLL_MS = 1000;
@@ -93,6 +103,10 @@ export const SETTINGS_TEXTS = {
     admin_only_note: 'Only an administrator can change this',
     sidebar_name: 'Name in the sidebar',
     integration_link: 'More on the integration page: sidebar, deleting, import',
+    humour_name: 'I have no sense of humour',
+    humour_text: 'Plain words only, and no dead birds.',
+    humour_on: 'Saved. The funniest joke in the world is locked away. Nobody was hurt.',
+    humour_off: 'Saved. Careful, a deadly joke: read one word at a time.',
     sections: 'Setup',
     back: 'Back',
     saving: 'Saving and reloading the calendars…',
@@ -119,6 +133,10 @@ export const SETTINGS_TEXTS = {
     admin_only_note: 'Das kann nur ein Administrator ändern',
     sidebar_name: 'Name in der Seitenleiste',
     integration_link: 'Mehr auf der Seite der Integration: Seitenleiste, Löschen, Import',
+    humour_name: 'Ich verstehe keinen Humor',
+    humour_text: 'Nur klare Worte, und keine toten Vögel.',
+    humour_on: 'Gespeichert. Der tödlichste Witz der Welt ist weggesperrt. Es gab keine Verletzten.',
+    humour_off: 'Gespeichert. Vorsicht, tödlicher Witz: nur Wort für Wort lesen.',
     sections: 'Einrichten',
     back: 'Zurück',
     saving: 'Wird gespeichert, die Kalender werden neu geladen…',
@@ -226,7 +244,7 @@ export async function waitForConfig(
  * cunning_plan/config; `draft` the text typed in the name field; `section`
  * the open section of the narrow list; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, humour = null, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   // An editor that is a page of its own: always when narrow, and where it does not fit beside its list.
@@ -250,6 +268,8 @@ export function settingsModel({ config, hass, narrow = false, paged = false, ask
       canEditAccess: settings.can_edit_access === true,
       title: draft ?? settings.sidebar_title ?? '',
       admin: Boolean(hass?.user?.is_admin),
+      // What the switch shows while it saves.
+      noHumor: humour ?? settings.no_humor === true,
     },
   };
 }
@@ -346,7 +366,43 @@ function choice(doc, label, options, value, disabled, pick) {
   return group;
 }
 
-function renderPage(doc, model, { pick, title, integration }) {
+/** The sheet beside the switch; design.css draws and moves it by `data-state`. */
+export function jokeNode(doc, state) {
+  const make = (tag) => doc.createElementNS('http://www.w3.org/2000/svg', tag);
+  const svg = make('svg');
+  svg.setAttribute('class', 'joke');
+  svg.setAttribute('data-state', state);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [name, d] of JOKE_PATHS) {
+    const path = make('path');
+    if (name) path.setAttribute('class', name);
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function renderHumour(doc, model, { humour, joke }) {
+  const { lang, page } = model;
+  const line = el(doc, 'div', 'row humour');
+  const words = el(doc, 'span', 'text');
+  words.append(el(doc, 'span', null, settingsText(lang, 'humour_name')), el(doc, 'span', 'small', settingsText(lang, 'humour_text')));
+  const switcher = el(doc, 'button', 'switch');
+  switcher.type = 'button';
+  switcher.setAttribute('role', 'switch');
+  switcher.setAttribute('aria-checked', String(page.noHumor));
+  switcher.setAttribute('aria-label', settingsText(lang, 'humour_name'));
+  switcher.setAttribute('data-focus', 'humour');
+  switcher.addEventListener('click', () => humour?.(!page.noHumor));
+  line.append(joke ?? jokeNode(doc, page.noHumor ? 'locked' : 'open'), words, switcher);
+  const answer = note(doc, model, 'humour');
+  if (model.notes?.humour && !model.notes.humour.problem) answer.prepend(icon(doc, 'mdi:check'));
+  return [line, answer];
+}
+
+function renderPage(doc, model, handlers) {
+  const { pick, title, integration } = handlers;
   const { lang, page } = model;
   const box = el(doc, 'section', 'box wide');
   box.setAttribute('aria-labelledby', 'page-title');
@@ -414,6 +470,8 @@ function renderPage(doc, model, { pick, title, integration }) {
     });
     box.append(link);
   }
+  // Always the last setting, the same in every extension of the owner.
+  box.append(...renderHumour(doc, model, handlers));
   return box;
 }
 
@@ -547,6 +605,8 @@ export const SETTINGS_STYLE = `
   .choice { justify-self: start; }
   .back { display: flex; align-items: center; gap: var(--s2); }
   .box > a.button { margin-top: var(--s3); white-space: normal; text-align: left; }
+  .row.humour { margin-top: var(--s3); border-top: 1px solid var(--divider-color); }
+  .answer > .symbol { flex: none; --mdc-icon-size: 18px; }
   .box > .answer { margin-top: var(--s2); }
   [aria-busy="true"] { cursor: progress; }
 `;
@@ -565,6 +625,9 @@ export class CunningPlanSettings extends Base {
     this._pending = {};
     this._notes = {};
     this._draft = null;
+    // The switch "no sense of humour": the value being saved, and its sheet.
+    this._humour = null;
+    this._joke = null;
     this._waiting = false;
     // The open type editor: { key, draft, original, errors, open, query, ask, waiting, note }.
     this._editor = null;
@@ -868,6 +931,46 @@ export class CunningPlanSettings extends Base {
     this._render();
   }
 
+  /**
+   * The switch moves and is saved at once; switched on, the sheet laughs
+   * before it is blacked out, unless less motion is wanted. Refused, both go back.
+   */
+  async _setHumour(off) {
+    const hass = this._hass;
+    if (!hass?.callWS || this._humour !== null) return;
+    this._humour = off;
+    this._note('humour', '');
+    this._render();
+    const laugh = off && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (laugh) this._jokeState('laughing');
+    const laughed = laugh ? new Promise((resolve) => setTimeout(resolve, LAUGH_MS)) : null;
+    let settings;
+    try {
+      settings = await hass.callWS(settingsMessage({ no_humor: off }));
+    } catch (error) {
+      this._humour = null;
+      this._fail('humour', error);
+      this._render();
+      this._jokeState(off ? 'open' : 'locked');
+      return;
+    }
+    // The expressions go at once; the sheet finishes its laugh first.
+    this._config = { ...this._config, settings };
+    this.onChanged?.(this._config);
+    if (laughed) await laughed;
+    this._humour = null;
+    this._note('humour', settingsText(this._lang(), off ? 'humour_on' : 'humour_off'));
+    this._render();
+    this._jokeState(off ? 'locked' : 'open');
+  }
+
+  /** Set on the drawn sheet itself, so that the black bars slide over it. */
+  _jokeState(state) {
+    // Styles of a sheet just put back are worked out first, else nothing moves.
+    this._joke?.getBoundingClientRect?.();
+    this._joke?.setAttribute('data-state', state);
+  }
+
   /** Save the name in the sidebar (on leaving the field or Enter); empty means "Calendar". */
   async _saveTitle(text) {
     const hass = this._hass;
@@ -983,6 +1086,7 @@ export class CunningPlanSettings extends Base {
       draft: this._draft,
       notes: this._notes,
       waiting: this._waiting,
+      humour: this._humour,
       editor: this._editor,
       calendarEditor: this._calEditor,
       calendarNote: this._notes.calendars ?? null,
@@ -1003,8 +1107,13 @@ export class CunningPlanSettings extends Base {
       this._content.replaceChildren(shape);
       return;
     }
+    // One sheet for all drawings: a new one would not move.
+    this._joke ??= jokeNode(document, model.page.noHumor ? 'locked' : 'open');
+    if (this._humour === null) this._joke.setAttribute('data-state', model.page.noHumor ? 'locked' : 'open');
     this._content.replaceChildren(
       renderSettings(document, model, {
+        joke: this._joke,
+        humour: (off) => this._setHumour(off),
         toggle: (typeKey, on) => this._toggle(typeKey, on),
         pick: (setting, value) => this._pick(setting, value),
         title: {
