@@ -716,7 +716,12 @@ export function normalizeEvent(raw, entity, timeZone) {
     presenceOverride: typeof raw.presence_override === 'string' ? raw.presence_override : null,
     presenceKnown: 'presence' in raw,
     // When the integration added the event; null where it cannot say (#179).
-    created: typeof raw.created === 'string' && !Number.isNaN(Date.parse(raw.created)) ? new Date(raw.created) : null,
+    // /api/calendars sends it as {dateTime}, get_events as a string. A date
+    // without a time says nothing about when.
+    created: (() => {
+      const created = parseTime(raw.created, timeZone);
+      return created && !created.allDay ? created.date : null;
+    })(),
   };
 }
 

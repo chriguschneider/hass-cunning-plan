@@ -1215,6 +1215,19 @@ describe('events added today', () => {
     expect(byClass(root, 'quip-new')).toHaveLength(1);
   });
 
+  it('reads created as core sends it (an object) and as a string (#186)', () => {
+    const isNew = (created) =>
+      tile(build([at('calendar.mia', 'Football', '16:00', '17:00', { created })]), 'Mia').nextView.isNew;
+    expect(isNew({ dateTime: '2027-01-13T07:10:00+00:00' })).toBe(true);
+    expect(isNew('2027-01-13T07:10:00+00:00')).toBe(true);
+    expect(isNew({ dateTime: '2027-01-12T07:10:00+00:00' })).toBe(false);
+    for (const bad of [undefined, null, {}, { dateTime: 'garbage' }, 'garbage', 42, { date: '2027-01-13' }, '2027-01-13', []]) {
+      expect(isNew(bad)).toBe(false);
+    }
+    const event = at('calendar.mia', 'Football', '16:00', '17:00', { created: { dateTime: '2027-01-13T07:10:00+00:00' } });
+    expect(event.created.toISOString()).toBe('2027-01-13T07:10:00.000Z');
+  });
+
   it('is never new without a value, from another day, or when it is not to come', () => {
     const cases = [
       at('calendar.mia', 'Football', '16:00', '17:00'),
