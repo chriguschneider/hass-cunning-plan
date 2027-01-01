@@ -118,7 +118,7 @@ days_count: 3
 | `title` | Titel der Karte. Optional. |
 | `color_by` | `type` (Farbe der Terminart) oder `calendar` (Farbe des Kalenders). Standard `type` mit einem Kalender, `calendar` mit mehreren. |
 | `panel` | `auto` (die Leiste mit heute, nächstem Termin, kleinem Monat und den Kalendern) oder `off`. Standard `off` mit einem Kalender, `auto` mit mehreren. |
-| `look` | `home-assistant` (folgt `ha-card` und dem Theme) oder `bubble` (kein Kartenrand, großer Radius, Pillen, runde Symbole, ein Blatt mit großen oberen Ecken). Bubble Card wird nicht gebraucht; setzt es `--bubble-*`-Variablen, folgen Hintergrund und Radius ihnen. Nur der Stil ändert sich. Standard `home-assistant`. |
+| `look` | `home-assistant` (folgt `ha-card` und dem Theme) oder `bubble` (kein Kartenrand, grosser Radius, Pillen, runde Symbole, ein Blatt mit grossen oberen Ecken). Bubble Card wird nicht gebraucht; setzt es `--bubble-*`-Variablen, folgen Hintergrund und Radius ihnen. Nur der Stil ändert sich. Standard `home-assistant`. |
 | `days_back` | Tage vor heute in der Liste. Standard 1. |
 | `days_ahead` | Tage nach heute in der Liste. Standard 7. |
 | `types` | Schlüssel der anzuzeigenden Terminarten. Leer zeigt alle. |
