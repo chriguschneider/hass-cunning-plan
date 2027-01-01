@@ -110,6 +110,11 @@ There is no external service. The upstreams are Home Assistant core and the
   `window` with `{ replace }`; the app answers by setting `route` again. The
   page's tabs do the same (#111). `hass.themes.darkMode` says whether the
   dark theme is shown (*read:* `src/types.ts`, `Themes`).
+- **When the page is created** (*read:* `load-custom-panel.ts` and
+  `load_resource.ts`, frontend 20261125.7): Home Assistant loads the page's
+  module with a script element and creates the page on its `load` event, which
+  does not wait for an `await` at the top of the module. So the module defines
+  its element at once and the element loads what it needs itself (#159).
 - **Registering at run time** shows the menu item in open browsers at once.
   Registering an address twice raises `ValueError` ("Overwriting panel"),
   unless `update=True`. `panel_custom.async_register_panel` has no `update`.

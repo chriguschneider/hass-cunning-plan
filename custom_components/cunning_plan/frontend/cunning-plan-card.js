@@ -5377,6 +5377,13 @@ export async function ensureFormElements({
   }
 }
 
+/** The file `filename` beside a module, with the same query (`?v=…&h=…`), so never an old copy. */
+function besideUrl(moduleUrl, filename) {
+  const url = new URL(`./${filename}`, moduleUrl);
+  url.search = new URL(moduleUrl).search;
+  return url.href;
+}
+
 // --- Elements ------------------------------------------------------------
 
 export const STYLES = `
@@ -6157,6 +6164,10 @@ export class CunningPlanCard extends Base {
 
   _resized(width) {
     if (!Number.isFinite(width)) return;
+    // On the page the card may have been drawn behind the tab Today, where
+    // nothing can scroll: once it is seen, it goes to its time.
+    const seen = this._page && width > 0 && !(this._width > 0);
+    if (seen && this._width == null) this._scrolled = false;
     this._width = width;
     if (!this._config) return;
     const layout = panelLayout(this._config.panel, width, this._layout);
@@ -6165,7 +6176,7 @@ export class CunningPlanCard extends Base {
     const grid = layout !== 'off' && this._view !== 'list' && this._view !== 'month';
     const moved = grid && Math.abs(width - (this._drawnWidth ?? width)) >= 16;
     this._drawnWidth ??= width;
-    if (layout !== this._layout || moved || isTight(width) !== this._tight) {
+    if (layout !== this._layout || moved || seen || isTight(width) !== this._tight) {
       this._drawnWidth = width;
       this._render();
     }
@@ -6950,7 +6961,7 @@ export class CunningPlanCard extends Base {
     if (this._pickers || this._pickersLoading) return;
     this._pickersLoading = true;
     try {
-      const pickers = await import('./cunning-plan-symbols.js');
+      const pickers = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
       const style = document.createElement('style');
       style.textContent = pickers.SYMBOL_STYLES;
       this._root?.appendChild(style);

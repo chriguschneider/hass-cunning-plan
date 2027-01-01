@@ -1,14 +1,15 @@
 // The calendar page in the sidebar (issues #110, #111, ADR-0010). Plain ES
 // module, no build step (ADR-0006). Home Assistant loads it only when the
 // page is opened; it shows a head, the tabs and one cunning-plan-card in page
-// mode. Its frame follows the design shared by the owner's extensions
-// (repo-standard docs/design.md, ADR-0010 amendment).
+// mode. Its frame is that of the design shared by the owner's extensions
+// (cunning-plan-design.js, a copy of repo-standard's design.css; issue #159).
 
 const DOMAIN = 'cunning_plan';
 const CARD_TAG = 'cunning-plan-card';
 export const PANEL_TAG = 'cunning-plan-panel';
 const CARD_FILENAME = 'cunning-plan-card.js';
 const ICON_FILENAME = 'cunning-plan-icon.svg';
+const DESIGN_FILENAME = 'cunning-plan-design.js';
 const TODAY_TAG = 'cunning-plan-today';
 const TODAY_FILENAME = 'cunning-plan-today.js';
 // Where an administrator sets up calendars (the empty Today tab).
@@ -175,6 +176,11 @@ export function todayUrl(moduleUrl) {
   return besideUrl(moduleUrl, TODAY_FILENAME);
 }
 
+/** The module with design.css beside this one, with the same query. */
+export function designUrl(moduleUrl) {
+  return besideUrl(moduleUrl, DESIGN_FILENAME);
+}
+
 /** The color icon of the head, beside this module (a copy of docs/images/icon.svg). */
 export function iconUrl(moduleUrl) {
   return besideUrl(moduleUrl, ICON_FILENAME);
@@ -257,43 +263,39 @@ export const GONE_DELAY_MS = 60000;
 // Asked again at the earliest this long after an answer without our settings.
 const ASK_AGAIN_MS = 3000;
 
-// Height of the floating button (54) and its distance to what lies below it
-// (16), plus 8 of air: the room the content keeps free at its end.
-const FAB_SPACE = '78px';
+// The room the calendar keeps free at its end for the floating button; on the
+// other tabs design.css keeps the same.
+const FAB_SPACE = '88px';
 
+// Only what this page needs besides design.css.
 export const STYLE = `
   :host {
-    /* The blue of the icons; a theme can set its own (ADR-0010 amendment).
-       Only this page: a card on a dashboard keeps Home Assistant's color. */
-    --page-accent: var(--ha-family-accent, #44739e);
-    --page-accent-text: var(--ha-family-accent-text, #44739e);
-    --primary-color: var(--page-accent);
     --rgb-primary-color: 68, 115, 158;
     /* Home Assistant works its other colors out on the document, from its own
        primary color, so what its buttons, fields and dialogs take is set anew
        (ha-button, the frontend's semantic and wa color tokens). Words keep a
        contrast of 4.5 on every surface here, also under the pointer. */
-    --page-tint: color-mix(in srgb, var(--page-accent) 4%, transparent);
-    --page-tint-hover: color-mix(in srgb, var(--page-accent) 8%, transparent);
-    --page-accent-hover: color-mix(in srgb, var(--page-accent) 82%, #000);
-    --mdc-theme-primary: var(--page-accent);
-    --slider-color: var(--page-accent);
-    --ha-color-text-link: var(--page-accent-text);
-    --ha-color-fill-primary-loud-resting: var(--page-accent);
+    --page-tint: color-mix(in srgb, var(--accent) 4%, transparent);
+    --page-tint-hover: color-mix(in srgb, var(--accent) 8%, transparent);
+    --page-accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
+    --mdc-theme-primary: var(--accent);
+    --slider-color: var(--accent);
+    --ha-color-text-link: var(--accent-text);
+    --ha-color-fill-primary-loud-resting: var(--accent);
     --ha-color-fill-primary-loud-hover: var(--page-accent-hover);
-    --ha-color-fill-primary-loud-active: var(--page-accent);
+    --ha-color-fill-primary-loud-active: var(--accent);
     --ha-color-fill-primary-normal-resting: var(--page-tint);
     --ha-color-fill-primary-normal-hover: var(--page-tint-hover);
     --ha-color-fill-primary-normal-active: var(--page-tint);
     --ha-color-fill-primary-quiet-resting: var(--page-tint);
     --ha-color-fill-primary-quiet-hover: var(--page-tint-hover);
     --ha-color-fill-primary-quiet-active: var(--page-tint);
-    --ha-color-border-primary-loud: var(--page-accent-text);
-    --ha-color-border-primary-normal: var(--page-accent-text);
+    --ha-color-border-primary-loud: var(--accent-text);
+    --ha-color-border-primary-normal: var(--accent-text);
     --ha-color-border-primary-quiet: var(--page-tint-hover);
     --ha-color-on-primary-loud: #fff;
-    --ha-color-on-primary-normal: var(--page-accent-text);
-    --ha-color-on-primary-quiet: var(--page-accent-text);
+    --ha-color-on-primary-normal: var(--accent-text);
+    --ha-color-on-primary-quiet: var(--accent-text);
     --wa-color-brand-fill-loud: var(--ha-color-fill-primary-loud-resting);
     --wa-color-brand-fill-normal: var(--ha-color-fill-primary-normal-resting);
     --wa-color-brand-fill-quiet: var(--ha-color-fill-primary-quiet-hover);
@@ -303,194 +305,40 @@ export const STYLE = `
     --wa-color-brand-on-loud: var(--ha-color-on-primary-loud);
     --wa-color-brand-on-normal: var(--ha-color-on-primary-normal);
     --wa-color-brand-on-quiet: var(--ha-color-on-primary-quiet);
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
-    box-sizing: border-box;
-    background: var(--primary-background-color);
-    color: var(--primary-text-color);
-    font-size: 15px;
-    /* Registered with handle_safe_area: the page keeps clear of the edges itself. */
-    padding: 0 var(--safe-area-inset-right, 0px) 0 var(--safe-area-inset-left, 0px);
   }
   :host(.dark) {
-    --page-accent-text: var(--ha-family-accent-text, #84d1fd);
-    --page-tint: color-mix(in srgb, var(--page-accent) 24%, transparent);
-    --page-tint-hover: color-mix(in srgb, var(--page-accent) 40%, transparent);
+    --page-tint: color-mix(in srgb, var(--accent) 24%, transparent);
+    --page-tint-hover: color-mix(in srgb, var(--accent) 40%, transparent);
   }
-  [hidden] { display: none !important; }
-  /* Head and content stand in the middle, on the same line, at most
-     --page-width wide; the page sets it by the tab (repo-standard design.css). */
+  ha-icon.symbol { --mdc-icon-size: 20px; flex: none; line-height: 0; }
+
+  /* Registered with handle_safe_area: the page keeps clear of the phone's
+     edges itself, with the variables of Home Assistant (its app sets them). */
   .frame {
-    width: 100%;
-    max-width: var(--page-width, ${FRAME_WIDTH});
-    margin: 0 auto;
-    box-sizing: border-box;
+    padding: var(--safe-area-inset-top, 0px) var(--safe-area-inset-right, 0px) 0 var(--safe-area-inset-left, 0px);
   }
-  header {
-    flex: none;
-    display: flex;
-    min-width: 0;
-    box-sizing: border-box;
-    min-height: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px));
-    /* The same side padding as main, so head and content share one line. */
-    padding: calc(var(--safe-area-inset-top, 0px) + 8px) 24px 8px 24px;
-    /* The surface of the page, wide and narrow, not the theme's head color:
-       the blue button and tabs stand on it (repo-standard design.css). */
-    background: var(--primary-background-color);
-    color: var(--primary-text-color);
-  }
-  header .frame { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  :host(.narrow) header { padding: var(--safe-area-inset-top, 0px) 16px 0 4px; }
-  .logo { flex: none; width: 34px; height: 34px; }
-  header h1 {
-    margin: 0 8px 0 0;
-    min-width: 0;
-    font-size: 18px;
-    font-weight: 600;
-    line-height: 24px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .spacer { flex: 1 1 auto; min-width: 0; }
-  [role="tablist"] { display: flex; min-width: 0; }
-  header [role="tablist"] {
-    gap: 4px;
-    padding: 4px;
-    border-radius: 9999px;
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
-  }
-  .tab, .main-button, .fab {
-    font: inherit;
-    border: none;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .tab {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0 16px;
-    border-radius: 9999px;
-    background: none;
-    color: var(--primary-text-color);
-    font-size: 15px;
-    font-weight: 400;
-    white-space: nowrap;
-  }
-  header .tab[aria-selected="true"] { background: var(--page-accent); color: #fff; font-weight: 600; }
-  .tab:focus-visible, .main-button:focus-visible, .fab:focus-visible {
-    outline: 2px solid var(--page-accent-text);
-    outline-offset: 2px;
-  }
-  .tab-icon { position: relative; display: flex; align-items: center; justify-content: center; }
-  .tab ha-icon { --mdc-icon-size: 22px; }
-  .badge {
-    min-width: 18px;
-    height: 18px;
-    box-sizing: border-box;
-    padding: 0 4px;
-    border-radius: 9999px;
-    background: #ff9800;
-    color: #1f1f1f;
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 18px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
-  .main-button {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 24px 0 16px;
-    border-radius: 9999px;
-    background: var(--page-accent);
-    color: #fff;
-    font-size: 15px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  main {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    padding: 0 24px 24px;
-  }
-  :host(.narrow) main { padding: 0; }
-  /* Without a tab bar the content keeps clear of the phone's lower edge itself. */
-  :host(:not(.narrow)) main { padding-bottom: calc(24px + var(--safe-area-inset-bottom, 0px)); }
-  :host(.narrow:not(.has-bar)) main { padding-bottom: var(--safe-area-inset-bottom, 0px); }
-  .tab-panel {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .tab-panel > * { flex: 1 1 auto; min-height: 0; }
-  /* A tab that is not full is as high as its content; main scrolls it. */
-  .tab-panel:not(.full), .tab-panel:not(.full) > * { flex: none; }
-  /* Room at the end, so nothing stays hidden behind the floating button. */
-  :host(.has-fab) .tab-panel { --cunning-plan-fab-space: ${FAB_SPACE}; }
-  :host(.has-fab) .tab-panel:not(.full) { padding-bottom: ${FAB_SPACE}; }
-  .fab {
-    position: absolute;
-    right: 16px;
-    bottom: 16px;
+
+  .content { overflow-x: hidden; padding-bottom: calc(24px + var(--safe-area-inset-bottom, 0px)); }
+
+  .narrow ha-icon.symbol { --mdc-icon-size: 22px; }
+  .narrow .action ha-icon.symbol { --mdc-icon-size: 26px; }
+  .narrow .tabs { padding-bottom: max(8px, var(--safe-area-inset-bottom, 0px)); }
+  .narrow .frame > .action {
     z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 54px;
-    height: 54px;
-    border-radius: 16px;
-    background: var(--page-accent);
-    color: #fff;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+    right: calc(16px + var(--safe-area-inset-right, 0px));
+    bottom: calc(80px + max(8px, var(--safe-area-inset-bottom, 0px)));
   }
-  :host(:not(.has-bar)) .fab { bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
-  .fab ha-icon { --mdc-icon-size: 28px; }
-  nav.bar {
-    flex: none;
-    box-sizing: border-box;
-    padding: 4px 8px calc(4px + var(--safe-area-inset-bottom, 0px));
-    background: var(--card-background-color, var(--primary-background-color));
-    border-top: 1px solid var(--divider-color);
-  }
-  nav.bar [role="tablist"] { width: 100%; }
-  nav.bar .tab {
-    flex: 1 1 0;
-    min-width: 0;
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 16px;
-    font-size: 13px;
-    color: var(--secondary-text-color, var(--primary-text-color));
-  }
-  nav.bar .tab-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  nav.bar .tab-icon { width: 56px; height: 28px; border-radius: 9999px; }
-  nav.bar .tab[aria-selected="true"] { color: var(--page-accent-text); font-weight: 600; }
-  nav.bar .tab[aria-selected="true"] .tab-icon {
-    background: color-mix(in srgb, var(--page-accent) 18%, transparent);
-  }
-  nav.bar .badge { position: absolute; top: -6px; left: calc(50% + 6px); }
+  .narrow:not(.has-bar) .frame > .action { bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
+
+  /* A tab that fills the page: the calendar is as high as the content and
+     scrolls inside; on a phone it goes from edge to edge. The card keeps the
+     line height it has on a dashboard. */
+  .content.full { display: flex; flex-direction: column; align-items: stretch; padding-top: 0; line-height: normal; }
+  .narrow .content.full { padding: 0; }
+  .narrow:not(.has-bar) .content.full { padding-bottom: var(--safe-area-inset-bottom, 0px); }
+  .full > .tab-panel { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .full > .tab-panel > * { flex: 1 1 auto; min-height: 0; }
+  .has-fab .full { --cunning-plan-fab-space: ${FAB_SPACE}; }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -630,54 +478,66 @@ export class CunningPlanPanel extends Base {
 
   _build() {
     if (this._root) return;
-    const root = (this._root = this.attachShadow({ mode: 'open' }));
+    this._root = this.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
-    style.textContent = STYLE;
+    this._loadDesign(style);
 
-    const header = document.createElement('header');
+    const brand = document.createElement('header');
+    brand.className = 'brand';
     this._menu = document.createElement('ha-menu-button');
+    this._menu.className = 'menu';
     const logo = document.createElement('img');
-    logo.className = 'logo';
     logo.setAttribute('src', iconUrl(import.meta.url));
     logo.setAttribute('alt', '');
     const title = document.createElement('h1');
     title.textContent = PAGE_TITLE;
-    // One tablist; it moves between the head and the bar at the bottom.
+    brand.append(this._menu, logo, title);
+    // design.css puts the tabs into the head or, when narrow, to the bottom,
+    // and lets the main button float there.
     this._tablist = document.createElement('div');
+    this._tablist.className = 'tabs';
     this._tablist.setAttribute('role', 'tablist');
     this._tablist.addEventListener('keydown', (ev) => this._tabKeydown(ev));
-    const spacer = (this._spacer = document.createElement('span'));
-    spacer.className = 'spacer';
-    this._mainButton = this._addButton('main-button', true);
-    const frame = document.createElement('div');
-    frame.className = 'frame';
-    frame.append(this._menu, logo, title, this._tablist, spacer, this._mainButton);
-    header.append(frame);
-    this._header = frame;
-
-    const body = document.createElement('div');
-    body.className = 'body';
+    this._mainButton = this._addButton();
     this._main = document.createElement('main');
-    this._fab = this._addButton('fab', false);
-    body.append(this._main, this._fab);
-    this._bar = document.createElement('nav');
-    this._bar.className = 'bar';
-    root.append(style, header, body, this._bar);
+    this._frame = document.createElement('div');
+    this._frame.className = 'frame';
+    this._frame.append(brand, this._tablist, this._mainButton, this._main);
+    // `page` and `dark` are on the host, `narrow` on this element.
+    this.classList?.toggle('page', true);
+    this._shell = document.createElement('div');
+    this._shell.hidden = true;
+    this._shell.append(this._frame);
+    this._root.append(style, this._shell);
     this._tabKey = null;
   }
 
-  /** "New event": the button in the head (with its word) or the floating one. */
-  _addButton(className, withText) {
+  /**
+   * Fill `style`; until then the page stays unseen. Not an `await` at the top
+   * of this module: Home Assistant creates the page's element as soon as the
+   * module has loaded and would not wait for it.
+   */
+  async _loadDesign(style) {
+    let design = '';
+    try {
+      design = (await import(designUrl(import.meta.url))).DESIGN;
+    } catch (error) {
+      console.error('cunning-plan-panel: the design could not be loaded', error);
+    }
+    style.textContent = design + STYLE;
+    this._shell.hidden = false;
+  }
+
+  /** "New event": with its word in the head, only the plus when it floats. */
+  _addButton() {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = className;
+    button.className = 'button main action';
     const plus = document.createElement('ha-icon');
+    plus.className = 'symbol';
     plus.setAttribute('icon', 'mdi:plus');
-    button.append(plus);
-    if (withText) {
-      button._text = document.createElement('span');
-      button.append(button._text);
-    }
+    button._text = document.createElement('span');
+    button.append(plus, button._text);
     button.addEventListener('click', () => this.newEvent());
     return button;
   }
@@ -792,25 +652,19 @@ export class CunningPlanPanel extends Base {
       const buttons = this._tabs.map((tab) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'tab';
         button.id = `tab-${tab.key}`;
         button.setAttribute('role', 'tab');
         button.setAttribute('aria-controls', `panel-${tab.key}`);
-        const icon = document.createElement('span');
-        icon.className = 'tab-icon';
         const symbol = document.createElement('ha-icon');
+        symbol.className = 'symbol';
         symbol.setAttribute('icon', tab.icon);
         const badge = document.createElement('span');
-        badge.className = 'badge';
+        badge.className = 'count';
         badge.setAttribute('aria-hidden', 'true');
-        icon.append(symbol);
         const name = document.createElement('span');
-        name.className = 'tab-name';
         name.textContent = panelText(lang, tab.key);
-        button.append(icon, name, badge);
+        button.append(symbol, name, badge);
         button._badge = badge;
-        button._icon = icon;
-        button._name = name;
         button.addEventListener('click', () => this.selectTab(tab.key));
         this._tabButtons.set(tab.key, button);
         return button;
@@ -826,18 +680,21 @@ export class CunningPlanPanel extends Base {
       button.setAttribute('aria-label', tabLabel(panelText(lang, tab.key), count));
       button._badge.textContent = count ? String(count) : '';
       button._badge.hidden = !count;
-      // In the bar the number sits on the symbol, in the head after the word.
-      if (this._narrow) button._icon.append(button._badge);
-      else button.append(button._badge);
     }
   }
 
-  /** Build the active tab's content once and show only it. */
+  /**
+   * Build the active tab's content once and show only it. A tab with "New
+   * event" needs the calendar too, unseen: its card says whether one may add
+   * events, also when the page was opened at /cunning_plan/today.
+   */
   _renderPanels() {
-    const tab = this._tabs.find((item) => item.key === this._active);
-    if (tab && !this._panels.has(tab.key)) {
+    const active = this._tabs.find((item) => item.key === this._active);
+    for (const tab of this._tabs) {
+      if (this._panels.has(tab.key)) continue;
+      if (tab !== active && !(active?.add && tab.key === 'calendar')) continue;
       const section = document.createElement('section');
-      section.className = tab.full ? 'frame tab-panel full' : 'frame tab-panel';
+      section.className = 'tab-panel wide';
       section.id = `panel-${tab.key}`;
       section.setAttribute('role', 'tabpanel');
       section.setAttribute('aria-labelledby', `tab-${tab.key}`);
@@ -847,6 +704,7 @@ export class CunningPlanPanel extends Base {
       this._main.append(section);
     }
     for (const [key, section] of this._panels) section.hidden = key !== this._active;
+    this._main.className = active?.full ? 'content full' : 'content';
   }
 
   /**
@@ -884,28 +742,27 @@ export class CunningPlanPanel extends Base {
       canAdd,
       covering: Boolean(this._card?.covering),
     });
-    this.classList?.toggle('narrow', this._narrow);
     this.classList?.toggle('dark', isDark(this._hass));
-    this.classList?.toggle('has-bar', layout.bar);
-    this.classList?.toggle('has-fab', layout.fab);
+    if (!this._root) return;
+    this._shell.className = [
+      this._narrow && 'narrow',
+      layout.bar && 'has-bar',
+      layout.fab && 'has-fab',
+    ]
+      .filter(Boolean)
+      .join(' ');
     // One value for head and content, so both change together with the tab.
-    this.style?.setProperty?.('--page-width', pageWidth(this._tabs, this._active));
-    if (this._root) {
-      this._menu.hass = this._hass;
-      this._menu.narrow = this._narrow;
-      this._menu.hidden = !layout.menu;
-      this._renderTabs(lang);
-      if (layout.bar) this._bar.append(this._tablist);
-      else this._header.insertBefore(this._tablist, this._spacer);
-      this._tablist.hidden = !(layout.headTabs || layout.bar);
-      this._bar.hidden = !layout.bar;
-      const label = panelText(lang, 'new_event');
-      this._mainButton._text.textContent = label;
-      this._mainButton.hidden = !layout.mainButton;
-      this._fab.setAttribute('aria-label', label);
-      this._fab.setAttribute('title', label);
-      this._fab.hidden = !layout.fab;
-    }
+    this._frame.style?.setProperty?.('--page-width', pageWidth(this._tabs, this._active));
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    this._menu.hidden = !layout.menu;
+    this._renderTabs(lang);
+    this._tablist.hidden = !(layout.headTabs || layout.bar);
+    const label = panelText(lang, 'new_event');
+    this._mainButton._text.textContent = label;
+    this._mainButton.setAttribute('aria-label', label);
+    this._mainButton.setAttribute('title', label);
+    this._mainButton.hidden = !(layout.mainButton || layout.fab);
   }
 
   /** Pass `hass` and `narrow` on, and the calendars once they are known. */

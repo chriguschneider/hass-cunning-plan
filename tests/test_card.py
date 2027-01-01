@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
+import shutil
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -16,9 +17,9 @@ import custom_components.cunning_plan as integration
 from custom_components.cunning_plan import (
     CARD_FILENAME,
     FRONTEND_DIR,
-    card_hash,
     card_query,
     card_url,
+    frontend_hash,
 )
 from custom_components.cunning_plan.const import VERSION
 
@@ -70,26 +71,35 @@ async def test_card_url_carries_version_and_content_hash(
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
 
-    content = (FRONTEND_DIR / CARD_FILENAME).read_bytes()
-    digest = hashlib.sha256(content).hexdigest()[:16]
+    digest = frontend_hash(FRONTEND_DIR)
+    assert len(digest) == 16
     assert card_url(hass).endswith(f"/{CARD_FILENAME}?v={VERSION}&h={digest}")
 
 
-def test_other_content_gives_another_url(tmp_path: Path) -> None:
-    """A changed card with the same version still gets a new URL."""
-    old = tmp_path / "old.js"
-    new = tmp_path / "new.js"
-    old.write_text("export const CARD_VERSION = '1';\n", encoding="utf-8")
-    new.write_text("export const CARD_VERSION = '1'; // fixed\n", encoding="utf-8")
-    assert card_hash(old) == card_hash(old)
-    assert card_query(card_hash(old)) != card_query(card_hash(new))
-    assert card_query(card_hash(old)).startswith(f"?v={VERSION}&h=")
+@pytest.mark.parametrize("name", sorted(p.name for p in FRONTEND_DIR.iterdir()))
+def test_every_changed_file_gives_another_url(tmp_path: Path, name: str) -> None:
+    """A changed page, design or icon gets a new URL as a changed card does."""
+    folder = tmp_path / "frontend"
+    shutil.copytree(FRONTEND_DIR, folder)
+    before = card_query(frontend_hash(folder))
+    assert before == card_query(frontend_hash(FRONTEND_DIR))
+    assert before.startswith(f"?v={VERSION}&h=")
+    with (folder / name).open("a", encoding="utf-8") as file:
+        file.write("\n// fixed\n")
+    assert card_query(frontend_hash(folder)) != before
 
 
-async def test_card_file_is_read_in_an_executor_job_once(
+def test_a_renamed_file_gives_another_url(tmp_path: Path) -> None:
+    (tmp_path / "a.js").write_text("export {};\n", encoding="utf-8")
+    before = frontend_hash(tmp_path)
+    (tmp_path / "a.js").rename(tmp_path / "b.js")
+    assert frontend_hash(tmp_path) != before
+
+
+async def test_files_are_read_in_an_executor_job_once(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:
-    """Reading the file on the loop would block it; once per HA run is enough."""
+    """Reading the files on the loop would block it; once per HA run is enough."""
     jobs: list[object] = []
     original = hass.async_add_executor_job
 
@@ -102,7 +112,7 @@ async def test_card_file_is_read_in_an_executor_job_once(
         await hass.async_block_till_done()
         assert await hass.config_entries.async_reload(config_entry.entry_id)
         await hass.async_block_till_done()
-    assert jobs.count(integration.card_hash) == 1
+    assert jobs.count(integration.frontend_hash) == 1
 
 
 def test_release_zip_carries_the_frontend() -> None:

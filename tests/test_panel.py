@@ -27,13 +27,13 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 from custom_components.cunning_plan import (
     CARD_FILENAME,
     ICONS_FILENAME,
-    ICONS_URL,
     PANEL_DEFAULT_TITLE,
     PANEL_ELEMENT,
     PANEL_FILENAME,
     PANEL_ICON,
     PANEL_URL_PATH,
     card_url,
+    icons_url,
     panel_config,
     panel_module_url,
     panel_title,
@@ -203,11 +203,12 @@ async def test_icon_set_is_served_and_loaded_with_the_panel(
     hass: HomeAssistant, hass_client, config_entry: MockConfigEntry
 ) -> None:
     await _setup(hass, config_entry)
+    card_query = card_url(hass).split(CARD_FILENAME, 1)[1]
     # The card and the symbol; the page itself loads only when it is opened.
-    assert _our_modules(hass) == sorted([card_url(hass), ICONS_URL])
-    assert ICONS_URL.endswith(f"/{ICONS_FILENAME}?v={VERSION}")
+    assert _our_modules(hass) == sorted([card_url(hass), icons_url(hass)])
+    assert icons_url(hass).endswith(f"/{ICONS_FILENAME}{card_query}")
     client = await hass_client()
-    response = await client.get(ICONS_URL)
+    response = await client.get(icons_url(hass))
     assert response.status == HTTPStatus.OK
     body = await response.text()
     assert "export const ICON_SET = 'cunning_plan';" in body
@@ -229,13 +230,13 @@ async def test_icon_set_stays_once_over_a_reload(
         assert await hass.config_entries.async_reload(config_entry.entry_id)
         await hass.async_block_till_done()
     # The panel stays over a reload, and so does its symbol: not added again.
-    assert ICONS_URL in manager.urls
+    assert icons_url(hass) in manager.urls
     assert added == [card_url(hass)]
 
     # Like the panel, a plain unload keeps it.
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert _our_modules(hass) == [ICONS_URL]
+    assert _our_modules(hass) == [icons_url(hass)]
 
 
 async def test_icon_set_gone_after_disabling_and_removing(
@@ -250,7 +251,7 @@ async def test_icon_set_gone_after_disabling_and_removing(
 
     assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
     await hass.async_block_till_done()
-    assert ICONS_URL in _our_modules(hass)
+    assert icons_url(hass) in _our_modules(hass)
 
     await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -262,14 +263,14 @@ async def test_icon_set_follows_the_sidebar_option(
 ) -> None:
     await _setup(hass, config_entry)
     await _set_options(hass, config_entry, sidebar=False, sidebar_title="")
-    assert ICONS_URL not in _our_modules(hass)
+    assert icons_url(hass) not in _our_modules(hass)
     await _set_options(hass, config_entry, sidebar=True, sidebar_title="")
-    assert ICONS_URL in _our_modules(hass)
+    assert icons_url(hass) in _our_modules(hass)
 
     # A new name keeps the symbol.
     await _set_options(hass, config_entry, sidebar=True, sidebar_title=CUSTOM_NAME)
     assert _panel(hass).sidebar_icon == PANEL_ICON
-    assert _our_modules(hass).count(ICONS_URL) == 1
+    assert _our_modules(hass).count(icons_url(hass)) == 1
 
 
 async def test_the_module_file_is_served(
