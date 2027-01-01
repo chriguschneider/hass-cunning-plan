@@ -154,7 +154,8 @@ from top to bottom:
   question "Did this happen?" for events that are over and that nobody
   reported: planned, ended in the last 7 days, newest first, of calendars
   you may change (not events of types that count as done by themselves, nor
-  untyped, foreign, skipped or running ones). Each row has the picture, the
+  untyped, foreign, skipped or running ones, nor types marked daily routine,
+  which nobody reports). Each row has the picture, the
   title and "Today, 12:00 – 13:15" (or "Yesterday", or the date). **Took
   place** finishes the event at the shown end and keeps the planned start (an
   all-day event is marked done); **Skipped** skips it without a reason. An
@@ -163,8 +164,9 @@ from top to bottom:
   can be changed. The row goes when Home Assistant has answered; if the call
   fails it stays with the message. On a phone the buttons are two round ones
   at the right, a cross and a check. The number of rows stands beside
-  "Needs you" and on the tab Today, also while another tab is open. Without
-  any the block is not shown.
+  "Needs you" and on the tab Today, also while another tab is open; it counts
+  all rows, but only the newest five are shown until you tap "Show all".
+  Without any the block is not shown.
 - **One tile per person**: calendars with the same person share one; a
   calendar without a person gets one only on a day with an event. It shows
   the event on now in the calendar's color, filled once it runs or was

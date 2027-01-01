@@ -72,6 +72,8 @@ export const TODAY_TEXTS = {
     loading: 'Loading…',
     needs_title: 'Needs you',
     needs_question: 'Did this happen?',
+    needs_all: 'Show all {count}',
+    needs_less: 'Show less',
     took_place: 'Took place',
     skipped: 'Skipped',
     today: 'Today',
@@ -105,6 +107,8 @@ export const TODAY_TEXTS = {
     loading: 'Wird geladen…',
     needs_title: 'Braucht dich',
     needs_question: 'Hat das stattgefunden?',
+    needs_all: 'Alle {count} anzeigen',
+    needs_less: 'Weniger anzeigen',
     took_place: 'Hat stattgefunden',
     skipped: 'Übersprungen',
     today: 'Heute',
@@ -155,6 +159,8 @@ export function tomorrowDayText(day, ctx) {
 
 // How far back events nobody reported are asked about (Needs you, issue #113).
 const NEEDS_DAYS = 7;
+// Rows shown before "Show all": the newest ones.
+export const NEEDS_SHOWN = 5;
 
 /** Today and tomorrow, and the instants the events are asked for. */
 export function todaySpan(now, timeZone) {
@@ -428,6 +434,7 @@ function needsDayText(day, ctx) {
 /**
  * The rows of "Needs you": events that are over in the last 7 days and nobody
  * reported (`not_recorded`), of calendars the user may control, newest first.
+ * Types with `daily_routine` are left out: nobody reports sleep or school.
  * A merged event is one row; its `targets` are the members still to report.
  * `answered` are the keys of rows the server has answered already.
  */
@@ -439,6 +446,7 @@ export function needsRows(blocks, looks, ctx, { answered = new Set(), busy = new
       (member) =>
         member.uid &&
         looks[member.entity]?.typed &&
+        types?.[member.type]?.daily_routine !== true &&
         canControl(ctx.calendars, member.entity) &&
         member.end <= now &&
         member.end > span.weekStart &&
@@ -618,8 +626,9 @@ function renderNeed(doc, row, model, { narrow, open, answer }) {
   const line = el(doc, 'div', 'line-up');
   const target = tapTarget(doc, 'button', 'open', openTarget(row.block, row.block.startDay), open);
   const words = el(doc, 'span', 'text');
-  const title = el(doc, 'strong', 'cut');
-  title.append(icon(doc, row.icon), el(doc, 'span', null, row.title));
+  // Symbol and title share one line; the symbol has a fixed width so titles align.
+  const title = el(doc, 'strong', 'title-line');
+  title.append(icon(doc, row.icon), el(doc, 'span', 'cut', row.title));
   words.append(title, el(doc, 'span', 'small cut', row.when));
   target.append(renderPeople(doc, row.people), words);
   line.append(target);
@@ -658,14 +667,25 @@ function renderNeeds(doc, model, options) {
   const lang = model.ctx.lang;
   const box = el(doc, 'section', 'box needs wide');
   const head = el(doc, 'div', 'top');
-  head.append(
-    el(doc, 'h2', null, todayText(lang, 'needs_title')),
-    el(doc, 'span', 'count', String(model.needs.length)),
-    el(doc, 'span', 'small', todayText(lang, 'needs_question')),
-  );
+  // Heading and number are one element: .top > :first-child takes the free room.
+  const title = el(doc, 'span', 'needs-heading');
+  title.append(el(doc, 'h2', null, todayText(lang, 'needs_title')), el(doc, 'span', 'count', String(model.needs.length)));
+  head.append(title, el(doc, 'span', 'small', todayText(lang, 'needs_question')));
+  const many = model.needs.length > NEEDS_SHOWN;
+  const rows = many && !options.expanded ? model.needs.slice(0, NEEDS_SHOWN) : model.needs;
   const list = el(doc, 'div', 'needs-list');
-  list.append(...model.needs.map((row) => renderNeed(doc, row, model, options)));
+  list.append(...rows.map((row) => renderNeed(doc, row, model, options)));
   box.append(head, list);
+  if (many) {
+    const text = options.expanded
+      ? todayText(lang, 'needs_less')
+      : todayText(lang, 'needs_all').replace('{count}', String(model.needs.length));
+    const more = el(doc, 'button', 'button more', text);
+    more.type = 'button';
+    more.setAttribute('aria-expanded', options.expanded ? 'true' : 'false');
+    more.addEventListener('click', () => options.toggle?.());
+    box.append(more);
+  }
   return box;
 }
 
@@ -763,7 +783,7 @@ function renderTomorrow(doc, model, open) {
 export function renderToday(
   doc,
   model,
-  { narrow = false, iconUrl = null, open = null, empty = null, answer = null } = {},
+  { narrow = false, iconUrl = null, open = null, empty = null, answer = null, expanded = false, toggle = null } = {},
 ) {
   const root = el(doc, 'div', 'content today');
   if (model.empty) {
@@ -790,7 +810,7 @@ export function renderToday(
     return root;
   }
   root.append(renderStatus(doc, model.status));
-  if (model.needs?.length) root.append(renderNeeds(doc, model, { narrow, open, answer }));
+  if (model.needs?.length) root.append(renderNeeds(doc, model, { narrow, open, answer, expanded, toggle }));
   if (model.tiles.length) {
     // Narrow: one list. Wide: a box each, as many side by side as design.css lets fit.
     if (narrow) {
@@ -841,8 +861,12 @@ export const TODAY_STYLE = `
     background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
   .row > .small { flex: none; }
   .time { flex: none; min-width: 72px; }
-  .top > .count { margin-left: var(--s2); }
-  .top > .count + .small { margin-left: var(--s2); }
+  .needs-heading { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .top > .needs-heading + .small { margin-left: var(--s2); }
+  .title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .title-line > .symbol { flex: none; width: 24px; justify-content: center; }
+  .need.narrow .title-line > .symbol { width: 24px; }
+  .needs .more { width: 100%; min-height: var(--tap); margin-top: var(--s2); }
   .needs-list { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
   .need { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }
   .need .line-up { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
@@ -877,6 +901,8 @@ export class CunningPlanToday extends Base {
     this._problems = {};
     this._answered = new Set();
     this._count = 0;
+    // Needs you: all rows instead of the newest five; lasts until the page is left.
+    this._expanded = false;
     // Set by the page: opens an event in Calendar, and follows the empty tab's button.
     this.onOpen = null;
     this.onEmpty = null;
@@ -1057,7 +1083,7 @@ export class CunningPlanToday extends Base {
       this._count = count;
       this.onCount?.(count);
     }
-    const key = drawnKey(model, this._narrow);
+    const key = drawnKey(model, this._narrow) + (this._expanded ? '|all' : '');
     if (key === this._drawn) return;
     this._drawn = key;
     this._content.replaceChildren(
@@ -1067,6 +1093,11 @@ export class CunningPlanToday extends Base {
         open: (target) => this.onOpen?.(target),
         empty: (action) => this.onEmpty?.(action),
         answer: (row, action) => this._answer(row, action),
+        expanded: this._expanded,
+        toggle: () => {
+          this._expanded = !this._expanded;
+          this._render();
+        },
       }),
     );
   }

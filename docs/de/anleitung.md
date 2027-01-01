@@ -109,7 +109,8 @@ auf einen Blick, von oben nach unten:
   „Hat das stattgefunden?“ für Termine, die vorbei sind und die niemand
   gemeldet hat: geplant, in den letzten 7 Tagen zu Ende gegangen, der neueste
   zuerst, aus Kalendern, die du ändern darfst (nicht Termine von Typen, die
-  von selbst als erledigt zählen, und nicht untypisierte, fremde,
+  von selbst als erledigt zählen, nicht Alltag-Typen, nach denen niemand
+  gefragt wird, und nicht untypisierte, fremde,
   übersprungene oder laufende). Jede Zeile hat das Bild, den Titel und „Heute,
   12:00 – 13:15“ (oder „Gestern“ oder das Datum). **Hat stattgefunden** beendet
   den Termin zur gezeigten Endzeit und lässt den geplanten Beginn stehen (ein
@@ -120,7 +121,8 @@ auf einen Blick, von oben nach unten:
   verschwindet, wenn Home Assistant geantwortet hat; schlägt der Aufruf fehl,
   bleibt sie mit der Meldung. Auf dem Telefon sind die Knöpfe zwei runde rechts,
   ein Kreuz und ein Haken. Die Anzahl der Zeilen steht neben „Braucht dich“ und
-  auf dem Reiter Heute, auch bei einem anderen offenen Reiter. Gibt es keine,
+  auf dem Reiter Heute, auch bei einem anderen offenen Reiter; sie zählt alle
+  Zeilen, gezeigt werden aber nur die neuesten fünf, bis du „Alle anzeigen“ tippst. Gibt es keine,
   wird der Block nicht gezeigt.
 - **Eine Kachel pro Person**: Kalender mit derselben Person teilen sich eine;
   ein Kalender ohne Person bekommt nur an einem Tag mit Termin eine. Sie zeigt
