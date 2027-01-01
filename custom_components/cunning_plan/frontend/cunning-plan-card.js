@@ -715,6 +715,8 @@ export function normalizeEvent(raw, entity, timeZone) {
     presence: raw.presence === 'away' || raw.presence === 'home' ? raw.presence : null,
     presenceOverride: typeof raw.presence_override === 'string' ? raw.presence_override : null,
     presenceKnown: 'presence' in raw,
+    // When the integration added the event; null where it cannot say (#179).
+    created: typeof raw.created === 'string' && !Number.isNaN(Date.parse(raw.created)) ? new Date(raw.created) : null,
   };
 }
 

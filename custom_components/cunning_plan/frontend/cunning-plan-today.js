@@ -66,6 +66,12 @@ export const TODAY_TEXTS = {
     status_tomorrow_none: 'Tomorrow: nothing planned',
     problem_one: 'A calendar cannot be read',
     problem_many: '{count} calendars cannot be read',
+    overlap_one: 'Two events at the same time',
+    overlap_many: '{count} times two events at the same time',
+    overlap_detail: '{person}, {time}: {a} and {b}',
+    quip_overlap: 'Time-Turner needed',
+    new_today: 'New today',
+    quip_new: 'Nobody expects the Spanish Inquisition',
     since: 'Since {time}',
     left: '{duration} left',
     until: 'Until {day}',
@@ -106,6 +112,12 @@ export const TODAY_TEXTS = {
     status_tomorrow_none: 'Morgen: nichts geplant',
     problem_one: 'Ein Kalender kann nicht gelesen werden',
     problem_many: '{count} Kalender können nicht gelesen werden',
+    overlap_one: 'Zwei Termine gleichzeitig',
+    overlap_many: '{count} Mal zwei Termine gleichzeitig',
+    overlap_detail: '{person}, {time}: {a} und {b}',
+    quip_overlap: 'Zeitumkehrer nötig',
+    new_today: 'Heute neu dazugekommen',
+    quip_new: 'Niemand erwartet die spanische Inquisition',
     since: 'Seit {time}',
     left: 'noch {duration}',
     until: 'Bis {day}',
@@ -349,39 +361,63 @@ export function nowView({ block, member }, ctx) {
   return { ...base, time: left ? `${when} · ${left}` : when, left, until: null, progress };
 }
 
-/** "Next 17:30" with icon and title, or null. */
+/**
+ * Whether an event still to come was added today. Only the integration's own
+ * calendars say so (`created`); anything without a value is never new.
+ */
+export function isNewToday(event, ctx) {
+  return Boolean(event.created) && dayKey(event.created, ctx.timeZone) === ctx.today;
+}
+
+/** "Next 17:30" with icon and title, or null; `isNew` for one added today. */
 export function nextView(next, ctx) {
   if (!next) return null;
   return {
     time: todayText(ctx.lang, 'next_at', { time: clockText(next.member.start, ctx) }),
     title: titleOf(next.block, ctx.types),
     icon: typeInfo(next.block, ctx.types).icon,
+    isNew: isNewToday(next.member, ctx),
   };
 }
 
 /**
- * Whether two events of one person are at the same time for at least a minute
- * between now and the end of today. All-day, skipped and done events, daily
- * routine, calendars without a person and events shown as one do not count.
+ * The pairs of events of one person that are at the same time for at least a
+ * minute between now and the end of today, the next one first: `name` of the
+ * person, `start` of the common time and the `titles` of both events. All-day,
+ * skipped and done events, daily routine, calendars without a person and
+ * events shown as one (a block) do not count. Two events are one pair once,
+ * also when several calendars of the person hold them.
  */
-export function hasOverlap(blocks, looks, ctx) {
+export function overlapPairs(blocks, looks, ctx) {
   const until = +ctx.span.tomorrowStart;
   const seen = [];
-  for (const block of blocks) {
-    if (block.allDay || isRoutine(block, ctx)) continue;
+  const found = new Map();
+  blocks.forEach((block, index) => {
+    if (block.allDay || isRoutine(block, ctx)) return;
     const mine = [];
     for (const member of membersOf(block)) {
       const person = looks[member.entity]?.person;
       if (!person || skipped(member) || member.progress === 'done') continue;
       const start = Math.max(+member.start, +ctx.now);
       const end = Math.min(+member.end, until);
-      if (seen.some((other) => other.person === person && Math.min(end, other.end) - Math.max(start, other.start) >= MINUTE_MS))
-        return true;
-      mine.push({ person, start, end });
+      for (const other of seen) {
+        if (other.person !== person || other.index === index) continue;
+        const common = Math.max(start, other.start);
+        if (Math.min(end, other.end) - common < MINUTE_MS) continue;
+        const key = `${other.index}|${index}|${person}`;
+        if (found.has(key) && found.get(key).start <= common) continue;
+        const [first, second] = other.block.start <= block.start ? [other.block, block] : [block, other.block];
+        found.set(key, {
+          name: looks[member.entity].name,
+          start: common,
+          titles: [titleOf(first, ctx.types), titleOf(second, ctx.types)],
+        });
+      }
+      mine.push({ person, start, end, index, block });
     }
     seen.push(...mine);
-  }
-  return false;
+  });
+  return [...found.values()].sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -407,6 +443,24 @@ export function statusModel(blocks, looks, ctx, errors = []) {
   const span = ctx.span;
   const active = (block) => membersOf(block).filter((member) => !skipped(member));
   const quip = (key) => (ctx.quips ? { quip: todayText(lang, key) } : {});
+  const overlaps = overlapPairs(blocks, looks, ctx);
+  if (overlaps.length) {
+    const [next] = overlaps;
+    return {
+      kind: 'notice',
+      title:
+        overlaps.length === 1
+          ? todayText(lang, 'overlap_one')
+          : todayText(lang, 'overlap_many', { count: overlaps.length }),
+      detail: todayText(lang, 'overlap_detail', {
+        person: next.name,
+        time: clockText(new Date(next.start), ctx),
+        a: next.titles[0],
+        b: next.titles[1],
+      }),
+      ...quip('quip_overlap'),
+    };
+  }
   const free = !blocks.some(
     (block) =>
       !isRoutine(block, ctx) &&
@@ -426,7 +480,7 @@ export function statusModel(blocks, looks, ctx, errors = []) {
         looks,
         ctx,
       ),
-      ...(hasOverlap(blocks, looks, ctx) ? {} : quip('quip_plan')),
+      ...quip('quip_plan'),
     };
   }
   const running = blocks
@@ -600,6 +654,9 @@ export function todayModel({
     nowView: tile.now ? nowView(tile.now, ctx) : null,
     nextView: nextView(tile.next, ctx),
   }));
+  // The expression stands once on the page, at the first new event.
+  const first = tiles.find((tile) => tile.nextView?.isNew);
+  if (first && ctx.quips) first.nextView.quip = todayText(ctx.lang, 'quip_new');
   return {
     ctx,
     looks,
@@ -664,7 +721,8 @@ function renderStatus(doc, status) {
   const box = el(doc, 'div', `status wide ${status.kind}`);
   box.setAttribute('role', 'status');
   const mark = el(doc, 'span', 'mark');
-  mark.append(icon(doc, status.kind === 'problem' ? 'mdi:close' : 'mdi:check'));
+  const symbols = { problem: 'mdi:close', notice: 'mdi:exclamation' };
+  mark.append(icon(doc, symbols[status.kind] ?? 'mdi:check'));
   const words = el(doc, 'span', 'text');
   words.append(quipped(doc, el(doc, 'strong', null, status.title), status.quip));
   if (status.detail) words.append(el(doc, 'span', 'detail', status.detail));
@@ -808,7 +866,13 @@ function renderNext(doc, tile, model, open) {
     icon(doc, tile.nextView.icon),
     el(doc, 'span', 'cut', tile.nextView.title),
   );
-  return line;
+  if (!tile.nextView.isNew) return line;
+  line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
+  if (!tile.nextView.quip) return line;
+  // The expression has a line of its own below "Next".
+  const group = el(doc, 'div', 'next-group');
+  group.append(line, el(doc, 'span', 'small muted quip-new', tile.nextView.quip));
+  return group;
 }
 
 function renderRow(doc, tile, model, open) {
@@ -825,7 +889,12 @@ function renderRow(doc, tile, model, open) {
   const next = tile.nextView
     ? `${tile.nextView.time} ${tile.nextView.title}`
     : todayText(model.ctx.lang, 'nothing_else');
-  words.append(el(doc, 'span', 'small cut', next));
+  if (tile.nextView?.isNew) {
+    // No room for the expression here: only the gray note.
+    const line = el(doc, 'span', 'small cut', `${next} `);
+    line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
+    words.append(line);
+  } else words.append(el(doc, 'span', 'small cut', next));
   row.append(picture(doc, tile), words);
   if (view?.left) row.append(el(doc, 'span', 'pill', view.left));
   else if (view?.until) row.append(el(doc, 'span', 'small', view.until));
@@ -943,6 +1012,11 @@ export const TODAY_STYLE = `
   .when, .pill, .time { font-variant-numeric: tabular-nums; }
   .next { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); margin-bottom: calc(-1 * var(--s2)); }
   .next > .muted { flex: none; }
+  .new-badge { flex: none; padding: 2px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap;
+    background: var(--soft); color: var(--secondary-text-color); }
+  .next-group { margin-bottom: calc(-1 * var(--s2)); }
+  .next-group .next { margin-bottom: 0; }
+  .quip-new { display: block; }
 
   .pill { flex: none; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap;
     background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
