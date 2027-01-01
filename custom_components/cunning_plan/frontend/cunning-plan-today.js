@@ -506,6 +506,7 @@ export function todayModel({
   entities,
   events,
   calendars = {},
+  foreign = {},
   types = {},
   hass,
   now,
@@ -524,6 +525,7 @@ export function todayModel({
     entities.map((entity) => ({ entity })),
     calendars,
     hass,
+    foreign,
   );
   if (!events) return { loading: true, ctx, looks };
   // The events of the last days are only for Needs you; the rest of the tab
@@ -994,7 +996,7 @@ export class CunningPlanToday extends Base {
       ),
     ]);
     if (seq !== this._seq) return;
-    this._setup = { types: setup.types ?? {}, calendars: setup.calendars ?? {} };
+    this._setup = { types: setup.types ?? {}, calendars: setup.calendars ?? {}, foreign: setup.foreign ?? {} };
     this._span = span;
     this._loadedKey = key;
     this._errors = results.filter((result) => result.error).map((result) => result.entity);
@@ -1041,6 +1043,7 @@ export class CunningPlanToday extends Base {
       entities: this._calendars === null ? null : entities,
       events: this._events && hideCalendars(this._events, hidden),
       calendars: this._setup.calendars,
+      foreign: this._setup.foreign,
       types: this._setup.types,
       hass: this._hass,
       now: new Date(),

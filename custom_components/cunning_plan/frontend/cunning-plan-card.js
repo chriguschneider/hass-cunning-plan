@@ -784,12 +784,15 @@ export const DEFAULT_CALENDAR_ICON = 'mdi:home';
  * values first, then those of cunning_plan/config, then the person's state.
  * `typed` is false for a calendar that is not ours (read-only). Without a
  * person the icon stands for the calendar; with a person without a picture
- * the first letter of the name does.
+ * the first letter of the name does. A calendar that is not ours takes what
+ * the card's `entities` do not say from `foreign` (the server's answer for
+ * it), then from today's defaults (ADR-0010, #116).
  */
-export function calendarLooks(entries, calendars = {}, hass = undefined) {
+export function calendarLooks(entries, calendars = {}, hass = undefined, foreign = {}) {
   const looks = {};
   entries.forEach((entry, order) => {
-    const own = calendars?.[entry.entity];
+    const ours = calendars?.[entry.entity];
+    const own = ours ?? foreign?.[entry.entity];
     const person = entry.person ?? own?.person ?? null;
     const personState = person ? hass?.states?.[person] : undefined;
     const name =
@@ -802,7 +805,7 @@ export function calendarLooks(entries, calendars = {}, hass = undefined) {
     looks[entry.entity] = {
       entity: entry.entity,
       order,
-      typed: Boolean(own),
+      typed: Boolean(ours),
       person,
       name,
       picture,
@@ -6122,7 +6125,7 @@ export class CunningPlanCard extends Base {
     }
     await this._whenLoaded();
     // What the calendar shows: switched-off calendars left out, merged as drawn.
-    const looks = calendarLooks(this._entries, this._calendars ?? {}, this._hass);
+    const looks = calendarLooks(this._entries, this._calendars ?? {}, this._hass, this._foreign ?? {});
     const shown = mergeEvents(hideCalendars(this._events ?? [], this._hidden), looks);
     const found = findOpened(shown, { entity, uid: uid ?? null, recurrenceId: recurrenceId ?? null });
     const member = found && membersOf(found).find((m) => m.entity === entity && m.uid === uid);
@@ -6267,7 +6270,7 @@ export class CunningPlanCard extends Base {
     const [setup, results, upcoming] = await Promise.all([
       hass.callWS({ type: `${DOMAIN}/config` }).then(
         (result) => result,
-        () => ({ types: this._types ?? {}, calendars: this._calendars ?? {} }),
+        () => ({ types: this._types ?? {}, calendars: this._calendars ?? {}, foreign: this._foreign ?? {} }),
       ),
       Promise.all(
         config.entities.map((entity) =>
@@ -6297,6 +6300,7 @@ export class CunningPlanCard extends Base {
     if (!notReady || !Object.keys(this._calendars ?? {}).length) {
       this._types = setup.types ?? {};
       this._calendars = setup.calendars ?? {};
+      this._foreign = setup.foreign ?? {};
       this._canEdit = setup.settings?.can_edit === true;
       this._entryId = setup.entry_id ?? null;
     }
@@ -7512,7 +7516,7 @@ export class CunningPlanCard extends Base {
       showCalendar: this._config.entities.length > 1,
       colorBy: this._config.color_by,
     };
-    ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass);
+    ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass, this._foreign ?? {});
     this._looks = ctx.looks;
     const width = this._width ?? this.clientWidth;
     const layout = this._config.entities.length ? panelLayout(this._config.panel, width, this._layout) : 'off';

@@ -94,13 +94,22 @@ export function orderTabs(tabs) {
   return [...list.filter((tab) => tab.key !== 'setup'), ...list.filter((tab) => tab.key === 'setup')];
 }
 
-/** The key of the tab `route` points to; an unknown one is the first tab. */
-export function tabFromRoute(route, tabs) {
-  const first = tabs[0]?.key ?? null;
+/** The key of the tab the address names, or null (none, or an unknown one). */
+export function routeTab(route, tabs) {
   const segment = String(route?.path ?? '')
     .split('/')
     .find((part) => part);
-  return tabs.some((tab) => tab.key === segment) ? segment : first;
+  return tabs.some((tab) => tab.key === segment) ? segment : null;
+}
+
+/**
+ * The key of the tab `route` points to. Without a known tab in the address
+ * the tab of the setting `first` (`first_tab`) goes first, and without that
+ * the first tab.
+ */
+export function tabFromRoute(route, tabs, first = null) {
+  const setting = tabs.some((tab) => tab.key === first) ? first : null;
+  return routeTab(route, tabs) ?? setting ?? tabs[0]?.key ?? null;
 }
 
 /** The address of tab `key`: `/cunning_plan/today`. */
@@ -229,9 +238,21 @@ export function isAvailable(hass, id) {
  * entity registry is left out, and so is another calendar that is not
  * available, as in Home Assistant's own calendar; `keep` are those that stay
  * nevertheless. `names` are the last known names: an unavailable entity can
- * lose its own, and the order must not change by that.
+ * lose its own, and the order must not change by that. With `order` (the
+ * server's list, #116) those calendars are shown in that order, and only
+ * those; the rules for hidden and unavailable ones stay.
  */
-export function pageCalendars(hass, own = {}, { keep = new Set(), names = new Map() } = {}) {
+export function pageCalendars(hass, own = {}, { keep = new Set(), names = new Map(), order = null } = {}) {
+  if (Array.isArray(order)) {
+    const registry = hass?.entities ?? {};
+    return [...new Set(order)].filter(
+      (id) =>
+        typeof id === 'string' &&
+        id.startsWith('calendar.') &&
+        !registry[id]?.hidden &&
+        (own?.[id] || isAvailable(hass, id) || keep.has(id)),
+    );
+  }
   const states = hass?.states ?? {};
   const registry = hass?.entities ?? {};
   const lang = hass?.locale?.language ?? hass?.language;
@@ -343,6 +364,10 @@ export class CunningPlanPanel extends Base {
     this._route = null;
     // Our calendars from cunning_plan/config; null until it answered.
     this._own = null;
+    // The server's list of calendars to show, in order, and its first tab;
+    // null from a server that does not send them (an older version).
+    this._order = null;
+    this._firstTab = null;
     // Other calendars on the page, and since when one of them is unavailable.
     this._others = [];
     this._goneSince = new Map();
@@ -386,7 +411,7 @@ export class CunningPlanPanel extends Base {
   /** Set by Home Assistant: `{ prefix, path }`; the path names the tab. */
   set route(value) {
     this._route = value;
-    this._active = tabFromRoute(value, this._tabs);
+    this._active = tabFromRoute(value, this._tabs, this._firstTab);
     this._update();
   }
 
@@ -405,7 +430,7 @@ export class CunningPlanPanel extends Base {
   /** The tabs of the page (`PAGE_TABS`); set anew in tests. */
   set tabs(value) {
     this._tabs = orderTabs(value);
-    this._active = tabFromRoute(this._route, this._tabs);
+    this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
     this._tabKey = null;
     this._update();
   }
@@ -440,6 +465,16 @@ export class CunningPlanPanel extends Base {
       // are not complete: keep those known and ask again.
       this._ownEarly = !result?.settings;
       this._own = (this._ownEarly && this._own) || (result?.calendars ?? {});
+      if (!this._ownEarly) {
+        // An older server sends neither: the page then lists the calendars itself.
+        this._order = Array.isArray(result.order) ? result.order : null;
+        this._firstTab = typeof result.settings?.first_tab === 'string' ? result.settings.first_tab : null;
+        // The address and a tab the user chose go first; the setting is only
+        // for a page opened without one.
+        if (!this._chosen && !routeTab(this._route, this._tabs)) {
+          this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
+        }
+      }
       this._update();
     });
   }
@@ -463,7 +498,7 @@ export class CunningPlanPanel extends Base {
       const first = Math.min(...[...keep].map((id) => this._goneSince.get(id)));
       this._goneTimer = setTimeout(() => this._update(), first + GONE_DELAY_MS - now);
     }
-    const calendars = pageCalendars(hass, this._own, { keep, names: this._names });
+    const calendars = pageCalendars(hass, this._own, { keep, names: this._names, order: this._order });
     this._others = calendars.filter((id) => !this._own[id]);
     return calendars;
   }
@@ -613,8 +648,13 @@ export class CunningPlanPanel extends Base {
   selectTab(key, { focus = false } = {}) {
     if (!this._tabs.some((tab) => tab.key === key)) return;
     const changed = key !== this._active;
+    this._chosen = true;
     this._active = key;
-    if (changed) navigateTo(tabPath(this._route?.prefix, key));
+    if (changed) {
+      navigateTo(tabPath(this._route?.prefix, key));
+      // Calendars switched on or off in Setup do not change any state: look again.
+      this._fetchOwn();
+    }
     this._update();
     if (focus) this._tabButtons?.get(key)?.focus?.();
   }
