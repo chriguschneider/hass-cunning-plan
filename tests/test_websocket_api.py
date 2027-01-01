@@ -181,6 +181,32 @@ async def test_config_says_which_calendars_the_user_may_control(
     assert result["calendars"][SAM]["control"] is True
 
 
+async def test_config_gives_the_entry_id_to_administrators_only(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_read_only_user: MockUser,
+    hass_admin_user: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {ALEX: True}}})
+
+    assert (await _config(hass, hass_ws_client))["entry_id"] == config_entry.entry_id
+
+    client = await hass_ws_client(hass, await _token(hass, hass_read_only_user))
+    await client.send_json_auto_id({"type": "cunning_plan/config"})
+    response = await client.receive_json()
+    assert response["success"], response
+    assert "entry_id" not in response["result"]
+    assert list(response["result"]["calendars"]) == [ALEX]
+
+
+async def _token(hass: HomeAssistant, user: MockUser) -> str:
+    refresh = await hass.auth.async_create_refresh_token(user, "http://example.com")
+    return hass.auth.async_create_access_token(refresh)
+
+
 async def test_config_without_a_loaded_entry_is_empty(
     hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
 ) -> None:

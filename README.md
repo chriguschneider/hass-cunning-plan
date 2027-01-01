@@ -314,7 +314,14 @@ panel beside the calendar, else as a sheet from below.
 - **Who**: the typed calendars you may change; choose one or several. Each
   gets its own event with the same title and times, so they show as one.
 - **What**: a tile per event type that every chosen calendar allows, and the
-  type's fields below it.
+  type's fields below it. Administrators also see the tile "New type": name,
+  icon and color create an event type without leaving the card, with Home
+  Assistant's own flow. The card keeps what you entered, waits until the
+  calendars are back after the reload and chooses the new type. If that takes
+  15 seconds, it says the type was created and can be chosen after reloading
+  the page. A calendar that limits its types does not allow the new one; the
+  card says which, the limit stays as it is. Fields and "counts as done when
+  it is over" are set on the integration page.
 - **When**: the day, the start (− and + move it by 15 minutes, or type a
   time) and the length (30 min, 1 h, 2 h, or an end time). The length starts
   at that of the last loaded event of the type, else one hour. All day and
