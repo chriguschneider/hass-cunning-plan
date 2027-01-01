@@ -3657,6 +3657,59 @@ export function pageClasses(page) {
   return { page: Boolean(page), 'page-narrow': Boolean(page?.narrow) };
 }
 
+// --- What a page remembers on the device (issue #108, ADR-0010) -----------
+// Home Assistant builds the page anew after a few minutes in the background.
+// Only a page reads or writes this; a card on a dashboard never does.
+
+export const PAGE_STORAGE_KEY = 'cunning-plan-page';
+const PAGE_STORAGE_VERSION = 1;
+
+/** The browser's storage, or null: merely reading the property can throw. */
+function browserStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the page stored: `{ view, hidden }`. Broken JSON, another version, a
+ * storage that throws, an unknown view: each of them is left out, no error.
+ */
+export function readPageState(storage = browserStorage()) {
+  const state = { view: null, hidden: [] };
+  try {
+    const data = JSON.parse(storage?.getItem(PAGE_STORAGE_KEY) ?? 'null');
+    if (!data || typeof data !== 'object' || data.v !== PAGE_STORAGE_VERSION) return state;
+    if (VIEWS.includes(data.view)) state.view = data.view;
+    if (Array.isArray(data.hidden)) state.hidden = [...new Set(data.hidden.filter((id) => typeof id === 'string'))];
+  } catch {
+    // Nothing stored that we can use.
+  }
+  return state;
+}
+
+/**
+ * Store the view and the switched-off calendars. Calendars not in `known`
+ * (removed since) are dropped. Returns whether it was stored.
+ */
+export function writePageState({ view, hidden }, known, storage = browserStorage()) {
+  try {
+    const keep = [...hidden].filter((id) => known.includes(id));
+    const data = { v: PAGE_STORAGE_VERSION, view: VIEWS.includes(view) ? view : null, hidden: keep };
+    storage.setItem(PAGE_STORAGE_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The calendars switched off on this device, for the Today tab. */
+export function pageHiddenCalendars(storage = browserStorage()) {
+  return new Set(readPageState(storage).hidden);
+}
+
 /** The card's own title; the head of the page has one instead (#111). */
 export function cardHeader(config, page) {
   return page ? null : config?.title || null;
@@ -5728,7 +5781,33 @@ export class CunningPlanCard extends Base {
     this._upcoming = null;
     this._errors = [];
     this._scrolled = false;
+    this._restorePage();
     this._load();
+  }
+
+  /** On a page, take the stored view and switched-off calendars once. */
+  _restorePage() {
+    if (!this._page || !this._config || this._pageRestored) return false;
+    this._pageRestored = true;
+    const stored = readPageState();
+    let changed = false;
+    if (stored.view && this._config.views.includes(stored.view) && stored.view !== this._view) {
+      this._view = stored.view;
+      this._anchor = null;
+      changed = true;
+    }
+    if (stored.hidden.length) {
+      this._hidden = new Set(stored.hidden);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** On a page, store the view and the switched-off calendars. */
+  _storePage() {
+    if (!this._page) return;
+    const known = (this._entries ?? []).map((entry) => entry.entity);
+    writePageState({ view: this._view, hidden: this._hidden }, known);
   }
 
   set hass(hass) {
@@ -5772,7 +5851,8 @@ export class CunningPlanCard extends Base {
   /** Set by the page in the sidebar: `{ narrow }`, or null on a dashboard. */
   set page(value) {
     this._page = pageMode(value);
-    this._render();
+    if (this._restorePage()) this._load();
+    else this._render();
   }
 
   get page() {
@@ -5883,6 +5963,7 @@ export class CunningPlanCard extends Base {
   _navigate(view, anchor) {
     this._view = view;
     this._anchor = anchor;
+    this._storePage?.();
     // Another month starts without a choice: today if it has it, else its 1st.
     this._chosen = null;
     this._scrolled = false;
@@ -6424,6 +6505,7 @@ export class CunningPlanCard extends Base {
     if (calendar) {
       if (this._hidden.has(calendar)) this._hidden.delete(calendar);
       else this._hidden.add(calendar);
+      this._storePage?.();
       this._render();
       return;
     }
