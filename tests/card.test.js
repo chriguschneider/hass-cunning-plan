@@ -6,6 +6,10 @@ import {
   cardHeader,
   pageClasses,
   pageMode,
+  PAGE_STORAGE_KEY,
+  pageHiddenCalendars,
+  readPageState,
+  writePageState,
   axisHourText,
   CARD_DEFAULTS,
   CARD_TAG,
@@ -5536,6 +5540,126 @@ describe('page mode (issue #107)', () => {
       await card.openEvent({ entity: ALEX, uid: 'gone', day });
       expect(card._view).toBe('month');
       expect(card._chosen).toBe(day);
+    });
+  });
+});
+
+describe('what a page remembers on the device (issue #108)', () => {
+  const memory = (initial = null) => {
+    const data = new Map(initial === null ? [] : [[PAGE_STORAGE_KEY, initial]]);
+    return {
+      getItem: vi.fn((key) => data.get(key) ?? null),
+      setItem: vi.fn((key, value) => data.set(key, value)),
+    };
+  };
+  const BOB = 'calendar.bob';
+  const stored = (storage) => JSON.parse(storage.setItem.mock.calls.at(-1)[1]);
+  const click = (id) => ({
+    target: { closest: (sel) => (sel === '[data-calendar]' ? { getAttribute: () => id } : null) },
+  });
+
+  it('writes and reads back the view and the switched-off calendars', () => {
+    const storage = memory();
+    expect(writePageState({ view: 'week', hidden: new Set([ALEX]) }, [ALEX, BOB], storage)).toBe(true);
+    expect(stored(storage)).toEqual({ v: 1, view: 'week', hidden: [ALEX] });
+    expect(readPageState(storage)).toEqual({ view: 'week', hidden: [ALEX] });
+    expect(pageHiddenCalendars(storage)).toEqual(new Set([ALEX]));
+  });
+
+  it('ignores broken JSON, another version and an unknown view', () => {
+    const empty = { view: null, hidden: [] };
+    expect(readPageState(memory())).toEqual(empty);
+    expect(readPageState(memory('{oops'))).toEqual(empty);
+    expect(readPageState(memory('"week"'))).toEqual(empty);
+    expect(readPageState(memory(JSON.stringify({ v: 2, view: 'week', hidden: [ALEX] })))).toEqual(empty);
+    expect(readPageState(memory(JSON.stringify({ v: 1, view: 'year', hidden: [ALEX, 7] })))).toEqual({
+      view: null,
+      hidden: [ALEX],
+    });
+    expect(readPageState(memory(JSON.stringify({ v: 1, view: 'list', hidden: 'x' })))).toEqual({
+      view: 'list',
+      hidden: [],
+    });
+  });
+
+  it('ignores a storage that throws, or none', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(readPageState(broken)).toEqual({ view: null, hidden: [] });
+    expect(writePageState({ view: 'day', hidden: new Set() }, [ALEX], broken)).toBe(false);
+    expect(readPageState(null)).toEqual({ view: null, hidden: [] });
+    expect(writePageState({ view: 'day', hidden: new Set() }, [ALEX], null)).toBe(false);
+    expect(pageHiddenCalendars(broken)).toEqual(new Set());
+  });
+
+  it('drops a calendar that no longer exists the next time it stores', () => {
+    const storage = memory();
+    writePageState({ view: 'month', hidden: new Set([ALEX, BOB]) }, [ALEX], storage);
+    expect(stored(storage).hidden).toEqual([ALEX]);
+  });
+
+  describe('in the card', () => {
+    const setup = (storage) => {
+      vi.stubGlobal('localStorage', storage);
+      const card = new CunningPlanCard();
+      card._render = vi.fn();
+      card._load = vi.fn();
+      return card;
+    };
+
+    it('a page takes the stored view and calendars, set before or after the config', () => {
+      const json = JSON.stringify({ v: 1, view: 'week', hidden: [BOB] });
+      try {
+        const late = setup(memory(json));
+        late.setConfig({ entities: [ALEX, BOB] });
+        late.page = { narrow: false };
+        expect(late._view).toBe('week');
+        expect(late._hidden).toEqual(new Set([BOB]));
+        const early = setup(memory(json));
+        early.page = { narrow: false };
+        early.setConfig({ entities: [ALEX, BOB] });
+        expect(early._view).toBe('week');
+        expect(early._hidden).toEqual(new Set([BOB]));
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a page stores a change of view and of switched-off calendars', () => {
+      const storage = memory();
+      try {
+        const card = setup(storage);
+        card.setConfig({ entities: [ALEX, BOB] });
+        card.page = { narrow: false };
+        card._navigate('month', null);
+        expect(stored(storage)).toEqual({ v: 1, view: 'month', hidden: [] });
+        card._panelClick(click(ALEX));
+        expect(stored(storage)).toEqual({ v: 1, view: 'month', hidden: [ALEX] });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a card in a dashboard neither reads nor writes the storage', () => {
+      const storage = memory(JSON.stringify({ v: 1, view: 'week', hidden: [BOB] }));
+      try {
+        const card = setup(storage);
+        card.setConfig({ entities: [ALEX, BOB] });
+        card._navigate('month', null);
+        card._panelClick(click(ALEX));
+        expect(storage.getItem).not.toHaveBeenCalled();
+        expect(storage.setItem).not.toHaveBeenCalled();
+        expect(card._view).toBe('month');
+        expect(card._hidden).toEqual(new Set([ALEX]));
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 });
