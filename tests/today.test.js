@@ -122,7 +122,7 @@ describe('who does what now and next', () => {
     expect(alex.picture).toBe('/local/Alex.png');
     expect(alex.color).toBe('#c2185b');
     expect(alex.nowView.title).toBe('Piano');
-    expect(alex.nextView).toEqual({ time: 'Next 17:30', title: 'Swimming', icon: 'mdi:swim' });
+    expect(alex.nextView).toEqual({ time: 'Next 17:30', title: 'Swimming', icon: 'mdi:swim', isNew: false });
   });
 
   it('shows a reported event filled, since its start', () => {
@@ -1007,11 +1007,11 @@ describe('expressions', () => {
   it('has no "cunning plan" when two events of one person overlap', () => {
     const pair = (a, b) => quipped([a, b]).status.quip;
     const football = at('calendar.mia', 'Football', '16:00', '17:00');
-    expect(pair(football, at('calendar.mia', 'Piano', '16:59', '17:30'))).toBeUndefined();
+    expect(pair(football, at('calendar.mia', 'Piano', '16:59', '17:30'))).toBe('Time-Turner needed');
     // Two calendars of one person.
     expect(
       pair(at('calendar.alex_school', 'Choir', '16:00', '17:00'), at('calendar.alex_sport', 'Judo', '16:30', '17:30')),
-    ).toBeUndefined();
+    ).toBe('Time-Turner needed');
     // Not counted: one after the other, another person, no person, all-day,
     // skipped, done, daily routine, over already, and shown as one.
     const fine = [
@@ -1054,5 +1054,186 @@ describe('expressions', () => {
     expect(byClass(render(quipped([])), 'needs')).toHaveLength(0);
     // Not while a calendar cannot be read: rows may be missing.
     expect(byClass(render(quipped([], { answeredOne: true, errors: ['calendar.sam'] })), 'needs')).toHaveLength(0);
+  });
+});
+
+// --- Overlaps and events added today (issue #179) --------------------------
+
+describe('two events at the same time', () => {
+  const build = (events, { quips = true, language = 'en', errors = [] } = {}) =>
+    todayModel({
+      entities: ENTITIES,
+      events,
+      calendars: CALENDARS,
+      types: NEEDS_TYPES,
+      hass: hass({ language }),
+      now: NOW,
+      errors,
+      quips,
+    });
+  const at = (entity, summary, start, end, extra) =>
+    timed(entity, summary, `2027-01-13T${start}`, `2027-01-13T${end}`, extra);
+  const football = () => at('calendar.mia', 'Football', '16:30', '17:30');
+
+  it('names person, time and both titles', () => {
+    const m = build([football(), at('calendar.mia', 'Piano', '16:00', '17:00')]);
+    expect(m.status).toEqual({
+      kind: 'notice',
+      title: 'Two events at the same time',
+      detail: 'Mia, 16:30: Piano and Football',
+      quip: 'Time-Turner needed',
+    });
+    const box = byClass(render(m), 'status')[0];
+    expect(box.className).toContain('notice');
+    expect(byClass(box, 'quip')[0].textContent).toBe('· Time-Turner needed');
+  });
+
+  it('says it in German, and without the expression when the switch is off', () => {
+    const events = [football(), at('calendar.mia', 'Piano', '16:00', '17:00')];
+    expect(build(events, { language: 'de' }).status).toMatchObject({
+      title: 'Zwei Termine gleichzeitig',
+      detail: 'Mia, 16:30: Piano und Football',
+      quip: 'Zeitumkehrer nötig',
+    });
+    const off = build(events, { quips: false });
+    expect(off.status.title).toBe('Two events at the same time');
+    expect(off.status.quip).toBeUndefined();
+    expect(byClass(render(off), 'quip')).toHaveLength(0);
+  });
+
+  it('counts the pairs and shows the next one', () => {
+    const m = build([
+      at('calendar.mia', 'Late', '19:00', '20:00'),
+      at('calendar.mia', 'Later', '19:30', '20:30'),
+      football(),
+      at('calendar.mia', 'Piano', '16:00', '17:00'),
+      at('calendar.sam', 'Chess', '18:00', '19:00'),
+      at('calendar.sam', 'Swim', '18:30', '19:30'),
+    ]);
+    expect(m.status.title).toBe('3 times two events at the same time');
+    expect(m.status.detail).toBe('Mia, 16:30: Piano and Football');
+    expect(build([football(), at('calendar.mia', 'Piano', '16:00', '17:00')], { language: 'de' }).status.title).toBe(
+      'Zwei Termine gleichzeitig',
+    );
+    expect(
+      build(
+        [
+          at('calendar.mia', 'A', '16:00', '17:00'),
+          at('calendar.mia', 'B', '16:10', '17:00'),
+          at('calendar.mia', 'C', '16:20', '17:00'),
+        ],
+        { language: 'de' },
+      ).status.title,
+    ).toBe('3 Mal zwei Termine gleichzeitig');
+  });
+
+  it('counts only from now, and at least a minute', () => {
+    const running = build([at('calendar.mia', 'Long', '13:00', '17:00'), at('calendar.mia', 'Other', '13:30', '15:00')]);
+    expect(running.status.detail).toBe('Mia, 14:00: Long and Other');
+    // Only the time after now counts: 13:00-14:01 and 13:30-15:00 share one minute since 14:00.
+    expect(build([at('calendar.mia', 'A', '13:00', '14:01'), at('calendar.mia', 'B', '13:30', '15:00')]).status.kind).toBe('notice');
+    expect(build([at('calendar.mia', 'A', '13:00', '14:00'), at('calendar.mia', 'B', '13:30', '15:00')]).status.kind).toBe('ok');
+    expect(build([football(), at('calendar.mia', 'Touch', '17:29', '18:00')]).status.kind).toBe('notice');
+    expect(build([football(), at('calendar.mia', 'Touch', '17:30', '18:00')]).status.kind).toBe('ok');
+    // Over already: before now.
+    expect(build([at('calendar.mia', 'A', '09:00', '10:00'), at('calendar.mia', 'B', '09:30', '10:30')]).status.kind).toBe('ok');
+    // Overlap that starts after today does not count.
+    const tomorrow = (summary, start, end) =>
+      timed('calendar.mia', summary, `2027-01-14T${start}`, `2027-01-14T${end}`);
+    expect(build([tomorrow('A', '09:00', '10:00'), tomorrow('B', '09:30', '10:30')]).status.kind).toBe('ok');
+  });
+
+  it('does not count what is not a clash', () => {
+    const fine = [
+      allDay('calendar.mia', 'Visit', '2027-01-13', '2027-01-14'),
+      at('calendar.mia', 'Piano', '16:00', '17:00', { progress: 'skipped' }),
+      at('calendar.mia', 'Piano', '16:00', '17:00', { progress: 'done' }),
+      at('calendar.mia', 'School', '16:00', '17:00', { event_type: 'school' }),
+      at('calendar.sam', 'Football', '16:30', '17:30'),
+      at('calendar.family', 'Dinner', '16:30', '17:30'),
+    ];
+    for (const other of fine) expect(build([football(), other]).status.kind).toBe('ok');
+    // Two events without a person, and two shown as one.
+    expect(build([at('calendar.family', 'A', '16:00', '17:00'), at('calendar.garden', 'B', '16:30', '17:30')]).status.kind).toBe('ok');
+    expect(
+      build([at('calendar.alex_school', 'Swim', '16:00', '17:00'), at('calendar.alex_sport', 'Swim', '16:00', '17:00')]).status
+        .kind,
+    ).toBe('ok');
+  });
+
+  it('comes after a calendar that cannot be read', () => {
+    const m = build([football(), at('calendar.mia', 'Piano', '16:00', '17:00')], { errors: ['calendar.sam'] });
+    expect(m.status.kind).toBe('problem');
+    expect(m.status.title).toBe('A calendar cannot be read');
+  });
+});
+
+describe('events added today', () => {
+  const build = (events, { quips = true, language = 'en' } = {}) =>
+    todayModel({
+      entities: ENTITIES,
+      events,
+      calendars: CALENDARS,
+      types: NEEDS_TYPES,
+      hass: hass({ language }),
+      now: NOW,
+      quips,
+    });
+  const at = (entity, summary, start, end, extra) =>
+    timed(entity, summary, `2027-01-13T${start}`, `2027-01-13T${end}`, extra);
+  const tile = (m, name) => m.tiles.find((item) => item.name === name);
+
+  it('marks the next event when it was added today', () => {
+    const m = build([at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-13T07:10:00+00:00' })]);
+    expect(tile(m, 'Mia').nextView.isNew).toBe(true);
+    const wide = render(m);
+    expect(byClass(wide, 'new-badge').map((node) => node.textContent)).toEqual(['New today']);
+    expect(byClass(wide, 'quip-new').map((node) => node.textContent)).toEqual(['Nobody expects the Spanish Inquisition']);
+    // Narrow: the note, but no room for the expression.
+    const narrow = render(m, { narrow: true });
+    expect(byClass(narrow, 'new-badge').map((node) => node.textContent)).toEqual(['New today']);
+    expect(byClass(narrow, 'quip-new')).toHaveLength(0);
+  });
+
+  it('says it in German and leaves the expression out with the switch off', () => {
+    const events = [at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-13T07:10:00+00:00' })];
+    const de = render(build(events, { language: 'de' }));
+    expect(byClass(de, 'new-badge')[0].textContent).toBe('Heute neu dazugekommen');
+    expect(byClass(de, 'quip-new')[0].textContent).toBe('Niemand erwartet die spanische Inquisition');
+    const off = render(build(events, { quips: false }));
+    expect(byClass(off, 'new-badge')).toHaveLength(1);
+    expect(byClass(off, 'quip-new')).toHaveLength(0);
+  });
+
+  it('puts the expression only at the first new event', () => {
+    const m = build([
+      at('calendar.sam', 'Chess', '16:00', '17:00', { created: '2027-01-13T07:10:00+00:00' }),
+      at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-13T07:20:00+00:00' }),
+    ]);
+    const root = render(m);
+    expect(byClass(root, 'new-badge')).toHaveLength(2);
+    expect(byClass(root, 'quip-new')).toHaveLength(1);
+  });
+
+  it('is never new without a value, from another day, or when it is not to come', () => {
+    const cases = [
+      at('calendar.mia', 'Football', '16:00', '17:00'),
+      at('calendar.mia', 'Football', '16:00', '17:00', { created: null }),
+      at('calendar.mia', 'Football', '16:00', '17:00', { created: 'garbage' }),
+      at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-12T07:10:00+00:00' }),
+      // 23:30 UTC of the day before is 00:30 in Zurich: today.
+    ];
+    for (const event of cases) expect(tile(build([event]), 'Mia').nextView.isNew).toBe(false);
+    const edge = at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-12T23:30:00+00:00' });
+    expect(tile(build([edge]), 'Mia').nextView.isNew).toBe(true);
+    // Already on now: no "Next", so no note.
+    const running = at('calendar.mia', 'Football', '13:30', '15:00', { created: '2027-01-13T07:10:00+00:00' });
+    expect(byClass(render(build([running])), 'new-badge')).toHaveLength(0);
+    // Skipped: no note either.
+    const skippedOne = at('calendar.mia', 'Football', '16:00', '17:00', {
+      created: '2027-01-13T07:10:00+00:00',
+      progress: 'skipped',
+    });
+    expect(byClass(render(build([skippedOne])), 'new-badge')).toHaveLength(0);
   });
 });

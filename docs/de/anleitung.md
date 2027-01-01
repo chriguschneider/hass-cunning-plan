@@ -249,8 +249,10 @@ Aussage steht immer auch da:
 
 | Wo | Ausdruck |
 |---|---|
-| „Heute noch 3 Termine“, wenn sich bei keiner Person zwei Termine überschneiden | Ein schlauer Plan |
+| „Heute noch 3 Termine“ | Ein schlauer Plan |
 | „Heute keine Termine“ | Hakuna Matata |
+| „Zwei Termine gleichzeitig“ | Zeitumkehrer nötig |
+| Der erste noch kommende Termin, der heute dazugekommen ist, in der Kachel seiner Person | Niemand erwartet die spanische Inquisition |
 | „Alles beantwortet“ bei „Braucht dich“ | Ein Plan, der funktioniert |
 | Die Alltagszeile von heute in der Liste im Kalender | Und täglich grüsst das Murmeltier |
 
@@ -258,6 +260,21 @@ Eine Überschneidung ist mindestens eine gemeinsame Minute zwischen jetzt und de
 Ende von heute; ganztägige, übersprungene und erledigte Termine, Alltag,
 Kalender ohne Person und als einer gezeigte Termine zählen nicht. Karten auf
 Dashboards, Knöpfe, Fehler und Entitäten haben nie einen Ausdruck.
+
+Zwei Dinge von Heute sind nüchterne Aussagen, mit oder ohne Humor:
+
+- **Zwei Termine einer Person gleichzeitig**: Das Statusfeld sagt „Zwei Termine
+  gleichzeitig“ (bei mehreren Paaren „3 Mal zwei Termine gleichzeitig“) und
+  darunter Person, Uhrzeit und Titel des nächsten, z. B. „Mia, 16:30: Football
+  und Piano“. Es steht nach „Ein Kalender kann nicht gelesen werden“ und vor
+  dem üblichen Satz.
+- **Heute dazugekommen**: Ein noch kommender Termin, der heute in einen Kalender
+  der Integration aufgenommen wurde, trägt ein kleines graues „Heute neu
+  dazugekommen“ bei „Als Nächstes“ in der Kachel der Person und in der
+  schmalen Liste. Fremde Kalender und Termine ohne verlässliches Datum (zweimal
+  geänderter Termin, einzeln geänderter Termin einer Serie, alte Datei) sind
+  nie neu. `get_events` und die Termine der Kalenderseite tragen es als
+  `created` (UTC), `null` wo es nicht bekannt ist.
 
 Die letzte Einstellung unter **Seite**, **Ich verstehe keinen Humor** („Nur
 klare Worte, und keine toten Vögel.“), nimmt alle Ausdrücke weg. Sie ist am

@@ -1075,6 +1075,24 @@ def _get_status(event: Event) -> CalendarEventStatus | None:
         return None
 
 
+def reliable_created(event: Event) -> datetime | None:
+    """Return ``CREATED`` only where ical's store keeps it true (docs/upstream.md).
+
+    The store sets ``CREATED`` to the previous ``DTSTAMP`` on every change, so
+    it is the real creation only up to the first change (``SEQUENCE`` 0 or 1).
+    A single changed occurrence of a series gets the series' ``DTSTAMP``, not
+    its own. Anything else, and a file without the property, gives ``None``.
+    """
+    created = event.created
+    if created is None or event.sequence not in (0, 1):
+        return None
+    if event.recurrence_id is not None and event.rrule is None:
+        return None
+    if created.tzinfo is None:
+        return None
+    return created.astimezone(dt_util.UTC)
+
+
 def _get_typed_event(
     event: Event,
     auto_done_types: frozenset[str],
@@ -1110,4 +1128,5 @@ def _get_typed_event(
         recurrence_id=event.recurrence_id,
         location=event.location,
         status=_get_status(event),
+        created=reliable_created(event),
     )

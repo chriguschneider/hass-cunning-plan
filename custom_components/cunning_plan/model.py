@@ -104,6 +104,9 @@ class TypedEvent(CalendarEvent):
     # and its type when reading; ``presence_override`` is the stored value.
     presence: str | None = None
     presence_override: str | None = None
+    # When the event was added (UTC), only where the file says it reliably:
+    # see ``reliable_created`` in calendar.py. ``None`` is never "new".
+    created: datetime | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the event for triggers, with mappings kept mappings.
@@ -119,6 +122,7 @@ class TypedEvent(CalendarEvent):
             "not_same": copy.deepcopy(self.not_same),
             "presence": self.presence,
             "presence_override": self.presence_override,
+            "created": self.created.isoformat() if self.created else None,
         }
 
 

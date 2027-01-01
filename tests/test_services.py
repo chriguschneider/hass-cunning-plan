@@ -1978,3 +1978,68 @@ async def test_invalid_presence_is_refused(
         data["uid"] = SERIES_UID
     with pytest.raises(vol.Invalid):
         await _call(hass, service, **data)
+
+
+# --- created (#179) ----------------------------------------------------------
+
+
+async def test_get_events_created_of_a_new_event(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """A new event says when it was added, in UTC."""
+    uid = await _create_on_sam(hass)
+    created = datetime.datetime.fromisoformat((await _one(hass, uid))["created"])
+    assert created.utcoffset() == datetime.timedelta(0)
+    assert abs(datetime.datetime.now(datetime.UTC) - created) < datetime.timedelta(
+        minutes=1
+    )
+
+
+async def test_get_events_created_after_changes(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """The store keeps CREATED true for one change and drifts after the second."""
+    uid = await _create_on_sam(hass)
+    first = (await _one(hass, uid))["created"]
+    await _call(hass, "update_event", SAM, uid=uid, summary="One")
+    assert (await _one(hass, uid))["created"] == first
+    await _call(hass, "update_event", SAM, uid=uid, summary="Two")
+    assert (await _one(hass, uid))["created"] is None
+
+
+async def test_get_events_created_of_a_series_and_its_override(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """Occurrences follow the series; a changed single one is never new."""
+    await _call(
+        hass,
+        "create_event",
+        SAM,
+        summary="Mow",
+        start_date_time="2027-01-12 08:00:00",
+        end_date_time="2027-01-12 09:00:00",
+        rrule="FREQ=DAILY;COUNT=3",
+    )
+    events = (await _events(hass, SAM))[SAM]["events"]
+    assert len(events) == 3
+    assert all(e["created"] for e in events)
+    await _call(
+        hass,
+        "update_event",
+        SAM,
+        uid=events[1]["uid"],
+        recurrence_id=events[1]["recurrence_id"],
+        summary="Moved",
+    )
+    by_summary = {e["summary"]: e for e in (await _events(hass, SAM))[SAM]["events"]}
+    assert by_summary["Moved"]["created"] is None
+    assert by_summary["Mow"]["created"]
+
+
+async def test_get_events_created_of_old_files(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """An event in a file without CREATED is never new."""
+    events = (await _events(hass))[ALEX]["events"]
+    assert events
+    assert all(e["created"] is None for e in events)
