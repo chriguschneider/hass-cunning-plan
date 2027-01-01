@@ -1367,3 +1367,96 @@ async def test_a_linked_series_refuses_new_times_for_one_night(
         )
     await _action(hass, "update_event", uid=UID, fields=NEW_FIELDS)
     assert {e.fields["note"] for e in await _events(hass)} >= {NEW_FIELDS["note"]}
+
+
+# --- keep_apart (ADR-0008, amendment 2027-01-01) ---------------------------
+
+
+async def _keep_apart(hass: HomeAssistant) -> None:
+    hass.states.async_set(FAMILY, "off")
+    await _action(
+        hass,
+        "keep_apart",
+        uid=UID,
+        with_calendar=FAMILY,
+        with_uid="abc123@google.com",
+    )
+
+
+def _all_keep_it(events: list[Any]) -> None:
+    assert len(events) == 9
+    for event in events:
+        assert event.not_same == [{"calendar": FAMILY, "uid": "abc123@google.com"}], (
+            event.recurrence_id
+        )
+
+
+async def test_keep_apart_covers_every_occurrence_of_a_series(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    """The overrides too, the recorded ones included; nothing else changes."""
+    before = [_without_links(e) for e in await _events(hass)]
+    await _keep_apart(hass)
+
+    events = await _events(hass)
+    _all_keep_it(events)
+    assert [_without_links(e) for e in events] == before
+    assert all(e.source is None and e.group is None for e in events)
+    _assert_file(hass)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        Edit(summary="Nap", fields=NEW_FIELDS),
+        Edit(**NEW_TIMES),
+        Edit(anchor=17, **{"start": _night(17, 22), "end": _night(18, 7)}),
+        Edit(anchor=14, rrule="FREQ=DAILY;COUNT=3"),
+    ],
+)
+async def test_not_same_survives_edits_and_splits_of_the_series(
+    hass: HomeAssistant, entity: CunningPlanEntity, edit: Edit
+) -> None:
+    await _keep_apart(hass)
+    await _edit_by_action(hass, edit)
+
+    events = await _events(hass)
+    assert events
+    for event in events:
+        assert event.not_same == [{"calendar": FAMILY, "uid": "abc123@google.com"}]
+    _assert_file(hass)
+
+
+async def test_not_same_survives_moving_and_recording_an_occurrence(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    await _keep_apart(hass)
+    await _action(
+        hass,
+        "update_event",
+        uid=UID,
+        recurrence_id=_rid(12),
+        start_date_time="2027-01-12 22:00:00",
+        end_date_time="2027-01-13 08:00:00",
+    )
+    await _action(hass, "skip_event", uid=UID, recurrence_id=_rid(17))
+    await _action(hass, "skip_event", uid=UID, recurrence_id=_rid(18))
+
+    events = await _events(hass)
+    _all_keep_it(events)
+    progress = {e.recurrence_id: e.progress for e in events}
+    assert progress[_rid(17)] == PROGRESS_SKIPPED
+    assert progress[_rid(18)] == PROGRESS_SKIPPED
+    assert progress[_rid(DONE)] == PROGRESS_DONE
+    _assert_file(hass)
+
+
+async def test_link_removes_not_same_from_the_whole_series(
+    hass: HomeAssistant, entity: CunningPlanEntity
+) -> None:
+    await _keep_apart(hass)
+    await _link(hass, uid=UID, recurrence_id=_rid(12))
+
+    events = await _events(hass)
+    assert all(e.not_same == [] for e in events)
+    assert [e.recurrence_id for e in events if e.source is not None] == [_rid(12)]

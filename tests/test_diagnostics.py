@@ -23,6 +23,7 @@ FIELD_VALUE = "Front lawn tent"
 FOREIGN_CALENDAR = "calendar.alex_private_google"
 FOREIGN_NAME = "Alex private Google"
 FOREIGN_UID = "alex-dentist@google.com"
+NOT_SAME_UID = "alex-other-dentist@google.com"
 
 
 async def test_diagnostics_carry_counts_not_names(
@@ -75,6 +76,18 @@ async def test_diagnostics_carry_counts_not_names(
         blocking=True,
     )
 
+    await hass.services.async_call(
+        "cunning_plan",
+        "keep_apart",
+        {
+            "entity_id": "calendar.alex_bedroom",
+            "uid": event.uid,
+            "with_calendar": FOREIGN_CALENDAR,
+            "with_uid": NOT_SAME_UID,
+        },
+        blocking=True,
+    )
+
     result = await get_diagnostics_for_config_entry(hass, hass_client, config_entry)
 
     assert result["subentries"] == {"calendar": 1}
@@ -88,6 +101,8 @@ async def test_diagnostics_carry_counts_not_names(
         "alex_private_google",
         FOREIGN_NAME,
         FOREIGN_UID,
+        NOT_SAME_UID,
+        "not_same",
         event.uid,
         "@",
         "21:17",

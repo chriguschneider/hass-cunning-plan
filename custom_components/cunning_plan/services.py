@@ -73,6 +73,7 @@ SERVICE_FINISH_EVENT = "finish_event"
 SERVICE_SKIP_EVENT = "skip_event"
 SERVICE_LINK_EVENT = "link_event"
 SERVICE_UNLINK_EVENT = "unlink_event"
+SERVICE_KEEP_APART = "keep_apart"
 
 ATTR_SUMMARY = "summary"
 ATTR_DESCRIPTION = "description"
@@ -210,6 +211,15 @@ LINK_SCHEMA = cv.make_entity_service_schema(
         vol.Optional(ATTR_WITH_RECURRENCE_ID): cv.string,
     }
 )
+KEEP_APART_SCHEMA = cv.make_entity_service_schema(
+    {
+        vol.Required(ATTR_UID): cv.string,
+        vol.Required(ATTR_WITH_CALENDAR): vol.All(
+            cv.entity_id, cv.entity_domain("calendar")
+        ),
+        vol.Required(ATTR_WITH_UID): cv.string,
+    }
+)
 UNLINK_SCHEMA = cv.make_entity_service_schema(
     {
         vol.Required(ATTR_UID): cv.string,
@@ -263,6 +273,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
             SERVICE_UNLINK_EVENT,
             UNLINK_SCHEMA,
             _async_unlink_event,
+            SupportsResponse.NONE,
+        ),
+        (
+            SERVICE_KEEP_APART,
+            KEEP_APART_SCHEMA,
+            _async_keep_apart,
             SupportsResponse.NONE,
         ),
     ):
@@ -817,6 +833,7 @@ async def _async_link_event(call: ServiceCall) -> None:
             metadata.source = dict(source)
 
         await entity.async_change_links(uid, recurrence_id, set_source, create=True)
+        await _async_forget_not_same(entity, uid, with_calendar, with_uid)
         return
 
     await _async_require(call, with_calendar, POLICY_CONTROL)
@@ -852,6 +869,113 @@ async def _async_link_event(call: ServiceCall) -> None:
 
     await entity.async_change_links(uid, recurrence_id, set_group, create=True)
     await other.async_change_links(with_uid, with_recurrence_id, set_group, create=True)
+    await _async_forget_not_same(entity, uid, other.entity_id, with_uid)
+    await _async_forget_not_same(other, with_uid, entity.entity_id, uid)
+
+
+def _is_entry_for(
+    entity: CunningPlanEntity, item: Mapping[str, str], calendar_id: str, uid: str
+) -> bool:
+    """Whether a ``not_same`` entry names ``uid`` of the calendar ``calendar_id``."""
+    return item["uid"] == uid and entity.entity_id_of(item["calendar"]) == calendar_id
+
+
+def _has_entry(
+    entity: CunningPlanEntity, uid: str, calendar_id: str, other_uid: str
+) -> bool:
+    try:
+        metadata = entity.component_metadata(uid)
+    except EventStoreError as err:
+        raise _error("event_not_found", uid=uid, calendar=entity.entity_id) from err
+    return any(
+        _is_entry_for(entity, item, calendar_id, other_uid)
+        for m in metadata
+        for item in m.not_same
+    )
+
+
+async def _async_forget_not_same(
+    entity: CunningPlanEntity, uid: str, calendar_id: str, other_uid: str
+) -> None:
+    """Remove the "not the same" entry of a pair that was just linked."""
+    if not _has_entry(entity, uid, calendar_id, other_uid):
+        return
+
+    def remove(metadata: Metadata) -> None:
+        metadata.not_same = [
+            item
+            for item in metadata.not_same
+            if not _is_entry_for(entity, item, calendar_id, other_uid)
+        ]
+
+    await entity.async_change_links(uid, None, remove, create=False)
+
+
+# --- keep_apart (ADR-0008, amendment 2027-01-01) -----------------------------
+
+
+def _linked(
+    entity: CunningPlanEntity,
+    uid: str,
+    other: CunningPlanEntity | None,
+    with_calendar: str,
+    with_uid: str,
+) -> bool:
+    """Whether two events are linked: by ``source``, or by a shared ``group``."""
+    mine = entity.component_metadata(uid)
+    if other is None:
+        return any(
+            m.source is not None
+            and m.source["uid"] == with_uid
+            and entity.entity_id_of(m.source["calendar"]) == with_calendar
+            for m in mine
+        )
+    groups = {m.group for m in mine if m.group is not None}
+    return any(m.group in groups for m in other.component_metadata(with_uid))
+
+
+async def _async_keep_apart(call: ServiceCall) -> None:
+    hass = call.hass
+    data = call.data
+    entity = await _async_single_target(call)
+    uid = data[ATTR_UID]
+    with_calendar = data[ATTR_WITH_CALENDAR]
+    with_uid = data[ATTR_WITH_UID]
+    registry_entry = er.async_get(hass).async_get(with_calendar)
+    other = _loaded(hass).get(with_calendar)
+
+    if other is None:
+        if registry_entry is not None and registry_entry.platform == DOMAIN:
+            await _async_require(call, with_calendar, POLICY_CONTROL)
+            raise _error("calendar_not_loaded", entity_id=with_calendar)
+        await _async_require(call, with_calendar, POLICY_READ)
+        if registry_entry is None and hass.states.get(with_calendar) is None:
+            raise _error("unknown_calendar", entity_id=with_calendar)
+    else:
+        await _async_require(call, with_calendar, POLICY_CONTROL)
+        if (other.entity_id, with_uid) == (entity.entity_id, uid):
+            raise _error("link_to_itself", uid=uid)
+        await other.async_check_event(with_uid, None)
+    await entity.async_check_event(uid, None)
+
+    if _linked(entity, uid, other, with_calendar, with_uid):
+        raise _error("keep_apart_linked", uid=uid, with_uid=with_uid)
+    if _has_entry(entity, uid, with_calendar, with_uid) or (
+        other is not None and _has_entry(other, with_uid, entity.entity_id, uid)
+    ):
+        return
+
+    # By registry id, so a renamed entity keeps it (ADR-0008).
+    calendar_key = registry_entry.id if registry_entry is not None else with_calendar
+
+    def add(metadata: Metadata) -> None:
+        if not any(
+            _is_entry_for(entity, item, with_calendar, with_uid)
+            for item in metadata.not_same
+        ):
+            metadata.not_same.append({"calendar": calendar_key, "uid": with_uid})
+
+    await entity.async_change_links(uid, None, add, create=True)
 
 
 def _links_of(

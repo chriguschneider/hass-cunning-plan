@@ -1443,6 +1443,291 @@ async def test_new_times_of_a_linked_event_are_refused(
     assert night["start"] == "2027-01-15T21:00:00+00:00"
 
 
+# --- keep_apart (ADR-0008, amendment 2027-01-01) ----------------------------
+
+
+async def _not_same(
+    hass: HomeAssistant, entity_id: str = ALEX, uid: str = SERIES_UID
+) -> list[list[dict[str, str]]]:
+    events = (await _events(hass, entity_id))[entity_id]["events"]
+    return [e["not_same"] for e in events if e["uid"] == uid]
+
+
+async def test_keep_apart_from_a_foreign_event(
+    hass: HomeAssistant, loaded: None, hass_client
+) -> None:
+    """Stored by registry id, shown by entity id, whole series, twice is once."""
+    registry_id = _foreign_calendar(hass)
+    for _ in range(2):
+        await _call(
+            hass,
+            "keep_apart",
+            uid=SERIES_UID,
+            with_calendar=FAMILY,
+            with_uid=GOOGLE_UID,
+        )
+
+    assert [m.not_same for m in _stored(hass)] == [
+        [{"calendar": registry_id, "uid": GOOGLE_UID}]
+    ]
+    shown = [{"calendar": FAMILY, "uid": GOOGLE_UID}]
+    assert await _not_same(hass) == [shown] * 5
+    stored = _stored(hass)[0]
+    assert stored.event_type == "mowing"
+    assert stored.source is None
+    assert "x-other-app" in _file(hass).lower()
+
+    client = await hass_client()
+    response = await client.get(
+        f"/api/calendars/{ALEX}?start=2027-01-10T00:00:00Z&end=2027-01-20T00:00:00Z"
+    )
+    assert {json.dumps(e["not_same"]) for e in await response.json()} == {
+        json.dumps(shown)
+    }
+
+
+async def test_keep_apart_a_second_event_adds_an_entry(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    _foreign_calendar(hass)
+    for uid in (GOOGLE_UID, "other@google.com"):
+        await _call(
+            hass, "keep_apart", uid=SERIES_UID, with_calendar=FAMILY, with_uid=uid
+        )
+    assert [i["uid"] for i in (await _not_same(hass))[0]] == [
+        GOOGLE_UID,
+        "other@google.com",
+    ]
+
+
+async def test_keep_apart_a_renamed_foreign_calendar(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    _foreign_calendar(hass)
+    await _call(
+        hass, "keep_apart", uid=SERIES_UID, with_calendar=FAMILY, with_uid=GOOGLE_UID
+    )
+    er.async_get(hass).async_update_entity(FAMILY, new_entity_id="calendar.home")
+    assert (await _not_same(hass))[0] == [
+        {"calendar": "calendar.home", "uid": GOOGLE_UID}
+    ]
+    # The renamed entity is still the same pair.
+    await _call(
+        hass,
+        "keep_apart",
+        uid=SERIES_UID,
+        with_calendar="calendar.home",
+        with_uid=GOOGLE_UID,
+    )
+    assert len(_stored(hass)[0].not_same) == 1
+
+
+async def test_keep_apart_two_of_our_calendars_is_stored_once(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """In the named calendar only, and counts for both."""
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(hass, "keep_apart", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+
+    registry = er.async_get(hass)
+    assert registry.async_get(SAM)
+    assert await _not_same(hass) == [[{"calendar": SAM, "uid": sam}]] * 5
+    assert await _not_same(hass, SAM, sam) == [[]]
+    stored_sam = _stored(hass, SAM_ID)
+    assert [m.not_same for m in stored_sam] == [[]]
+    assert _stored(hass)[0].not_same == [
+        {"calendar": registry.async_get(SAM).id, "uid": sam}
+    ]
+
+    # The other way round changes nothing either.
+    before = (_file(hass), _stored(hass, SAM_ID))
+    await _call(
+        hass, "keep_apart", SAM, uid=sam, with_calendar=ALEX, with_uid=SERIES_UID
+    )
+    assert (_file(hass), _stored(hass, SAM_ID)) == before
+
+
+async def test_keep_apart_two_events_of_one_calendar(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    other = await _single(hass, ALEX, "Nap")
+    await _call(hass, "keep_apart", uid=SERIES_UID, with_calendar=ALEX, with_uid=other)
+    assert (await _not_same(hass, ALEX, SERIES_UID))[0] == [
+        {"calendar": ALEX, "uid": other}
+    ]
+
+
+async def test_keep_apart_refuses_linked_events(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    _foreign_calendar(hass)
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(
+        hass, "link_event", uid=SERIES_UID, with_calendar=FAMILY, with_uid=GOOGLE_UID
+    )
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+    before = (_file(hass), _stored(hass, SAM_ID))
+
+    for entity_id, data in (
+        (ALEX, {"uid": SERIES_UID, "with_calendar": FAMILY, "with_uid": GOOGLE_UID}),
+        (ALEX, {"uid": SERIES_UID, "with_calendar": SAM, "with_uid": sam}),
+        (SAM, {"uid": sam, "with_calendar": ALEX, "with_uid": SERIES_UID}),
+    ):
+        with pytest.raises(ServiceValidationError) as err:
+            await _call(hass, "keep_apart", entity_id, **data)
+        assert err.value.translation_key == "keep_apart_linked"
+    assert (_file(hass), _stored(hass, SAM_ID)) == before
+
+    # Another event of the same calendar is not linked.
+    await _call(
+        hass, "keep_apart", uid=SERIES_UID, with_calendar=FAMILY, with_uid="other"
+    )
+
+
+async def test_link_event_removes_the_entry(hass: HomeAssistant, loaded: None) -> None:
+    _foreign_calendar(hass)
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(
+        hass, "keep_apart", uid=SERIES_UID, with_calendar=FAMILY, with_uid=GOOGLE_UID
+    )
+    await _call(
+        hass, "keep_apart", uid=SERIES_UID, with_calendar=FAMILY, with_uid="other"
+    )
+    await _call(hass, "keep_apart", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+
+    await _call(
+        hass,
+        "link_event",
+        uid=SERIES_UID,
+        recurrence_id="20270112T090000",
+        with_calendar=FAMILY,
+        with_uid=GOOGLE_UID,
+    )
+    assert {i["uid"] for i in (await _not_same(hass))[0]} == {"other", sam}
+
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+    assert [i["uid"] for i in (await _not_same(hass))[0]] == ["other"]
+    assert all(m.not_same == _stored(hass)[0].not_same for m in _stored(hass))
+
+    # Unlinking does not bring the entry back.
+    await _call(hass, "unlink_event", uid=SERIES_UID)
+    assert [i["uid"] for i in (await _not_same(hass))[0]] == ["other"]
+
+
+async def test_link_event_removes_an_entry_stored_in_the_other_calendar(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    sam = await _single(hass, SAM, "Sleepover")
+    await _call(
+        hass, "keep_apart", SAM, uid=sam, with_calendar=ALEX, with_uid=SERIES_UID
+    )
+    assert (await _not_same(hass, SAM, sam))[0]
+
+    await _call(hass, "link_event", uid=SERIES_UID, with_calendar=SAM, with_uid=sam)
+    assert await _not_same(hass, SAM, sam) == [[]]
+
+
+async def test_keep_apart_refuses_what_does_not_exist(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    _foreign_calendar(hass)
+    before = _file(hass)
+    for data, key in (
+        (
+            {"uid": "no-such", "with_calendar": FAMILY, "with_uid": "x"},
+            "event_not_found",
+        ),
+        ({"uid": SERIES_UID, "with_calendar": SAM, "with_uid": "x"}, "event_not_found"),
+        (
+            {"uid": SERIES_UID, "with_calendar": "calendar.nowhere", "with_uid": "x"},
+            "unknown_calendar",
+        ),
+        (
+            {"uid": SERIES_UID, "with_calendar": ALEX, "with_uid": SERIES_UID},
+            "link_to_itself",
+        ),
+    ):
+        with pytest.raises(ServiceValidationError) as err:
+            await _call(hass, "keep_apart", **data)
+        assert err.value.translation_key == key
+    assert _file(hass) == before
+
+
+async def test_keep_apart_needs_the_rights_of_link_event(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    _foreign_calendar(hass)
+    sam = await _single(hass, SAM, "Sleepover")
+    before = _file(hass)
+    user = MockUser().add_to_hass(hass)
+    user.mock_policy({"entities": {"entity_ids": {ALEX: True}}})
+    for other, uid in ((SAM, sam), (FAMILY, GOOGLE_UID)):
+        with pytest.raises(Unauthorized):
+            await _call_as(
+                hass,
+                user.id,
+                "keep_apart",
+                uid=SERIES_UID,
+                with_calendar=other,
+                with_uid=uid,
+            )
+    assert _file(hass) == before
+
+    user.mock_policy(
+        {
+            "entities": {
+                "entity_ids": {ALEX: True, SAM: {"read": True}, FAMILY: {"read": True}}
+            }
+        }
+    )
+    with pytest.raises(Unauthorized):
+        await _call_as(
+            hass, user.id, "keep_apart", uid=SERIES_UID, with_calendar=SAM, with_uid=sam
+        )
+    await _call_as(
+        hass,
+        user.id,
+        "keep_apart",
+        uid=SERIES_UID,
+        with_calendar=FAMILY,
+        with_uid=GOOGLE_UID,
+    )
+    assert _stored(hass)[0].not_same[0]["uid"] == GOOGLE_UID
+
+
+async def test_a_broken_not_same_is_ignored_and_kept_on_write(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    calendar = Calendar()
+    calendar.events.append(
+        Event(
+            uid="broken",
+            summary="Mow",
+            start=datetime.datetime(2027, 1, 11, 9, 0),
+            end=datetime.datetime(2027, 1, 11, 10, 0),
+            extras=[
+                ExtraProperty(
+                    name=METADATA_PROPERTY,
+                    value='{"v":1,"type":"mowing","fields":{},"not_same":"broken"}',
+                )
+            ],
+        )
+    )
+    Path(hass.config.path(".storage", f"cunning_plan.{ALEX_ID}.ics")).write_text(
+        IcsCalendarStream.calendar_to_ics(calendar), encoding="utf-8"
+    )
+    await hass.config_entries.async_reload(
+        hass.config_entries.async_entries(DOMAIN)[0].entry_id
+    )
+    await hass.async_block_till_done()
+    assert await _not_same(hass, uid="broken") == [[]]
+
+    await _call(hass, "update_event", uid="broken", summary="Mow more")
+    [metadata] = _stored(hass)
+    assert metadata.event_type == "mowing"
+    assert metadata.unknown == {"not_same": "broken"}
+
+
 # --- translations ----------------------------------------------------------
 
 
@@ -1466,6 +1751,7 @@ def test_every_action_and_error_is_translated() -> None:
         *_RECORDING_SERVICES,
         "link_event",
         "unlink_event",
+        "keep_apart",
     ):
         assert name in strings["services"]
         assert (

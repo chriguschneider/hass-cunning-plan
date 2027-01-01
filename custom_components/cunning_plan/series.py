@@ -28,6 +28,7 @@ local time, like the store keeps them.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
@@ -508,9 +509,10 @@ def change_links(
             if not create:
                 return None
             metadata = Metadata()
-        before = (metadata.source, metadata.group)
+        before = copy.deepcopy((metadata.source, metadata.group, metadata.not_same))
         change(metadata)
-        if (metadata.source, metadata.group) == before and not create:
+        after = (metadata.source, metadata.group, metadata.not_same)
+        if after == before and not create:
             return None
         return replace_metadata(event.extras, metadata)
 
