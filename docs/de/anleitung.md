@@ -283,7 +283,16 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   mehrere. Jeder bekommt einen eigenen Termin mit gleichem Titel und gleichen
   Zeiten, darum erscheinen sie als einer.
 - **Was**: eine Kachel pro Terminart, die jeder gewählte Kalender erlaubt, und
-  darunter die Felder der Terminart.
+  darunter die Felder der Terminart. Administratoren sehen zusätzlich die
+  Kachel «Neue Terminart»: Name, Symbol und Farbe legen eine Terminart an,
+  ohne die Karte zu verlassen, mit dem eigenen Ablauf von Home Assistant. Die
+  Karte behält, was du eingegeben hast, wartet nach dem Neuladen, bis die
+  Kalender zurück sind, und wählt die neue Terminart. Dauert das 15 Sekunden,
+  sagt sie, dass die Terminart erstellt wurde und nach dem Neuladen der Seite
+  gewählt werden kann. Ein Kalender, der seine Terminarten einschränkt, erlaubt
+  die neue nicht; die Karte nennt ihn, die Einschränkung bleibt. Felder und
+  «gilt als erledigt, wenn er vorbei ist» stellst du auf der Seite der
+  Integration ein.
 - **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder
   gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
   Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser

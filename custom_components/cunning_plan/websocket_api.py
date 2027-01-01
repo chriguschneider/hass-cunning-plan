@@ -42,7 +42,9 @@ def ws_config(
 ) -> None:
     """Return the event types and the calendars the user may read."""
     types: dict[str, dict[str, Any]] = {}
+    entry_id: str | None = None
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        entry_id = entry.entry_id
         for key, data in entry.runtime_data.types.items():
             types[key] = _type_config(key, data)
 
@@ -62,7 +64,12 @@ def ws_config(
             "control": permissions.check_entity(entity_id, POLICY_CONTROL),
         }
 
-    connection.send_result(msg["id"], {"types": types, "calendars": calendars})
+    result: dict[str, Any] = {"types": types, "calendars": calendars}
+    # The subentry flow the card starts for "New type" is admin-only in Home
+    # Assistant (docs/upstream.md); others do not get the id at all.
+    if entry_id and connection.user.is_admin:
+        result["entry_id"] = entry_id
+    connection.send_result(msg["id"], result)
 
 
 def _type_config(key: str, data: Any) -> dict[str, Any]:

@@ -176,6 +176,17 @@ export const TEXTS = {
     error_who: 'Choose who the event is for.',
     error_what: 'Choose a type or enter a title.',
     not_linked: 'Created in {calendar}, but not linked with {source}: {error}',
+    newtype_tile: 'New type',
+    newtype_name: 'Name',
+    newtype_icon: 'Icon (for example mdi:flower)',
+    newtype_color: 'Color',
+    newtype_create: 'Create type',
+    newtype_hint: 'Fields and "counts as done when it is over" are set on the integration page.',
+    newtype_waiting: 'Creating the type and reloading the calendars…',
+    error_type_name: 'Enter a name for the type.',
+    newtype_failed: 'The type could not be created: {error}',
+    newtype_timeout: 'The type "{name}" was created. Choose it after reloading the page.',
+    newtype_not_allowed: 'The type "{name}" was created, but {calendars} does not allow it. The limit of the calendar is unchanged.',
   },
   de: {
     planned: 'Geplant',
@@ -303,6 +314,17 @@ export const TEXTS = {
     error_who: 'Wähle, für wen der Termin ist.',
     error_what: 'Wähle eine Terminart oder gib einen Titel ein.',
     not_linked: 'In {calendar} erstellt, aber nicht mit {source} verknüpft: {error}',
+    newtype_tile: 'Neue Terminart',
+    newtype_name: 'Name',
+    newtype_icon: 'Symbol (zum Beispiel mdi:flower)',
+    newtype_color: 'Farbe',
+    newtype_create: 'Terminart erstellen',
+    newtype_hint: 'Felder und "gilt als erledigt, wenn er vorbei ist" stellst du auf der Seite der Integration ein.',
+    newtype_waiting: 'Die Terminart wird erstellt und die Kalender werden neu geladen…',
+    error_type_name: 'Gib einen Namen für die Terminart ein.',
+    newtype_failed: 'Die Terminart konnte nicht erstellt werden: {error}',
+    newtype_timeout: 'Die Terminart "{name}" wurde erstellt. Wähle sie nach dem Neuladen der Seite.',
+    newtype_not_allowed: 'Die Terminart "{name}" wurde erstellt, aber {calendars} erlaubt sie nicht. Die Einschränkung des Kalenders bleibt unverändert.',
   },
 };
 
@@ -3668,11 +3690,21 @@ export function newQuick(calendars, ctx, start, hidden = new Set()) {
     source: null,
     busy: false,
     error: '',
+    note: '',
+    newType: null,
   };
 }
 
 // Acts that change only a text the input already shows: no redraw.
-export const QUICK_TEXT_ACTS = new Set(['summary', 'location', 'description', 'field-text']);
+export const QUICK_TEXT_ACTS = new Set([
+  'summary',
+  'location',
+  'description',
+  'field-text',
+  'nt-name',
+  'nt-icon',
+  'nt-color',
+]);
 
 /**
  * The quick event after one change (`act`, `value`, and `key` for a field).
@@ -3756,6 +3788,18 @@ export function quickChange(previous, { act, value, key }, ctx) {
     case 'location':
     case 'description':
       quick[act] = value ?? '';
+      break;
+    case 'nt-open':
+      quick.note = '';
+      quick.newType = quick.newType ?? { name: '', icon: '', color: '', flowId: null, busy: false, error: '' };
+      break;
+    case 'nt-cancel':
+      quick.newType = null;
+      break;
+    case 'nt-name':
+    case 'nt-icon':
+    case 'nt-color':
+      if (quick.newType) quick.newType = { ...quick.newType, [act.slice(3)]: value ?? '' };
       break;
     case 'more':
       quick.more = !quick.more;
@@ -3891,6 +3935,102 @@ export function quickResultText(result, total, ctx) {
   return lines.join('\n');
 }
 
+// --- New type from the card (issue #67) ------------------------------------
+// Home Assistant's own subentry flow, which needs an administrator
+// (docs/upstream.md): the card starts it and sends name, icon and color. The
+// integration reloads afterwards, so the card waits until the calendars are
+// back. Fields and "counts as done" stay on the integration page.
+
+export const TYPE_FLOW_PATH = 'config/config_entries/subentries/flow';
+export const TYPE_WAIT_MS = 15000;
+export const TYPE_POLL_MS = 1000;
+
+/** Whether the "New type" tile is offered: an administrator, and the entry id of cunning_plan/config. */
+export function canCreateType(ctx) {
+  return Boolean(ctx.hass?.user?.is_admin && ctx.entryId);
+}
+
+export const NEW_TYPE_COLOR = '#3f51b5';
+
+function hexToRgb(hex) {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '');
+  return match ? match.slice(1).map((part) => parseInt(part, 16)) : null;
+}
+
+/** The input of the flow's form, or null without a name. A color left alone is not sent. */
+export function typeFlowInput(newType) {
+  const name = clean(newType.name);
+  if (!name) return null;
+  const input = { name };
+  const icon = clean(newType.icon);
+  if (icon) input.icon = icon;
+  const rgb = newType.color ? hexToRgb(newType.color) : null;
+  if (rgb) input.color = rgb;
+  return input;
+}
+
+function apiErrorText(error, lang) {
+  return errorText(error?.body?.message ? { message: error.body.message } : error, lang);
+}
+
+/**
+ * Start the flow (unless `flowId` continues one) and send the input. `api` is
+ * hass.callApi. Returns `{status: 'created'}`, `{status: 'form', flowId, error}`
+ * when the flow refused the input (it stays open for another try) or
+ * `{status: 'error', error}`.
+ */
+export async function runTypeFlow(api, entryId, input, flowId = null, lang = 'en') {
+  try {
+    let id = flowId;
+    if (!id) {
+      const start = await api('POST', TYPE_FLOW_PATH, { handler: [entryId, 'event_type'] });
+      if (start?.type !== 'form' || !start.flow_id) throw new Error(start?.reason ?? '');
+      id = start.flow_id;
+    }
+    const result = await api('POST', `${TYPE_FLOW_PATH}/${id}`, input);
+    if (result?.type === 'create_entry') return { status: 'created' };
+    if (result?.type === 'form') {
+      const errors = Object.values(result.errors ?? {});
+      return { status: 'form', flowId: id, error: errors.join(', ') || t(lang, 'error_unknown') };
+    }
+    return { status: 'error', error: result?.reason ?? t(lang, 'error_unknown') };
+  } catch (error) {
+    return { status: 'error', error: apiErrorText(error, lang) };
+  }
+}
+
+/**
+ * Poll cunning_plan/config (`send`) until a type that is not in `known`
+ * shows up and the `calendars` are back, since the reload takes them away for
+ * a moment. Returns `{key, setup}`, or null after `timeout` ms.
+ */
+export async function waitForType(
+  send,
+  known,
+  calendars,
+  { timeout = TYPE_WAIT_MS, interval = TYPE_POLL_MS, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), now = () => Date.now() } = {},
+) {
+  const until = now() + timeout;
+  for (;;) {
+    try {
+      const setup = await send({ type: `${DOMAIN}/config` });
+      const key = Object.keys(setup?.types ?? {}).find((name) => !known.has(name));
+      if (key && calendars.every((id) => id in (setup.calendars ?? {}))) return { key, setup };
+    } catch {
+      // The reload may cut the command off; ask again.
+    }
+    if (now() + interval >= until) return null;
+    await sleep(interval);
+  }
+}
+
+/** Names of the chosen calendars that limit their types and leave `key` out. */
+export function calendarsWithout(quick, key, ctx) {
+  return quick.chosen
+    .filter((id) => !calendarTypes(id, ctx).includes(key))
+    .map((id) => ctx.looks?.[id]?.name || calendarName(id, ctx));
+}
+
 // A floating local time as a Date whose UTC reading is that time, for Intl.
 function floatingDate(local) {
   return new Date(Date.UTC(...localParts(local)));
@@ -3933,8 +4073,13 @@ export function quickModel(quick, ctx) {
     fixed = t(lang, 'times_from', { calendar: calendarName(source.entity, ctx), range });
   }
   return {
-    busy: quick.busy,
+    busy: quick.busy || Boolean(quick.newType?.busy),
     error: quick.error,
+    note: quick.note ?? '',
+    canCreateType: canCreateType(ctx),
+    newType: quick.newType
+      ? { ...quick.newType, color: quick.newType.color || NEW_TYPE_COLOR, colorSet: Boolean(quick.newType.color) }
+      : null,
     who:
       quick.calendars.length > 1
         ? quick.calendars.map((entity) => {
@@ -4102,7 +4247,9 @@ export function renderQuick(doc, model, ctx) {
     box.appendChild(who);
   }
 
-  if (model.types.length) {
+  if (model.note) box.appendChild(el(doc, 'div', 'message', model.note));
+
+  if (model.types.length || model.canCreateType) {
     const what = quickSection(doc, t(lang, 'quick_what'), 'quick-what');
     const tiles = el(doc, 'div', 'quick-tiles');
     tiles.setAttribute('role', 'group');
@@ -4116,7 +4263,41 @@ export function renderQuick(doc, model, ctx) {
       tile.appendChild(el(doc, 'span', 'quick-name', type.name));
       tiles.appendChild(tile);
     }
+    if (model.canCreateType) {
+      const tile = quickButton(doc, 'nt-open', undefined, undefined, 'quick-tile quick-new-type');
+      tile.setAttribute('aria-pressed', String(Boolean(model.newType)));
+      const glyph = el(doc, 'ha-icon');
+      glyph.setAttribute('icon', 'mdi:plus');
+      tile.appendChild(glyph);
+      tile.appendChild(el(doc, 'span', 'quick-name', t(lang, 'newtype_tile')));
+      tiles.appendChild(tile);
+    }
     what.appendChild(tiles);
+    if (model.canCreateType && model.newType) {
+      const form = el(doc, 'div', 'quick-section quick-newtype');
+      form.setAttribute('role', 'group');
+      form.setAttribute('aria-label', t(lang, 'newtype_tile'));
+      const nt = model.newType;
+      if (nt.error) {
+        const error = el(doc, 'div', 'error', nt.error);
+        error.setAttribute('role', 'alert');
+        form.appendChild(error);
+      }
+      form.appendChild(labelled(doc, t(lang, 'newtype_name'), quickInput(doc, 'nt-name', 'text', nt.name, t(lang, 'newtype_name'))));
+      form.appendChild(labelled(doc, t(lang, 'newtype_icon'), quickInput(doc, 'nt-icon', 'text', nt.icon, t(lang, 'newtype_icon'))));
+      form.appendChild(labelled(doc, t(lang, 'newtype_color'), quickInput(doc, 'nt-color', 'color', nt.color, t(lang, 'newtype_color'))));
+      form.appendChild(el(doc, 'div', 'message', t(lang, 'newtype_hint')));
+      if (nt.busy) {
+        const waiting = el(doc, 'div', 'message', t(lang, 'newtype_waiting'));
+        waiting.setAttribute('aria-live', 'polite');
+        form.appendChild(waiting);
+      }
+      const row = el(doc, 'div', 'quick-chips');
+      row.appendChild(quickButton(doc, 'nt-save', undefined, t(lang, 'newtype_create'), 'quick-save'));
+      row.appendChild(quickButton(doc, 'nt-cancel', undefined, t(lang, 'cancel')));
+      form.appendChild(row);
+      what.appendChild(form);
+    }
     for (const field of model.fields) {
       const control = field.options
         ? quickSelect(doc, 'field', field.options, field.value, field.name, field.key, true)
@@ -4788,6 +4969,7 @@ export class CunningPlanCard extends Base {
     if (seq !== this._seq) return;
     this._types = setup.types ?? {};
     this._calendars = setup.calendars ?? {};
+    this._entryId = setup.entry_id ?? null;
     this._window = span;
     this._errors = results.filter((r) => r.error).map((r) => r.entity);
     const wanted = new Set(config.types);
@@ -5280,6 +5462,7 @@ export class CunningPlanCard extends Base {
       looks: this._looks ?? {},
       only: this._config?.types ?? [],
       events: this._events ?? [],
+      entryId: this._entryId ?? null,
     };
     ctx.offers = takeOverOffers(this._visible ?? [], ctx);
     return ctx;
@@ -5307,8 +5490,69 @@ export class CunningPlanCard extends Base {
     this._render();
   }
 
+  /** Close a flow the user refused or left, so Home Assistant does not keep it open. */
+  _abortTypeFlow(quick) {
+    const flowId = quick?.newType?.flowId;
+    if (!flowId) return;
+    quick.newType.flowId = null;
+    this._hass.callApi('DELETE', `${TYPE_FLOW_PATH}/${flowId}`).catch(() => {});
+  }
+
+  /** Create the type with the subentry flow, wait for the reload, choose the type. */
+  async _createType() {
+    const quick = this._quick;
+    const nt = quick?.newType;
+    if (!nt || nt.busy || !this._entryId) return;
+    const ctx = this._quickContext();
+    const show = (changes, extra = {}) => {
+      Object.assign(quick, extra, { newType: changes && { ...quick.newType, ...changes }, rev: quick.rev + 1 });
+      this._render();
+    };
+    const input = typeFlowInput(nt);
+    if (!input) {
+      show({ error: t(ctx.lang, 'error_type_name') });
+      return;
+    }
+    const known = new Set(Object.keys(this._types ?? {}));
+    show({ busy: true, error: '' });
+    const flow = await runTypeFlow(
+      (method, path, body) => this._hass.callApi(method, path, body),
+      this._entryId,
+      input,
+      nt.flowId,
+      ctx.lang,
+    );
+    if (this._quick !== quick) return;
+    if (flow.status !== 'created') {
+      show({
+        busy: false,
+        flowId: flow.flowId ?? null,
+        error: flow.status === 'form' ? flow.error : t(ctx.lang, 'newtype_failed', { error: flow.error }),
+      });
+      return;
+    }
+    const found = await waitForType((message) => this._hass.callWS(message), known, quick.calendars.filter((id) => id in (this._calendars ?? {})));
+    if (this._quick !== quick) return;
+    if (!found) {
+      show(null, { note: t(ctx.lang, 'newtype_timeout', { name: input.name }) });
+      return;
+    }
+    this._types = found.setup.types ?? {};
+    this._calendars = found.setup.calendars ?? {};
+    this._entryId = found.setup.entry_id ?? this._entryId;
+    const after = this._quickContext();
+    const blocked = calendarsWithout(quick, found.key, after);
+    if (blocked.length) {
+      show(null, { note: t(after.lang, 'newtype_not_allowed', { name: input.name, calendars: blocked.join(', ') }) });
+      return;
+    }
+    this._quick = { ...quickChange(quick, { act: 'type', value: found.key }, after), newType: null, rev: quick.rev + 1 };
+    this._render();
+  }
+
   _closeQuick() {
     if (!this._quick) return;
+    this._abortTypeFlow(this._quick);
     this._quick = null;
     this._quickDrawn = null;
     this._render();
@@ -5334,6 +5578,11 @@ export class CunningPlanCard extends Base {
       this._saveQuick();
       return;
     }
+    if (act === 'nt-save') {
+      this._createType();
+      return;
+    }
+    if (act === 'nt-cancel') this._abortTypeFlow(quick);
     const value = control ? node.value : node.getAttribute('data-value');
     const next = quickChange(quick, { act, value, key: node.getAttribute('data-key') }, this._quickContext());
     next.rev = quick.rev + (QUICK_TEXT_ACTS.has(act) ? 0 : 1);
