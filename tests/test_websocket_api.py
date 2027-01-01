@@ -281,6 +281,7 @@ async def test_settings_default(
         "no_humor": False,
         "sidebar": True,
         "replace_calendar": False,
+        "setup": {"done": True, "step": 1, "left_out": []},
         "can_edit": True,
         "can_edit_access": True,
     }
@@ -338,6 +339,7 @@ async def test_an_administrator_saves_both(
         "no_humor": False,
         "sidebar": True,
         "replace_calendar": False,
+        "setup": {"done": True, "step": 1, "left_out": []},
         "can_edit": True,
         "can_edit_access": True,
     }

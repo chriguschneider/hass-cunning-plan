@@ -41,6 +41,9 @@ from .const import (
     CONF_PRESENCE,
     CONF_REPLACE_CALENDAR,
     CONF_SETTINGS_ACCESS,
+    CONF_SETUP_DONE,
+    CONF_SETUP_LEFT_OUT,
+    CONF_SETUP_STEP,
     CONF_SHOWN,
     CONF_SIDEBAR,
     CONF_SIDEBAR_TITLE,
@@ -53,6 +56,8 @@ from .const import (
     FIRST_TABS,
     SETTINGS_ACCESS,
     SETTINGS_ACCESS_EVERYONE,
+    SETUP_LEFT_OUT_STEPS,
+    SETUP_STEPS,
     SUBENTRY_CALENDAR,
     SUBENTRY_EVENT_TYPE,
 )
@@ -70,6 +75,8 @@ WS_SETTINGS_SAVE = f"{DOMAIN}/settings/save"
 WS_SETTINGS_CALENDARS = f"{DOMAIN}/settings/calendars"
 WS_TYPE_SAVE = f"{DOMAIN}/type/save"
 WS_CALENDAR_SAVE = f"{DOMAIN}/calendar/save"
+WS_SETUP_SAVE = f"{DOMAIN}/setup/save"
+WS_SETUP_CREATE = f"{DOMAIN}/setup/create"
 
 # Error codes of cunning_plan/type/save, next to the dialogs' error keys.
 ERR_UNKNOWN_TYPE = "unknown_type"
@@ -77,6 +84,16 @@ ERR_UNKNOWN_CALENDAR = "unknown_calendar"
 ERR_UNKNOWN_PERSON = "unknown_person"
 
 _COLOR = vol.All(str, vol.Match(r"^#[0-9a-fA-F]{6}$"))
+
+_FIELD_ROW = vol.Schema(
+    {
+        # Empty on a new row: the key is generated from the name.
+        vol.Optional(CONF_KEY): vol.Any(None, str),
+        vol.Required(CONF_NAME): str,
+        vol.Required(CONF_KIND): vol.In(FIELD_KINDS),
+        vol.Optional(CONF_OPTIONS): [str],
+    }
+)
 
 _LOOKS = (CONF_PERSON, CONF_COLOR, CONF_ICON, CONF_NAME)
 
@@ -93,6 +110,8 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings_calendars)
     websocket_api.async_register_command(hass, ws_type_save)
     websocket_api.async_register_command(hass, ws_calendar_save)
+    websocket_api.async_register_command(hass, ws_setup_save)
+    websocket_api.async_register_command(hass, ws_setup_create)
 
 
 def _choice(options: Mapping[str, Any], key: str, allowed: list[str]) -> str:
@@ -142,7 +161,8 @@ def _settings(hass: HomeAssistant, entry: ConfigEntry, user: User) -> dict[str, 
         CONF_REPLACE_CALENDAR: bool(
             options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR)
         ),
-        "can_edit":may_edit_settings(hass, entry, user),
+        "setup": _setup_state(options),
+        "can_edit": may_edit_settings(hass, entry, user),
         # Who may change settings is itself for administrators only.
         "can_edit_access": user.is_admin,
     }
@@ -481,17 +501,7 @@ def ws_settings_save(
         vol.Optional(CONF_PRESENCE): vol.Any(
             None, vol.In(sorted(TYPE_PRESENCE_VALUES))
         ),
-        vol.Optional(CONF_FIELDS): [
-            vol.Schema(
-                {
-                    # Empty on a new row: the key is generated from the name.
-                    vol.Optional(CONF_KEY): vol.Any(None, str),
-                    vol.Required(CONF_NAME): str,
-                    vol.Required(CONF_KIND): vol.In(FIELD_KINDS),
-                    vol.Optional(CONF_OPTIONS): [str],
-                }
-            )
-        ],
+        vol.Optional(CONF_FIELDS): [_FIELD_ROW],
         vol.Optional("allow_in"): [str],
     }
 )
@@ -775,6 +785,218 @@ def ws_calendar_save(
         runtime.reloading = held
     connection.send_result(msg["id"], {"subentry_id": subentry.subentry_id})
     if changed and not held:
+        runtime.reloading = True
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SETUP_SAVE,
+        vol.Optional("done"): bool,
+        vol.Optional("step"): vol.All(int, vol.Range(min=1, max=SETUP_STEPS)),
+        vol.Optional("left_out"): [
+            vol.All(int, vol.Range(min=1, max=SETUP_LEFT_OUT_STEPS))
+        ],
+    }
+)
+@callback
+def ws_setup_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store where the setup stands and answer with the settings (#195).
+
+    Administrators only, whatever ``settings_access`` says.
+    """
+    if (entry := _loaded_entry(hass)) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
+        )
+        return
+    user = connection.user
+    if not user.is_admin:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
+        )
+        return
+    options = dict(entry.options)
+    if "done" in msg:
+        options[CONF_SETUP_DONE] = msg["done"]
+    if "step" in msg:
+        options[CONF_SETUP_STEP] = msg["step"]
+    if "left_out" in msg:
+        options[CONF_SETUP_LEFT_OUT] = sorted(set(msg["left_out"]))
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"], _settings(hass, entry, user))
+
+
+def _setup_state(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Where the setup stands; unknown stored values fall back to the default."""
+
+    def whole(value: Any, low: int, high: int) -> bool:
+        return (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and (low <= value <= high)
+        )
+
+    step = options.get(CONF_SETUP_STEP)
+    left_out = options.get(CONF_SETUP_LEFT_OUT)
+    return {
+        # A missing value means done: installations from before never see
+        # the first start.
+        "done": options.get(CONF_SETUP_DONE) is not False,
+        "step": step if whole(step, 1, SETUP_STEPS) else 1,
+        "left_out": (
+            sorted({n for n in left_out if whole(n, 1, SETUP_LEFT_OUT_STEPS)})
+            if isinstance(left_out, list)
+            else []
+        ),
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SETUP_CREATE,
+        vol.Optional("calendars"): [
+            vol.Schema(
+                {
+                    vol.Required(CONF_NAME): vol.All(str, vol.Strip, vol.Length(min=1)),
+                    vol.Optional(CONF_PERSON): vol.Any(None, str),
+                    vol.Optional(CONF_COLOR): vol.Any(None, _COLOR),
+                }
+            )
+        ],
+        vol.Optional("types"): [
+            vol.Schema(
+                {
+                    vol.Required(CONF_NAME): vol.All(str, vol.Strip, vol.Length(min=1)),
+                    vol.Optional(CONF_ICON): vol.Any(None, str),
+                    vol.Optional(CONF_COLOR): vol.Any(None, _COLOR),
+                    vol.Optional(CONF_DAILY_ROUTINE): bool,
+                    vol.Optional(CONF_PRESENCE): vol.Any(
+                        None, vol.In(sorted(TYPE_PRESENCE_VALUES))
+                    ),
+                    vol.Optional(CONF_FIELDS): [_FIELD_ROW],
+                }
+            )
+        ],
+    }
+)
+@callback
+def ws_setup_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create several calendars and event types in one go (#195).
+
+    Administrators only. Everything is checked before anything is stored.
+    What is already there is skipped, so going through the steps again
+    loses and doubles nothing. The entry reloads once, after the answer.
+    """
+    if (entry := _loaded_entry(hass)) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
+        )
+        return
+    if not connection.user.is_admin:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
+        )
+        return
+
+    calendar_rows: list[dict[str, Any]] = []
+    for row in msg.get("calendars") or []:
+        data, error = calendar_data(row)
+        if error:
+            connection.send_error(msg["id"], error, f"Calendar refused: {error}")
+            return
+        if (person := data.get(CONF_PERSON)) and (
+            person.split(".", 1)[0] != "person" or hass.states.get(person) is None
+        ):
+            connection.send_error(
+                msg["id"], ERR_UNKNOWN_PERSON, f"Unknown person: {person}"
+            )
+            return
+        calendar_rows.append(data)
+    type_rows: list[dict[str, Any]] = []
+    for row in msg.get("types") or []:
+        data, error = event_type_data(row)
+        if error:
+            connection.send_error(msg["id"], error, f"Type refused: {error}")
+            return
+        type_rows.append(data)
+
+    own = [
+        sub.data
+        for sub in entry.subentries.values()
+        if sub.subentry_type == SUBENTRY_CALENDAR
+    ]
+    people = {data.get(CONF_PERSON) for data in own if data.get(CONF_PERSON)}
+    names = {
+        (data.get(CONF_NAME) or "").casefold()
+        for data in own
+        if not data.get(CONF_PERSON)
+    }
+    type_subs = [
+        sub
+        for sub in entry.subentries.values()
+        if sub.subentry_type == SUBENTRY_EVENT_TYPE
+    ]
+    type_keys = {sub.data.get(CONF_KEY) for sub in type_subs}
+    type_names = {(sub.data.get(CONF_NAME) or "").casefold() for sub in type_subs}
+
+    runtime = entry.runtime_data
+    held = runtime.reloading
+    # Each add starts the update listener at once; it must not reload
+    # before the last one is stored.
+    runtime.reloading = True
+    created_calendars: list[str] = []
+    created_types: list[str] = []
+    try:
+        for data in calendar_rows:
+            person = data.get(CONF_PERSON)
+            name = data[CONF_NAME].casefold()
+            if person:
+                if person in people:
+                    continue
+                people.add(person)
+            else:
+                if name in names:
+                    continue
+                names.add(name)
+            subentry = ConfigSubentry(
+                data=MappingProxyType(data),
+                subentry_type=SUBENTRY_CALENDAR,
+                title=data[CONF_NAME],
+                unique_id=None,
+            )
+            if hass.config_entries.async_add_subentry(entry, subentry):
+                created_calendars.append(subentry.subentry_id)
+        for data in type_rows:
+            if (name := data[CONF_NAME].casefold()) in type_names:
+                continue
+            type_names.add(name)
+            key = unique_key(data[CONF_NAME], type_keys, "type")
+            type_keys.add(key)
+            if hass.config_entries.async_add_subentry(
+                entry,
+                ConfigSubentry(
+                    data=MappingProxyType({CONF_KEY: key, **data}),
+                    subentry_type=SUBENTRY_EVENT_TYPE,
+                    title=data[CONF_NAME],
+                    unique_id=None,
+                ),
+            ):
+                created_types.append(key)
+    finally:
+        runtime.reloading = held
+    connection.send_result(
+        msg["id"], {"calendars": created_calendars, "types": created_types}
+    )
+    if (created_calendars or created_types) and not held:
         runtime.reloading = True
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
