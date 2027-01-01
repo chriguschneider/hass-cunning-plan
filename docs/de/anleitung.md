@@ -263,21 +263,29 @@ Kalender. Sonst, auch in einer Karte mit einem Kalender, öffnet er sich als
 Blatt von unten. Escape, der Zurück-Knopf und Antippen neben dem Blatt
 schliessen ihn. Von oben nach unten, was leer ist, fehlt:
 
-- Titel mit dem Symbol der Terminart, Datum und Zeit, in der Farbe des
-  Termins.
+- Titel mit dem Symbol der Terminart, Datum und Zeit in einem Block, gemalt
+  wie der Termin im Kalender: Bänder bei mehreren Personen, eine Umrandung,
+  solange er geplant ist, gefüllt, sobald er stattgefunden hat. Ein Termin
+  eines fremden Kalenders allein nennt seinen Kalender unter der Zeit.
 - Ein übersprungener Termin sagt das mit seinem Grund ganz oben; bei
   mehreren Personen nur, wenn alle ihn übersprungen haben.
 - Weichen die tatsächlichen Zeiten 5 Minuten oder mehr vom Plan ab: beide,
   der Unterschied in Worten und zwei Balken auf einer Skala.
 - Was alle Personen teilen, einmal: Wiederholung, Ort, Felder, Beschreibung
-  und Stand. `http://`- und `https://`-Adressen in Ort, Beschreibung und
+  und Stand. Eine übersprungene Person zählt für den Stand der anderen nicht.
+  `http://`- und `https://`-Adressen in Ort, Beschreibung und
   Textfeldern sind Links, die in einem neuen Tab öffnen; lange werden in der
   Anzeige gekürzt.
 - Bei mehreren Personen eine Zeile pro Person mit Bild, Name und nur dem,
-  was von den anderen abweicht (eigener Titel, geplante Zeit, erstes
-  abweichendes Feld). Eine übersprungene Person hat den Chip
-  "Übersprungen". Antippen der Zeile zeigt den Rest, den Grund und
-  "Bearbeiten" (und "Überspringen rückgängig") für diese Person allein.
+  was von den anderen abweicht (eigener Titel, geplante Zeit, Felder,
+  Beschreibung). Geschlossen zeigt die Zeile das Erste davon in einer Zeile
+  (bei einem Text aus mehreren Zeilen dessen erste Zeile). Eine
+  übersprungene Person hat den Chip "Übersprungen". Antippen der Zeile zeigt
+  alles mit Bezeichnung, vollem Text, Zeilenumbrüchen und Links, den Grund
+  und "Bearbeiten" (und "Überspringen rückgängig") für diese Person allein.
+- Ein fremder Termin, mit dem der Termin einer Person verknüpft ist, wird
+  nicht verglichen: Seine Zeile zeigt seinen eigenen Titel, wenn er abweicht,
+  und "Verknüpft mit …", und öffnet sich nur für eine eigene Beschreibung.
 - Verknüpfungen: "Verknüpft mit …" mit "Verknüpfung lösen". Hat ein anderer
   gezeigter Kalender einen Termin zur genau gleichen geplanten Zeit unter
   einem anderen Titel und ist keiner der beiden verknüpft, fragt die Karte

@@ -300,18 +300,27 @@ also in a card with one calendar, it opens as a sheet from below. Escape,
 the back button and a tap beside the sheet close it. From top to bottom,
 leaving out what is empty:
 
-- Title with the type's icon, date and time, in the event's color.
+- Title with the type's icon, date and time in a block painted like the
+  event in the calendar: bands with several people, an outline while
+  planned, filled once it has happened. An event of a foreign calendar on
+  its own names its calendar below the time.
 - A skipped event says so with its reason at the very top; with several
   people only if all of them skipped it.
 - If the actual times differ from the plan by 5 minutes or more: both, the
   difference in words and two bars on one scale.
 - What all people share, once: repetition, place, fields, description and
-  state. `http://` and `https://` addresses in place, description and text
+  state. A skipped person does not count for the state of the others.
+  `http://` and `https://` addresses in place, description and text
   fields are links that open in a new tab; long ones are cut in the display.
 - With several people, a row per person with picture, name and only what
-  differs from the others (own title, planned time, first differing field).
-  A skipped person has a "Skipped" chip. Tapping the row shows the rest, the
+  differs from the others (own title, planned time, fields, description).
+  Closed, the row shows the first of it in one line (of a text of several
+  lines its first line). A skipped person has a "Skipped" chip. Tapping the
+  row shows all of it with label, full text, line breaks and links, the
   reason, and "Edit" (and "Undo skip") for this person alone.
+- A foreign event that a person's event is linked with is not compared: its
+  row shows its own title if it differs and "Linked with …", and opens only
+  for a description of its own.
 - Links: "Linked with …" with "Unlink". If another shown calendar has an
   event at exactly the same planned time under another title and neither is
   linked, the card asks "Same event?" and offers "Link them"; an occurrence

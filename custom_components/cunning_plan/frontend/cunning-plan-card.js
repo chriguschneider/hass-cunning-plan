@@ -2571,7 +2571,13 @@ function entriesOf(event, ctx) {
   const state = progressState(event, ctx.now, type.def);
   // Skipped is said at the top or as a chip, not once more as a state.
   if (state && state !== 'skipped') {
-    entries.push({ key: 'state', label: t(lang, 'details_state'), value: t(lang, state), typedOnly: true });
+    entries.push({
+      key: 'state',
+      label: t(lang, 'details_state'),
+      value: t(lang, state),
+      typedOnly: true,
+      activeOnly: true,
+    });
   }
   return entries;
 }
@@ -2731,10 +2737,28 @@ function linksOf(members, ctx, several) {
 const entryText = (entry) => (entry.label ? `${entry.label}: ${entry.value}` : entry.value);
 
 /**
+ * The one line a closed person row shows of an entry (issue #96): label and
+ * value, or of a text of several lines only its first line, without label.
+ */
+export function entryLine(entry) {
+  const lines = String(entry.value ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length > 1) return lines[0];
+  return entryText(entry);
+}
+
+/**
  * Everything the opened event shows, as plain data. `state.expanded` holds the
  * entities of the person rows that are open. What all members share stands
- * once in `common`; each person's row has only what differs. With one member
- * there are no rows. What is empty is left out.
+ * once in `common`; each person's row has only what differs, and open it
+ * lists all of it (`more`). With one member there are no rows. What is empty
+ * is left out.
+ *
+ * Issue #96: the state is compared among the members that are not skipped;
+ * a foreign event that a typed one is linked with is not compared at all, its
+ * row says only its own title and the link, and opens for its own description.
  */
 export function eventDetails(event, ctx, state = {}) {
   const lang = ctx.lang;
@@ -2764,14 +2788,23 @@ export function eventDetails(event, ctx, state = {}) {
   }
 
   const lists = members.map((m) => entriesOf(m, ctx));
-  const keys = [...new Set(lists.flat().map((entry) => entry.key))];
+  // A foreign event a typed member is linked with follows that one: its
+  // repetition, description or missing fields make no difference.
+  const follows = members.map((m) => !typedIn(ctx, m) && isSourceOf(m, members));
+  const compared = members.map((m, i) => i).filter((i) => !follows[i]);
+  const keys = [...new Set(compared.flatMap((i) => lists[i]).map((entry) => entry.key))];
   const common = [];
   const differs = members.map(() => []);
   for (const key of keys) {
     const found = lists.map((list) => list.find((entry) => entry.key === key));
-    const first = found.find(Boolean);
-    // The state of a foreign calendar's event is unknown, not different.
-    const relevant = members.map((m, i) => i).filter((i) => !first.typedOnly || typedIn(ctx, members[i]));
+    const first = compared.map((i) => found[i]).find(Boolean);
+    // The state of a foreign calendar's event is unknown, not different; a
+    // skipped member has none, which does not make the others' differ.
+    const relevant = compared.filter(
+      (i) =>
+        (!first.typedOnly || typedIn(ctx, members[i])) &&
+        (!first.activeOnly || members[i].progress !== 'skipped'),
+    );
     const values = relevant.map((i) => found[i]?.value ?? '');
     if (values.every((value) => value === values[0])) {
       if (values[0]) common.push(first);
@@ -2785,12 +2818,31 @@ export function eventDetails(event, ctx, state = {}) {
     ? members.map((member, i) => {
         const look = ctx.looks?.[member.entity] ?? {};
         const items = [];
-        if (mergeTitle(member) !== mergeTitle(event) && member.summary) items.push({ value: member.summary, title: true });
-        if (!member.allDay && plannedKey(member) !== plannedKey(event)) {
-          const range = formatRange(member.plannedStart ?? member.start, member.plannedEnd ?? member.end, ctx);
-          items.push({ value: t(lang, 'planned_range', { range }) });
+        const ownTitle = mergeTitle(member) !== mergeTitle(event) && member.summary;
+        if (ownTitle) items.push({ value: member.summary, title: true });
+        let summary;
+        let more;
+        let openable = true;
+        if (follows[i]) {
+          const leaders = members.filter(
+            (other) => other.source?.calendar === member.entity && other.source?.uid === member.uid,
+          );
+          const names = [...new Set(leaders.map((other) => calendarName(other.entity, ctx)))].join(', ');
+          summary = [ownTitle ? member.summary : '', t(lang, 'linked_with', { calendar: names })]
+            .filter(Boolean)
+            .join(' · ');
+          const own = lists[i].filter((entry) => entry.key === 'description');
+          openable = own.length > 0;
+          more = [{ value: summary }, ...own];
+        } else {
+          if (!member.allDay && plannedKey(member) !== plannedKey(event)) {
+            const range = formatRange(member.plannedStart ?? member.start, member.plannedEnd ?? member.end, ctx);
+            items.push({ value: t(lang, 'planned_range', { range }) });
+          }
+          items.push(...differs[i]);
+          summary = items.length ? entryLine(items[0]) : '';
+          more = items;
         }
-        items.push(...differs[i]);
         const memberSkipped = member.progress === 'skipped';
         const mine = targets.includes(member);
         const actions = mine ? (memberSkipped ? ['edit', 'undo'] : ['edit']) : [];
@@ -2803,9 +2855,10 @@ export function eventDetails(event, ctx, state = {}) {
           color: look.color ?? null,
           skipped: memberSkipped,
           reason: memberSkipped && !allSkipped ? member.reason || '' : '',
-          summary: items.length ? entryText(items[0]) : '',
-          more: items.slice(1),
-          expanded: expanded.has(member.entity),
+          summary,
+          more,
+          openable,
+          expanded: openable && expanded.has(member.entity),
           actions,
         };
       })
@@ -2818,8 +2871,11 @@ export function eventDetails(event, ctx, state = {}) {
     icon: view.icon,
     color: view.color,
     bands: view.bands,
+    filled: view.filled,
     date,
     time,
+    // A foreign event alone names its calendar; merged, its row does.
+    calendar: !several && !typedIn(ctx, event) ? calendarName(event.entity, ctx) : '',
     skipped,
     plan,
     common: several ? common : lists[0],
@@ -2889,14 +2945,20 @@ export function renderDetails(doc, model, ctx) {
   arrow.setAttribute('icon', model.sheet ? 'mdi:close' : 'mdi:arrow-left');
   back.appendChild(arrow);
   head.appendChild(back);
-  const title = el(doc, 'div', 'details-title');
+  box.appendChild(head);
+  // Issue #96: title, date and time in a block painted like the event in
+  // the calendar: bands with several people, filled or an outline.
+  const block = el(doc, 'div', 'details-block');
+  paint(block, model);
   const icon = el(doc, 'ha-icon', 'details-icon');
   icon.setAttribute('icon', model.icon);
-  title.appendChild(icon);
-  title.appendChild(el(doc, 'span', 'details-name', model.title));
-  head.appendChild(title);
-  box.appendChild(head);
-  box.appendChild(el(doc, 'div', 'details-when', `${model.date} · ${model.time}`));
+  block.appendChild(icon);
+  const heading = el(doc, 'div', 'details-heading');
+  heading.appendChild(el(doc, 'span', 'details-name', model.title));
+  heading.appendChild(el(doc, 'span', 'details-when', `${model.date} · ${model.time}`));
+  if (model.calendar) heading.appendChild(el(doc, 'span', 'details-calendar', model.calendar));
+  block.appendChild(heading);
+  box.appendChild(block);
 
   if (model.skipped) {
     const skipped = el(doc, 'div', 'details-skipped');
@@ -2933,25 +2995,35 @@ export function renderDetails(doc, model, ctx) {
     const people = el(doc, 'div', 'details-people');
     for (const row of model.rows) {
       const item = el(doc, 'div', 'person-row');
-      const toggle = el(doc, 'button', 'person-toggle');
+      const openable = row.openable ?? true;
+      const toggle = el(doc, openable ? 'button' : 'div', 'person-toggle');
       const moreId = `person-more-${row.entity}`;
-      toggle.setAttribute('type', 'button');
-      toggle.setAttribute('data-act', 'row');
-      toggle.setAttribute('data-entity', row.entity);
-      toggle.setAttribute('data-focus', `row:${row.entity}`);
-      toggle.setAttribute('aria-expanded', String(row.expanded));
-      toggle.setAttribute('aria-controls', moreId);
+      if (openable) {
+        toggle.setAttribute('type', 'button');
+        toggle.setAttribute('data-act', 'row');
+        toggle.setAttribute('data-entity', row.entity);
+        toggle.setAttribute('data-focus', `row:${row.entity}`);
+        toggle.setAttribute('aria-expanded', String(row.expanded));
+        toggle.setAttribute('aria-controls', moreId);
+      }
       toggle.style.setProperty?.('--calendar-color', row.color);
       toggle.appendChild(avatar(doc, row));
       const text = el(doc, 'span', 'person-text');
       text.appendChild(el(doc, 'span', 'person-name', row.name));
-      if (row.summary) text.appendChild(el(doc, 'span', 'person-summary', row.summary));
+      // The short line only in a closed row; open, the full entries follow.
+      if (row.summary && !row.expanded) text.appendChild(el(doc, 'span', 'person-summary', row.summary));
       toggle.appendChild(text);
       if (row.skipped) toggle.appendChild(el(doc, 'span', 'chip-skipped', t(lang, 'skipped')));
-      const chevron = el(doc, 'ha-icon', 'chevron');
-      chevron.setAttribute('icon', row.expanded ? 'mdi:chevron-up' : 'mdi:chevron-down');
-      toggle.appendChild(chevron);
+      if (openable) {
+        const chevron = el(doc, 'ha-icon', 'chevron');
+        chevron.setAttribute('icon', row.expanded ? 'mdi:chevron-up' : 'mdi:chevron-down');
+        toggle.appendChild(chevron);
+      }
       item.appendChild(toggle);
+      if (!openable) {
+        people.appendChild(item);
+        continue;
+      }
       const more = el(doc, 'div', 'person-more');
       more.setAttribute('id', moreId);
       more.hidden = !row.expanded;
@@ -5006,10 +5078,18 @@ export const STYLES = `
   .details button[disabled] { cursor: default; opacity: 0.5; }
   .details-head { display: flex; align-items: flex-start; gap: 8px; }
   .details-back { flex: none; width: 32px; height: 32px; border-radius: 16px; --mdc-icon-size: 20px; }
-  .details-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 1.25em;
-    font-weight: 500; color: var(--event-color, var(--primary-text-color)); padding-top: 4px; }
+  /* The head block is painted like the event (issue #96); the text color
+     comes from paint() when filled and from the theme as an outline. */
+  .details-block { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px;
+    border-radius: 12px; box-sizing: border-box; --mdc-icon-size: 28px; }
+  .details-block[data-fill="outline"] { border: 2px solid transparent; background-origin: border-box;
+    background-clip: padding-box, border-box; color: var(--primary-text-color); }
+  .details-block[data-halo] { text-shadow: 0 0 2px #000, 0 0 3px #000; }
   .details-icon { flex: none; }
-  .details-when { color: var(--event-color, var(--secondary-text-color)); }
+  .details-heading { display: flex; flex-direction: column; min-width: 0; }
+  .details-name { font-size: 1.25em; font-weight: 500; }
+  .details-when, .details-calendar { font-size: 0.875em; }
+  .details-entry .value { white-space: pre-line; }
   .details-skipped { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .chip-skipped { flex: none; border-radius: 10px; padding: 0 8px; font-size: 0.875em;
     background: var(--secondary-background-color, #eee); color: var(--secondary-text-color); }
