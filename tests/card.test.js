@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  axisHourText,
   CARD_DEFAULTS,
   CARD_TAG,
   CARD_VERSION,
@@ -4927,5 +4928,170 @@ describe('planned is an outline, happened is filled', () => {
 
   it('fills the next event once it runs', () => {
     expect(STYLES).toMatch(/\.next\[data-running\]:not\(\.compact\) \{ background:/);
+  });
+});
+
+describe('painting faults of several calendars (issue #98)', () => {
+  // Specificity of a selector as classes * 100 + elements; :host(x) counts as a pseudo-class plus its argument.
+  const specificity = (selector) => {
+    let classes = 0;
+    let rest = selector.trim().replace(/:host\(([^)]*)\)/g, (_, inner) => {
+      classes += 1;
+      return inner;
+    });
+    const simple = /\.[\w-]+|\[[^\]]+\]|:[\w-]+/g;
+    classes += (rest.match(simple) ?? []).length;
+    rest = rest.replace(simple, ' ');
+    return classes * 100 + (rest.match(/[a-z][\w-]*/gi) ?? []).length;
+  };
+  const rules = () =>
+    [...STYLES.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m, order) => ({
+      selectors: m[1].replace(/\/\*[^]*?\*\//g, '').split(','),
+      body: m[2],
+      order,
+    }));
+  // The rule that wins for a node matching `matches` and setting `property`: most specific, then last.
+  const winner = (matches, property) =>
+    rules()
+      .flatMap((rule) =>
+        rule.selectors
+          .filter((s) => matches(s.trim()))
+          .map((s) => ({ ...rule, selector: s.trim(), spec: specificity(s) })),
+      )
+      .filter((rule) => new RegExp(`(^|[;\\s])${property}:`).test(rule.body))
+      .sort((a, b) => a.spec - b.spec || a.order - b.order)
+      .at(-1);
+
+  it('keeps today at the primary color inside the shown period in the bubble look (1)', () => {
+    const today = winner((s) => /^:host\(\.look-bubble\) \.panel \.mini-day\.(in-period\.)?today$/.test(s), 'background');
+    const period = winner((s) => /\.mini-day\.in-period$/.test(s) && s.includes('look-bubble'), 'background');
+    expect(today.body).toContain('background: var(--primary-color)');
+    expect(today.body).toMatch(/color: var\(--text-primary-color/);
+    expect(today.spec).toBeGreaterThanOrEqual(period.spec);
+    expect(today.order).toBeGreaterThan(period.order);
+  });
+
+  it('keeps a chosen tile and a chosen offer at the primary color in the bubble look (2)', () => {
+    for (const name of ['quick-tile', 'quick-offer']) {
+      const chosen = winner((s) => s.includes(`.${name}[aria-pressed="true"]`), 'background');
+      const plain = winner((s) => s.endsWith(`.${name}`) && s.includes('look-bubble'), 'background');
+      expect(chosen.body).toContain('background: var(--primary-color)');
+      expect(chosen.spec).toBeGreaterThan(plain.spec);
+    }
+  });
+
+  describe('3: the running event of the panel', () => {
+    const now = at('2027-01-13T12:45:00Z');
+    const ctx = { ...EN, now, today: '2027-01-13', types: TYPES, hass: HASS };
+    const box = (events) => {
+      const panel = renderPanel(
+        fakeDocument(),
+        {
+          layout: 'wide',
+          period: viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }),
+          view: 'week',
+          next: nextEvent(events, now),
+          calendars: [],
+          firstWeekday: MONDAY,
+        },
+        ctx,
+      );
+      return walk(panel).find((n) => n.className === 'next');
+    };
+
+    it('is an outline until it is reported, filled when it runs', () => {
+      const unreported = timed('2027-01-13T13:00', '2027-01-13T14:00', { progress: 'planned' });
+      expect(box([unreported]).attributes['data-running']).toBeUndefined();
+      const reported = timed('2027-01-13T13:00', '2027-01-13T14:00', { progress: 'running' });
+      expect(box([reported]).attributes['data-running']).toBe('');
+    });
+
+    it('puts a reported event first when several run at once', () => {
+      const unreported = timed('2027-01-13T13:00', '2027-01-13T14:00', { progress: 'planned', summary: 'A' });
+      const reported = timed('2027-01-13T13:30', '2027-01-13T14:30', { progress: 'running', summary: 'B' });
+      expect(nextEvent([unreported, reported], now).event).toBe(reported);
+      expect(nextEvent([reported, unreported], now).event).toBe(reported);
+      const second = timed('2027-01-13T13:10', '2027-01-13T14:00', { progress: 'planned', summary: 'C' });
+      expect(nextEvent([second, unreported], now).event).toBe(unreported);
+    });
+  });
+
+  describe('4 and 5: pictures', () => {
+    const ctx = {
+      ...EN,
+      now: at('2027-01-12T08:30:00Z'),
+      types: TYPES,
+      hass: PEOPLE_HASS,
+      calendars: OURS,
+      looks: LOOKS,
+      showCalendar: true,
+      colorBy: 'calendar',
+    };
+
+    it('paints a calendar without a person as a filled circle with a contrasting icon', () => {
+      const e = on(KIM, '2027-01-12T09:00', '2027-01-12T10:00', { summary: 'Swimming' });
+      const [icon] = renderPeople(fakeDocument(), eventView(e, ctx).people).children;
+      expect(icon.className).toContain('calendar-icon');
+      expect(icon.style.backgroundColor).toBe(LOOKS[KIM].color);
+      expect(icon.style.color).toBe(textColorOn(LOOKS[KIM].color));
+      const light = renderPeople(fakeDocument(), [{ name: 'X', icon: 'mdi:calendar', color: '#ffc107' }]);
+      expect(light.children[0].style.color).toBe('#000000');
+      const dark = renderPeople(fakeDocument(), [{ name: 'X', icon: 'mdi:calendar', color: '#3f51b5' }]);
+      expect(dark.children[0].style.color).toBe('#ffffff');
+    });
+
+    it('rings every picture in the color of its calendar, 1.5 px', () => {
+      const e = on(ALEX, '2027-01-12T09:00', '2027-01-12T10:00');
+      expect(eventView(e, ctx).people[0].color).toBe(LOOKS[ALEX].color);
+      expect(STYLES).toMatch(/\.avatar \{[^}]*border: 1\.5px solid var\(--calendar-color, transparent\)/);
+    });
+  });
+
+  describe('6: the chosen day in the panel', () => {
+    const ctx = {
+      ...EN,
+      now: at('2027-01-12T08:30:00Z'),
+      today: '2027-01-12',
+      types: TYPES,
+      hass: HASS,
+      calendars: OURS,
+    };
+    const rows = (events) =>
+      walk(
+        renderDayPanel(fakeDocument(), { group: { day: '2027-01-12', isToday: true, events: indexAll(events) } }, ctx),
+      ).filter((n) => n.className === 'event');
+    const icons = (row) => walk(row).filter((n) => n.className === 'state-icon');
+
+    it('leaves out the icon for planned and happened, keeps the label', () => {
+      const [planned, happened] = rows([
+        timed('2027-01-12T13:00', '2027-01-12T14:00', { progress: 'planned' }),
+        timed('2027-01-12T07:00', '2027-01-12T08:00', { progress: 'done' }),
+      ]);
+      for (const row of [planned, happened]) {
+        expect(icons(row)).toHaveLength(0);
+        expect(walk(row).some((n) => n.className === 'state-text' && n.text)).toBe(true);
+      }
+    });
+
+    it('keeps the icon for skipped, and in other lists', () => {
+      const [skipped] = rows([timed('2027-01-12T13:00', '2027-01-12T14:00', { progress: 'skipped' })]);
+      expect(icons(skipped)).toHaveLength(1);
+      const row = renderEvent(fakeDocument(), eventView(timed('2027-01-12T13:00', '2027-01-12T14:00'), ctx));
+      expect(icons(row)).toHaveLength(1);
+    });
+  });
+
+  it('7: writes two digits where a 24 hour format adds a word, and keeps 12 hour formats', () => {
+    const label = (locale, hour12, hour = 3) => axisHourText({ locale, hour12, timeZone: TZ })(hour);
+    expect(label('de-CH', false)).toBe('03');
+    expect(label('de-CH', undefined, 15)).toBe('15');
+    expect(label('en-GB', false)).toBe('03');
+    expect(label('en-US', true)).toMatch(/^3\s?AM$/);
+    expect(label('en-US', true, 15)).toMatch(/^3\s?PM$/);
+  });
+
+  it('8: the opened event keeps its rows inside and its time range whole', () => {
+    expect(STYLES).toMatch(/\.details \.person-toggle \{ box-sizing: border-box;/);
+    expect(STYLES).toMatch(/\.details-range \{ white-space: nowrap; \}/);
   });
 });
