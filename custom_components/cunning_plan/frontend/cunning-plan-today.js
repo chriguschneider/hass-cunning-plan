@@ -865,7 +865,8 @@ export const TODAY_STYLE = `
   .top > .needs-heading + .small { margin-left: var(--s2); }
   .title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .title-line > .symbol { flex: none; width: 24px; justify-content: center; }
-  .need.narrow .title-line > .symbol { width: 24px; }
+  /* Narrow: room for three overlapping pictures (24 + 2 × 18 px), so every title starts at the same place. */
+  .need.narrow .open > .people { width: 60px; overflow: hidden; }
   .needs .more { width: 100%; min-height: var(--tap); margin-top: var(--s2); }
   .needs-list { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
   .need { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }
