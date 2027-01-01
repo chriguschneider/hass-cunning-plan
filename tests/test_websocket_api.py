@@ -10,6 +10,7 @@ import pytest
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
@@ -549,3 +550,326 @@ async def test_diagnostics_hold_no_settings_or_user_ids(
     assert user_who_controls.id not in text
     assert "Family plan" not in text
     assert "everyone" not in text
+
+
+# Order and looks of all calendars (ADR-0010, #115).
+
+CALENDARS = "cunning_plan/settings/calendars"
+HOLIDAYS = "calendar.holidays"
+WORK = "calendar.work"
+HIDDEN = "calendar.hidden"
+
+
+def _foreign_calendars(hass: HomeAssistant) -> dict[str, str]:
+    """Three foreign calendars; Work and Hidden have registry entries."""
+    registry = er.async_get(hass)
+    work = registry.async_get_or_create(
+        "calendar",
+        "google",
+        "work-1",
+        suggested_object_id="work",
+        original_name="Work",
+    )
+    registry.async_update_entity_options(
+        work.entity_id, "calendar", {"color": "#00aa00"}
+    )
+    hidden = registry.async_get_or_create(
+        "calendar", "google", "hidden-1", suggested_object_id="hidden"
+    )
+    registry.async_update_entity(hidden.entity_id, hidden_by=er.RegistryEntryHider.USER)
+    hass.states.async_set(WORK, "off", {"friendly_name": "Work"})
+    hass.states.async_set(HIDDEN, "off", {"friendly_name": "Hidden"})
+    hass.states.async_set(HOLIDAYS, "off", {"friendly_name": "Holidays"})
+    return {"work": work.id}
+
+
+def _registry_id(hass: HomeAssistant, entity_id: str) -> str:
+    reg = er.async_get(hass).async_get(entity_id)
+    assert reg is not None
+    return reg.id
+
+
+async def _calendars(client, *rows: dict[str, Any]) -> dict[str, Any]:
+    return await _send(client, type=CALENDARS, calendars=list(rows))
+
+
+def _invalid(response: dict[str, Any]) -> None:
+    assert not response["success"], response
+    assert response["error"]["code"] == "invalid_format"
+
+
+def _options(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
+    current = hass.config_entries.async_get_entry(entry.entry_id)
+    assert current is not None
+    return dict(current.options)
+
+
+async def test_calendars_default_without_an_option(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    result = await _config(hass, hass_ws_client)
+
+    # Nothing listed: everything by name, hidden ones left out.
+    assert result["order"] == [ALEX, HOLIDAYS, SAM, WORK]
+    assert result["foreign"] == {
+        HOLIDAYS: {
+            "name": "Holidays",
+            "person": None,
+            "color": None,
+            "icon": None,
+            "control": True,
+        },
+        # No color of its own: the one of the entity registry.
+        WORK: {
+            "name": "Work",
+            "person": None,
+            "color": "#00aa00",
+            "icon": None,
+            "control": True,
+        },
+    }
+
+
+async def test_calendars_order_and_hidden_ones(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    ids = _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    response = await _calendars(
+        client,
+        {"entity_id": WORK, "shown": True, "color": "#AA0000", "name": "Job"},
+        {"entity_id": SAM, "shown": False},
+        {"entity_id": ALEX, "shown": True},
+    )
+    assert response["success"], response
+    assert response["result"]["order"] == [WORK, ALEX, HOLIDAYS]
+    assert response["result"]["foreign"][WORK]["name"] == "Job"
+    assert response["result"]["foreign"][WORK]["color"] == "#aa0000"
+
+    assert _options(hass, config_entry)["calendars"] == [
+        {"id": ids["work"], "shown": True, "color": "#aa0000", "name": "Job"},
+        {"id": _registry_id(hass, SAM), "shown": False},
+        {"id": _registry_id(hass, ALEX), "shown": True},
+    ]
+    assert (await _config(hass, hass_ws_client))["order"] == [WORK, ALEX, HOLIDAYS]
+
+
+async def test_a_renamed_entity_keeps_its_settings(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    assert (
+        await _calendars(
+            client,
+            {"entity_id": WORK, "shown": True, "icon": "mdi:briefcase"},
+            {"entity_id": ALEX, "shown": True},
+        )
+    )["success"]
+
+    er.async_get(hass).async_update_entity(WORK, new_entity_id="calendar.job")
+    hass.states.async_remove(WORK)
+    hass.states.async_set("calendar.job", "off", {"friendly_name": "Work"})
+
+    result = await _config(hass, hass_ws_client)
+    assert result["order"][0] == "calendar.job"
+    assert result["foreign"]["calendar.job"]["icon"] == "mdi:briefcase"
+
+
+async def test_an_entity_without_a_registry_entry_is_stored_by_entity_id(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    assert (
+        await _calendars(
+            client,
+            {"entity_id": HOLIDAYS, "shown": True, "person": "person.alex"},
+        )
+    )["success"]
+    assert _options(hass, config_entry)["calendars"] == [
+        {"id": HOLIDAYS, "shown": True, "person": "person.alex"}
+    ]
+    result = await _config(hass, hass_ws_client)
+    assert result["order"][0] == HOLIDAYS
+    assert result["foreign"][HOLIDAYS]["person"] == "person.alex"
+
+
+async def test_a_new_calendar_comes_after_the_listed_ones(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    assert (await _calendars(client, {"entity_id": WORK, "shown": True}))["success"]
+
+    hass.states.async_set("calendar.abc", "off", {"friendly_name": "Abc"})
+    result = await _config(hass, hass_ws_client)
+    assert result["order"] == [WORK, "calendar.abc", ALEX, HOLIDAYS, SAM]
+
+
+async def test_rows_of_vanished_calendars_are_kept_but_not_reported(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            "calendars": [
+                {"id": "calendar.gone", "shown": True, "name": "Gone"},
+                {"no_id": True},
+                "junk",
+                {"id": HOLIDAYS, "shown": True},
+            ]
+        },
+    )
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    result = await _config(hass, hass_ws_client)
+    assert result["order"][0] == HOLIDAYS
+    assert "calendar.gone" not in result["order"]
+    assert "calendar.gone" not in result["foreign"]
+
+    assert (await _calendars(client, {"entity_id": HOLIDAYS, "shown": True}))["success"]
+    kept = {"id": "calendar.gone", "shown": True, "name": "Gone"}
+    assert kept in _options(hass, config_entry)["calendars"]
+
+
+async def test_foreign_calendars_and_control_per_user(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_read_only_user: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    hass_read_only_user.mock_policy(
+        {"entities": {"entity_ids": {WORK: {"read": True}, HOLIDAYS: True}}}
+    )
+    client = await _client(hass, hass_ws_client, hass_read_only_user)
+    result = (await _send(client, type="cunning_plan/config"))["result"]
+    assert list(result["foreign"]) == [HOLIDAYS, WORK]
+    assert result["foreign"][HOLIDAYS]["control"] is True
+    assert result["foreign"][WORK]["control"] is False
+    assert result["order"] == [HOLIDAYS, WORK]
+
+
+async def test_calendars_rights_are_those_of_the_settings(
+    hass: HomeAssistant,
+    hass_ws_client,
+    user_who_controls: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client, user_who_controls)
+    _refused(await _calendars(client, {"entity_id": WORK, "shown": True}))
+
+    hass.config_entries.async_update_entry(
+        config_entry, options={"settings_access": "everyone"}
+    )
+    assert (await _calendars(client, {"entity_id": WORK, "shown": True}))["success"]
+
+
+async def test_settings_of_calendars_the_user_cannot_read_are_kept(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_read_only_user: MockUser,
+    config_entry: MockConfigEntry,
+) -> None:
+    ids = _foreign_calendars(hass)
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options={
+            "settings_access": "everyone",
+            "calendars": [
+                {"id": ids["work"], "shown": True, "name": "Job"},
+                {"id": HOLIDAYS, "shown": True, "name": "Days off"},
+            ],
+        },
+    )
+    await _loaded(hass, config_entry)
+    hass_read_only_user.mock_policy(
+        {"entities": {"entity_ids": {HOLIDAYS: True, ALEX: True}}}
+    )
+    client = await _client(hass, hass_ws_client, hass_read_only_user)
+    assert (
+        await _calendars(client, {"entity_id": HOLIDAYS, "shown": False, "name": "H"})
+    )["success"]
+    assert _options(hass, config_entry)["calendars"] == [
+        {"id": HOLIDAYS, "shown": False, "name": "H"},
+        {"id": ids["work"], "shown": True, "name": "Job"},
+    ]
+    # Naming one it cannot read is refused.
+    _invalid(await _calendars(client, {"entity_id": WORK, "shown": True}))
+
+
+async def test_calendars_refused_cases(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    hass.states.async_set("person.alex", "home")
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    before = _options(hass, config_entry)
+
+    for rows in (
+        [{"entity_id": "calendar.nowhere", "shown": True}],
+        [{"entity_id": "light.lamp", "shown": True}],
+        [{"entity_id": WORK, "shown": True}, {"entity_id": WORK, "shown": False}],
+        [{"entity_id": WORK, "shown": True, "person": "light.lamp"}],
+        [{"entity_id": ALEX, "shown": True, "person": "person.alex"}],
+        [{"entity_id": ALEX, "shown": True, "color": "#ffffff"}],
+        [{"entity_id": ALEX, "shown": True, "icon": "mdi:bed"}],
+        [{"entity_id": ALEX, "shown": True, "name": "Mine"}],
+    ):
+        _invalid(await _calendars(client, *rows))
+    # Not a color: the schema refuses it.
+    response = await _calendars(
+        client, {"entity_id": WORK, "shown": True, "color": "red"}
+    )
+    assert not response["success"]
+    assert _options(hass, config_entry) == before
+
+    # Own calendars may carry order and shown.
+    assert (await _calendars(client, {"entity_id": ALEX, "shown": False}))["success"]
+
+
+async def test_calendars_without_a_loaded_entry(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    await _loaded(hass, config_entry)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    client = await _client(hass, hass_ws_client)
+    response = await _calendars(client, {"entity_id": WORK, "shown": True})
+    assert response["error"]["code"] == "not_found"
+
+
+async def test_diagnostics_hold_no_calendar_settings(
+    hass: HomeAssistant, hass_client, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    assert (
+        await _calendars(
+            client,
+            {
+                "entity_id": WORK,
+                "shown": True,
+                "name": "Secret job",
+                "person": "person.alex",
+            },
+        )
+    )["success"]
+    text = str(await get_diagnostics_for_config_entry(hass, hass_client, config_entry))
+    assert "Secret job" not in text
+    assert "person.alex" not in text
+    assert WORK not in text
+    assert "calendars" not in text
