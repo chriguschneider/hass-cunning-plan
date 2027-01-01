@@ -1,6 +1,6 @@
 // The bundled card in Node: pure helpers and version sync. No browser.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addButtons,
   cardHeader,
@@ -23,6 +23,11 @@ import {
   CARD_VERSION,
   TEXTS,
   CunningPlanCard,
+  CalendarWatch,
+  WATCH_MESSAGE,
+  WATCH_RELOAD_MS,
+  watchedCalendars,
+  watchWanted,
   addDays,
   dayKey,
   dayTitle,
@@ -6148,6 +6153,248 @@ describe('what a page remembers on the device (issue #108)', () => {
       } finally {
         vi.unstubAllGlobals();
       }
+    });
+  });
+});
+
+// --- Foreign calendars: calendar/event/subscribe (issue #126) ---------------
+
+/** A connection of home-assistant-js-websocket as far as the card uses it. */
+function fakeConnection({ refuse = () => false } = {}) {
+  const listeners = {};
+  const subs = [];
+  return {
+    subs,
+    live: () => subs.filter((sub) => !sub.ended && !sub.refused),
+    addEventListener(type, fn) {
+      (listeners[type] ??= new Set()).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners[type]?.delete(fn);
+    },
+    fire(type) {
+      for (const fn of [...(listeners[type] ?? [])]) fn();
+    },
+    subscribeMessage(callback, message, options) {
+      const sub = { callback, message, options, ended: false, refused: refuse(message) };
+      subs.push(sub);
+      if (sub.refused) return Promise.reject(new Error('unknown_command'));
+      return Promise.resolve(() => {
+        sub.ended = true;
+        return Promise.resolve();
+      });
+    },
+  };
+}
+
+describe('CalendarWatch', () => {
+  const GOOGLE = 'calendar.google';
+  const WEEK = { start: new Date('2027-01-10T23:00:00Z'), end: new Date('2027-01-17T23:00:00Z') };
+  const list = (...titles) => ({ events: titles.map((summary) => ({ summary, start: '2027-01-12', end: '2027-01-13' })) });
+  const flush = async () => {
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+  };
+
+  it('subscribes to foreign calendars only, never to ours or to one that is gone', () => {
+    const hass = {
+      states: {
+        [ALEX]: { state: 'off', attributes: { revision: 4 } },
+        [SAM]: { state: 'off', attributes: {} },
+        [GOOGLE]: { state: 'on', attributes: { message: 'Dentist' } },
+      },
+    };
+    // SAM is ours by the server's list, also while its state has no revision.
+    expect(watchedCalendars([ALEX, SAM, GOOGLE, 'calendar.gone'], hass, { [SAM]: {} })).toEqual([GOOGLE]);
+    expect(watchWanted([GOOGLE], [WEEK, null])).toEqual([
+      { entity: GOOGLE, start: '2027-01-10T23:00:00.000Z', end: '2027-01-17T23:00:00.000Z' },
+    ]);
+  });
+
+  it('reloads once for several changed lists, and not for the same list, null or the first one', async () => {
+    vi.useFakeTimers();
+    try {
+      const connection = fakeConnection();
+      const onChange = vi.fn();
+      const watch = new CalendarWatch(onChange);
+      watch.sync(connection, watchWanted([GOOGLE, SAM], [WEEK]));
+      await flush();
+      const [google, sam] = connection.subs;
+      expect(google.message).toEqual({
+        type: WATCH_MESSAGE,
+        entity_id: GOOGLE,
+        start: '2027-01-10T23:00:00.000Z',
+        end: '2027-01-17T23:00:00.000Z',
+      });
+      // The connection must not make it again by itself after a lost connection.
+      expect(google.options).toEqual({ resubscribe: false });
+      google.callback(list('Dentist'));
+      sam.callback(list());
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS * 2);
+      expect(onChange).not.toHaveBeenCalled();
+      // Once a minute the same list, and a calendar that could not be read.
+      google.callback(list('Dentist'));
+      google.callback({ events: null });
+      google.callback(list('Dentist'));
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS * 2);
+      expect(onChange).not.toHaveBeenCalled();
+      // Several changes at once: one reload, not before WATCH_RELOAD_MS.
+      google.callback(list('Dentist', 'Haircut'));
+      sam.callback(list('Piano'));
+      google.callback(list('Haircut'));
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS - 1);
+      expect(onChange).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      // The list it changed to is now the one to compare with.
+      google.callback(list('Haircut'));
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS * 2);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends what is no longer wanted and never subscribes twice', async () => {
+    const connection = fakeConnection();
+    const watch = new CalendarWatch(vi.fn());
+    const wanted = watchWanted([GOOGLE, SAM], [WEEK]);
+    watch.sync(connection, wanted);
+    watch.sync(connection, wanted);
+    await flush();
+    watch.sync(connection, wanted);
+    expect(connection.subs).toHaveLength(2);
+    watch.sync(connection, watchWanted([GOOGLE], [WEEK]));
+    await flush();
+    expect(connection.live().map((sub) => sub.message.entity_id)).toEqual([GOOGLE]);
+    // Ended before the answer came: ended as soon as it comes.
+    const next = { start: WEEK.end, end: new Date('2027-01-24T23:00:00Z') };
+    watch.sync(connection, watchWanted([GOOGLE], [next]));
+    watch.drop();
+    await flush();
+    expect(connection.live()).toEqual([]);
+    expect(watch.keys).toEqual([]);
+  });
+
+  it('does not try a failed subscription again for the same period, and stays quiet', async () => {
+    const connection = fakeConnection({ refuse: () => true });
+    const onChange = vi.fn();
+    const watch = new CalendarWatch(onChange);
+    watch.sync(connection, watchWanted([GOOGLE], [WEEK]));
+    await flush();
+    watch.sync(connection, watchWanted([GOOGLE], [WEEK]));
+    expect(connection.subs).toHaveLength(1);
+    // Without subscribeMessage (older frontend) there is nothing to do.
+    const plain = new CalendarWatch(onChange);
+    plain.sync({}, watchWanted([GOOGLE], [WEEK]));
+    plain.sync(undefined, watchWanted([GOOGLE], [WEEK]));
+    expect(plain.keys).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe('in the card', () => {
+    const NOW = new Date('2027-01-12T10:00:00Z');
+    const setup = async ({ refuse } = {}) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      const connection = fakeConnection({ refuse });
+      const callApi = vi.fn(async () => []);
+      const card = new CunningPlanCard();
+      card._render = vi.fn();
+      card.isConnected = true;
+      card.setConfig({ entities: [ALEX, GOOGLE, 'calendar.gone'], default_view: 'week' });
+      card.hass = {
+        config: { time_zone: TZ },
+        locale: { language: 'en', time_zone: 'server' },
+        connection,
+        states: {
+          [ALEX]: { state: 'off', attributes: { revision: 1 } },
+          [GOOGLE]: { state: 'off', last_updated: 't1', attributes: {} },
+        },
+        callWS: async () => ({ types: TYPES, calendars: { [ALEX]: { control: true } } }),
+        callApi,
+      };
+      await vi.advanceTimersByTimeAsync(0);
+      return { card, connection, callApi };
+    };
+    const periods = (connection) =>
+      connection.live().map(({ message }) => `${message.entity_id} ${message.start} ${message.end}`);
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('subscribes to the shown period and the next event’s days of a foreign calendar', async () => {
+      const { card, connection } = await setup();
+      expect(periods(connection)).toEqual([
+        `${GOOGLE} ${card._window.start.toISOString()} ${card._window.end.toISOString()}`,
+        // Whole days from today, for the next event; the same all day long.
+        `${GOOGLE} 2027-01-11T23:00:00.000Z 2027-01-19T23:00:00.000Z`,
+      ]);
+      card.disconnectedCallback();
+    });
+
+    it('reloads on a changed list, follows the period and the switched-off calendars', async () => {
+      const { card, connection, callApi } = await setup();
+      const [week, ahead] = connection.live();
+      week.callback({ events: [] });
+      const load = vi.spyOn(card, '_load');
+      week.callback({ events: [] });
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS);
+      expect(load).not.toHaveBeenCalled();
+      week.callback({ events: [{ summary: 'Dentist' }] });
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS);
+      expect(load).toHaveBeenCalledTimes(1);
+      // The reload reads the events with GET, and keeps the subscriptions.
+      expect(callApi.mock.calls.some(([, path]) => path.startsWith(`calendars/${GOOGLE}?`))).toBe(true);
+      expect(connection.subs).toHaveLength(2);
+      // Another period: the old one ends, the next event's days stay.
+      card._navigate('week', '2027-02-01');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(week.ended).toBe(true);
+      expect(ahead.ended).toBe(false);
+      expect(connection.live()).toHaveLength(2);
+      // Switched off: none; on again: subscribed again.
+      card._hidden.add(GOOGLE);
+      card._syncWatch();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.live()).toEqual([]);
+      card._hidden.delete(GOOGLE);
+      card._syncWatch();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.live()).toHaveLength(2);
+      // A removed card ends them all.
+      card.disconnectedCallback();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.live()).toEqual([]);
+    });
+
+    it('makes them again after a lost connection, once', async () => {
+      const { card, connection } = await setup();
+      const before = connection.subs.length;
+      const [old] = connection.live();
+      connection.fire('disconnected');
+      expect(card._watch.keys).toEqual([]);
+      // What the old one still says is ignored.
+      const load = vi.spyOn(card, '_load');
+      old.callback({ events: [] });
+      old.callback({ events: [{ summary: 'Dentist' }] });
+      await vi.advanceTimersByTimeAsync(WATCH_RELOAD_MS);
+      expect(load).not.toHaveBeenCalled();
+      connection.fire('ready');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.subs.length - before).toBe(2);
+      expect(card._watch.keys).toHaveLength(2);
+      card.disconnectedCallback();
+    });
+
+    it('works as before when subscribing fails', async () => {
+      const { card, connection } = await setup({ refuse: () => true });
+      expect(connection.subs).toHaveLength(2);
+      expect(card._events).toEqual([]);
+      expect(card._errors).toEqual([]);
+      await card._load();
+      expect(connection.subs).toHaveLength(2);
+      card.disconnectedCallback();
     });
   });
 });

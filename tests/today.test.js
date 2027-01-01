@@ -545,6 +545,96 @@ describe('element', () => {
     element.disconnectedCallback();
     expect(TODAY_TAG).toBe('cunning-plan-today');
   });
+
+  // Issue #126: a foreign calendar tells its changes through calendar/event/subscribe.
+  describe('foreign calendars', () => {
+    const GOOGLE = 'calendar.google';
+    const fakeConnection = ({ refuse = false } = {}) => {
+      const listeners = {};
+      const subs = [];
+      return {
+        subs,
+        live: () => subs.filter((sub) => !sub.ended && !refuse),
+        addEventListener: (type, fn) => (listeners[type] ??= new Set()).add(fn),
+        removeEventListener: (type, fn) => listeners[type]?.delete(fn),
+        fire: (type) => [...(listeners[type] ?? [])].forEach((fn) => fn()),
+        subscribeMessage(callback, message) {
+          const sub = { callback, message, ended: false };
+          subs.push(sub);
+          if (refuse) return Promise.reject(new Error('unknown_command'));
+          return Promise.resolve(async () => {
+            sub.ended = true;
+          });
+        },
+      };
+    };
+    const start = async ({ refuse } = {}) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(NOW);
+      vi.stubGlobal('document', doc);
+      const connection = fakeConnection({ refuse });
+      const callApi = vi.fn(async () => []);
+      const base = hass();
+      const element = new CunningPlanToday();
+      element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
+      element.isConnected = true;
+      element.hass = {
+        ...base,
+        connection,
+        callApi,
+        callWS: vi.fn(async () => ({ types: TYPES, calendars: { 'calendar.sam': CALENDARS['calendar.sam'] } })),
+        states: {
+          ...base.states,
+          'calendar.sam': { state: 'off', attributes: { revision: 2 } },
+          [GOOGLE]: { state: 'off', attributes: {} },
+        },
+      };
+      element.calendars = ['calendar.sam', GOOGLE];
+      element.connectedCallback();
+      await vi.advanceTimersByTimeAsync(0);
+      return { element, connection, callApi };
+    };
+
+    it('subscribes for the loaded days, reloads on a changed list and ends with the tab', async () => {
+      const { element, connection, callApi } = await start();
+      expect(connection.live().map((sub) => sub.message)).toEqual([
+        {
+          type: 'calendar/event/subscribe',
+          entity_id: GOOGLE,
+          start: '2027-01-05T23:00:00.000Z',
+          end: '2027-01-14T23:00:00.000Z',
+        },
+      ]);
+      const [sub] = connection.live();
+      const calls = callApi.mock.calls.length;
+      sub.callback({ events: [] });
+      sub.callback({ events: [] });
+      sub.callback({ events: null });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(callApi.mock.calls.length).toBe(calls);
+      sub.callback({ events: [{ summary: 'Dentist' }] });
+      sub.callback({ events: [{ summary: 'Haircut' }] });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(callApi.mock.calls.length).toBe(calls + 2);
+      expect(connection.subs).toHaveLength(1);
+      // A lost connection: made again once it is back, not twice.
+      connection.fire('disconnected');
+      connection.fire('ready');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.subs).toHaveLength(2);
+      element.disconnectedCallback();
+      await vi.advanceTimersByTimeAsync(0);
+      // The one of the lost connection is gone with it.
+      expect(connection.subs[1].ended).toBe(true);
+    });
+
+    it('works as before when subscribing fails', async () => {
+      const { element, connection } = await start({ refuse: true });
+      expect(connection.subs).toHaveLength(1);
+      expect(element.shadow.textContent).not.toContain('A calendar cannot be read');
+      element.disconnectedCallback();
+    });
+  });
 });
 
 // --- Needs you (issue #113) ------------------------------------------------
