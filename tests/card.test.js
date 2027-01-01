@@ -144,6 +144,7 @@ import {
   actionTargets,
   actionTime,
   detailActions,
+  entryLine,
   eventDetails,
   eventTargets,
   failureText,
@@ -3187,7 +3188,9 @@ describe('opened event', () => {
       );
       expect(details.skipped).toBeNull();
       const [alex, sam] = details.rows;
-      expect(alex.summary).toBe('State: Planned');
+      // What the one who is not skipped has stands on top (#96).
+      expect(texts(details.common)).toEqual(['State: Planned']);
+      expect(alex.summary).toBe('');
       expect(sam).toMatchObject({ skipped: true, reason: 'Sick', expanded: true, actions: ['edit', 'undo'] });
       expect(alex.actions).toEqual(['edit']);
       // Not everyone is skipped: the common actions keep their order.
@@ -3219,6 +3222,7 @@ describe('opened event', () => {
     it('names the foreign calendar a linked event follows', () => {
       const { details } = open([swim(ALEX, { source: { calendar: GOOGLE, uid: 'g-1' } }), swim(GOOGLE, { ...foreign, uid: 'g-1' })]);
       expect(details.rows.map((r) => r.name)).toEqual(['Alex', 'Family']);
+      expect(details.rows[1]).toMatchObject({ summary: 'Linked with Alex', openable: false });
       expect(details.links.map((l) => l.text)).toEqual(['Alex: Linked with Family']);
       // The foreign event has no state: it does not make the state differ.
       expect(texts(details.common)).toContain('State: Planned');
@@ -3530,6 +3534,152 @@ describe('opened event', () => {
       expect(nodes.filter((n) => n.attributes['data-act'] === 'action').map((n) => n.text)).toEqual(['Edit', 'Start now']);
       expect(STYLES).toMatch(/\.sheet \{[^}]*position: fixed/);
       expect(STYLES).toMatch(/\[data-open\] \{[^}]*outline/);
+    });
+  });
+
+  describe('every detail, header in the event’s color (#96)', () => {
+    const rowsOf = (box) => walk(box).filter((n) => n.className === 'person-row');
+    const headOf = (box) => walk(box).find((n) => n.className === 'details-block');
+
+    it('lists a differing text of several lines in full with its link once the row is open', () => {
+      const description = 'Group: Red\nProgramme: Forest\nMap: https://example.com/hike';
+      const events = [swim(ALEX, { description }), swim(SAM)];
+      const closed = open(events);
+      const [alex] = closed.details.rows;
+      // Closed: the first line, without the word "Description".
+      expect(alex.summary).toBe('Group: Red');
+      expect(alex.more.map((e) => e.key)).toEqual(['description']);
+      const closedBox = renderDetails(fakeDocument(), closed.details, closed.ctx);
+      expect(walk(rowsOf(closedBox)[0]).find((n) => n.className === 'person-summary').text).toBe('Group: Red');
+
+      const opened = open(events, {}, { expanded: new Set([ALEX]) });
+      const box = renderDetails(fakeDocument(), opened.details, opened.ctx);
+      const row = walk(rowsOf(box)[0]);
+      expect(row.some((n) => n.className === 'person-summary')).toBe(false);
+      const entry = row.find((n) => n.className === 'details-entry');
+      expect(entry.children[0].text).toBe('Description');
+      expect(entry.children[1].textContent).toBe(description);
+      const link = row.find((n) => n.tagName === 'a');
+      expect(link.attributes.href).toBe('https://example.com/hike');
+      // Line breaks stay; only the open row shows them.
+      expect(STYLES).toMatch(/\.details-entry \.value \{ white-space: pre-line; \}/);
+      expect(STYLES).toMatch(/\.person-summary \{[^}]*white-space: nowrap/);
+    });
+
+    it('keeps label and value in one line for a text of one line', () => {
+      expect(entryLine({ label: 'Place', value: 'Front lawn' })).toBe('Place: Front lawn');
+      expect(entryLine({ label: 'Description', value: '\n  First  \nSecond' })).toBe('First');
+      expect(entryLine({ value: 'Swim class' })).toBe('Swim class');
+    });
+
+    it('paints the header like the block in the calendar: outline, filled and bands', () => {
+      const same = (events) => {
+        const { block, ctx, details } = open(events);
+        const head = headOf(renderDetails(fakeDocument(), details, ctx));
+        const shape = renderBlock(fakeDocument(), eventView(block, ctx));
+        expect(head.attributes['data-fill']).toBe(shape.attributes['data-fill']);
+        expect(head.style.backgroundImage).toBe(shape.style.backgroundImage);
+        expect(head.style.backgroundColor).toBe(shape.style.backgroundColor);
+        expect(head.style.color).toBe(shape.style.color);
+        return head;
+      };
+      const planned = same([swim(ALEX)]);
+      expect(planned.attributes['data-fill']).toBe('outline');
+      expect(planned.style.backgroundImage).toBe(outlineBackground([LOOKS[ALEX].color]));
+
+      const happened = same([night()]);
+      expect(happened.attributes['data-fill']).toBe('filled');
+      expect(happened.style.backgroundColor).toBe(LOOKS[ALEX].color);
+
+      const shared = same([swim(ALEX), swim(SAM)]);
+      expect(shared.attributes['data-fill']).toBe('outline');
+      expect(shared.style.backgroundImage).toBe(outlineBackground([LOOKS[ALEX].color, LOOKS[SAM].color]));
+
+      const sharedDone = same([
+        done(ALEX, ['2027-01-12T07:00', '2027-01-12T08:00'], ['2027-01-12T07:00', '2027-01-12T08:00'], { summary: 'Walk' }),
+        done(SAM, ['2027-01-12T07:00', '2027-01-12T08:00'], ['2027-01-12T07:00', '2027-01-12T08:00'], { summary: 'Walk' }),
+      ]);
+      expect(sharedDone.attributes['data-fill']).toBe('filled');
+      expect(sharedDone.style.backgroundImage).toBe(bandBackground([LOOKS[ALEX].color, LOOKS[SAM].color]));
+
+      // Icon, title and time stand in the block; no text in the person's color.
+      const classes = walk(planned).map((n) => n.className);
+      expect(classes).toEqual(expect.arrayContaining(['details-icon', 'details-name', 'details-when']));
+      expect(STYLES).toMatch(/\.details-block\[data-fill="outline"\] \{[^}]*color: var\(--primary-text-color\)/);
+      expect(STYLES).not.toMatch(/\.details-title/);
+    });
+
+    it('puts what the people who are not skipped share on top', () => {
+      const { details } = open([
+        swim(ALEX, { fields: { room: 'front_lawn' } }),
+        swim(SAM, { fields: { room: 'front_lawn' } }),
+        swim(KIM, { progress: 'skipped', reason: 'Has a cold', fields: { room: 'front_lawn' } }),
+      ]);
+      expect(details.skipped).toBeNull();
+      expect(texts(details.common)).toEqual(['Room: Front lawn', 'State: Planned']);
+      expect(details.rows.map((r) => [r.summary, r.skipped, r.reason])).toEqual([
+        ['', false, ''],
+        ['', false, ''],
+        ['', true, 'Has a cold'],
+      ]);
+    });
+
+    it('does not compare a foreign series one person is linked with', () => {
+      const lead = { source: { calendar: GOOGLE, uid: 'g-1' }, rrule: 'FREQ=WEEKLY;BYDAY=TU' };
+      const copy = {
+        ...foreign,
+        uid: 'g-1',
+        summary: 'Swim class',
+        rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=TU;WKST=MO',
+        recurrence_id: '20270112T150000',
+        description: 'Lane 3',
+      };
+      const events = [swim(ALEX, lead), swim(SAM, { rrule: lead.rrule }), swim(GOOGLE, copy)];
+      const { details, block } = open(events);
+      expect(block.members.map((m) => m.entity)).toEqual([ALEX, SAM, GOOGLE]);
+      // Repetition and description of the copy make no difference.
+      expect(details.common.map((e) => e.key)).toEqual(['repeat', 'state']);
+      const [alex, sam, family] = details.rows;
+      expect([alex.summary, sam.summary]).toEqual(['', '']);
+      expect(family).toMatchObject({ name: 'Family', summary: 'Swim class · Linked with Alex', openable: true });
+
+      const opened = open(events, {}, { expanded: new Set([GOOGLE]) });
+      const row = opened.details.rows[2];
+      expect(texts(row.more)).toEqual(['Swim class · Linked with Alex', 'Description: Lane 3']);
+      const box = renderDetails(fakeDocument(), opened.details, opened.ctx);
+      const more = walk(rowsOf(box)[2]).find((n) => n.className === 'person-more');
+      expect(more.hidden).toBe(false);
+      expect(more.textContent).toContain('Lane 3');
+    });
+
+    it('opens the row of a linked foreign event only for a description of its own', () => {
+      const { details, ctx } = open(
+        [swim(ALEX, { source: { calendar: GOOGLE, uid: 'g-1' } }), swim(GOOGLE, { ...foreign, uid: 'g-1' })],
+        {},
+        { expanded: new Set([GOOGLE]) },
+      );
+      const family = details.rows[1];
+      expect(family).toMatchObject({ summary: 'Linked with Alex', openable: false, expanded: false });
+      const row = rowsOf(renderDetails(fakeDocument(), details, ctx))[1];
+      const [toggle] = row.children;
+      expect(toggle.tagName).toBe('div');
+      expect(toggle.attributes).not.toHaveProperty('data-act');
+      expect(walk(row).some((n) => n.className === 'chevron' || n.className === 'person-more')).toBe(false);
+      expect(walk(row).find((n) => n.className === 'person-summary').text).toBe('Linked with Alex');
+    });
+
+    it('names the calendar of a foreign event alone below the time', () => {
+      const { details, ctx } = open([on(GOOGLE, '2027-01-12T10:00', '2027-01-12T11:00', { summary: 'Dentist', ...foreign })]);
+      expect(details.calendar).toBe('Family');
+      const head = headOf(renderDetails(fakeDocument(), details, ctx));
+      expect(head.children[1].children.map((n) => n.className)).toEqual([
+        'details-name',
+        'details-when',
+        'details-calendar',
+      ]);
+      expect(walk(head).find((n) => n.className === 'details-calendar').text).toBe('Family');
+      expect(open([swim(ALEX)]).details.calendar).toBe('');
+      expect(open([swim(ALEX), swim(GOOGLE, foreign)]).details.calendar).toBe('');
     });
   });
 });
