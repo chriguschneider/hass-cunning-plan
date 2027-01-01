@@ -1,5 +1,7 @@
-// The section "Event types" of the tab Setup (issue #121, ADR-0003, ADR-0010):
-// the list of the types and the editor of one. Plain ES module, no build step
+// The area "Event types" of the tab Setup (issues #121 and #197, ADR-0003,
+// ADR-0010): a list that only leads on, one page per type whose settings work
+// at once, and forms for the looks, a new type and a field. Every page has an
+// address of its own below /setup/types. Plain ES module, no build step
 // (ADR-0006); the settings module loads it beside itself. Everything here is
 // plain data or nodes: the element in cunning-plan-settings.js holds the state
 // and talks to the server. Colors and boxes are those of design.css.
@@ -20,20 +22,23 @@ function besideUrl(moduleUrl, filename) {
 
 /** The kinds a field can have, as the server names them. */
 export const FIELD_KINDS = Object.freeze(['text', 'choice', 'person', 'area']);
-export const PRESENCE_VALUES = Object.freeze(['', 'away', 'home']);
+export const PRESENCE_VALUES = Object.freeze(['away', '', 'home']);
 
 export const EDITOR_TEXTS = {
   en: {
     types_name: 'Event types',
-    add_type: 'Add type',
-    new_type: 'New type',
-    edit_type: 'Edit {name}',
+    add_type: 'Add event type',
+    new_type: 'New event type',
     types_none: 'No event types yet',
     types_summary: '{count} event types',
     daily_routine: 'Daily routine',
+    away_short: 'away',
+    home_short: 'at home',
     no_fields: 'No fields',
+    looks_name: 'Name, symbol and color',
     name: 'Name',
     fields: 'Fields',
+    fields_none: 'No fields yet. A field is something each event can carry, such as a teacher.',
     add_field: 'Add field',
     new_field: 'New field',
     field_name: 'Name of the field',
@@ -43,11 +48,15 @@ export const EDITOR_TEXTS = {
     kind_person: 'Person',
     kind_area: 'Area',
     options: 'Options, one per line',
-    move_left: 'Move to the left',
-    move_right: 'Move to the right',
-    remove_field: 'Remove',
-    remove_note: 'Events keep their values.',
-    key_note: 'Key: {key}',
+    key_note: 'Key for automations: {key}',
+    order: 'Order',
+    order_note: 'Place among the fields',
+    move_up: 'Move up',
+    move_down: 'Move down',
+    remove_field: 'Remove field',
+    remove_note: 'Events keep their values. It asks first.',
+    remove_question: 'Remove the field {name}?',
+    remove: 'Remove',
     routine_name: 'Daily routine',
     routine_note: 'Summed up in month and list, never asked about in Needs you',
     done_name: 'Done when it is over',
@@ -58,13 +67,15 @@ export const EDITOR_TEXTS = {
     presence_away: 'Away',
     presence_home: 'At home',
     allowed_in: 'Allowed in',
-    allowed_note: 'These calendars allow only certain types',
-    look: 'Symbol and color',
+    allowed_note: 'Only calendars that allow certain event types are listed.',
+    after_save: 'Fields and the rest you set after saving.',
+    delete_type: 'Delete this event type in Home Assistant',
     symbol_label: 'Symbol',
     color_label: 'Color',
     cancel: 'Cancel',
     save: 'Save',
     back: 'Back',
+    saved: 'Saved',
     saving: 'Saving and reloading the calendars…',
     saved_late: 'Saved. Reload the page if the change does not show.',
     leave_question: 'Discard the changes?',
@@ -83,15 +94,18 @@ export const EDITOR_TEXTS = {
   },
   de: {
     types_name: 'Terminarten',
-    add_type: 'Art hinzufügen',
-    new_type: 'Neue Art',
-    edit_type: '{name} bearbeiten',
+    add_type: 'Terminart hinzufügen',
+    new_type: 'Neue Terminart',
     types_none: 'Noch keine Arten',
     types_summary: '{count} Arten',
     daily_routine: 'Alltag',
+    away_short: 'unterwegs',
+    home_short: 'zuhause',
     no_fields: 'Keine Felder',
+    looks_name: 'Name, Symbol und Farbe',
     name: 'Name',
     fields: 'Felder',
+    fields_none: 'Noch keine Felder. Ein Feld ist etwas, das jeder Termin tragen kann, etwa eine Lehrperson.',
     add_field: 'Feld hinzufügen',
     new_field: 'Neues Feld',
     field_name: 'Name des Feldes',
@@ -101,11 +115,15 @@ export const EDITOR_TEXTS = {
     kind_person: 'Person',
     kind_area: 'Bereich',
     options: 'Optionen, eine pro Zeile',
-    move_left: 'Nach links',
-    move_right: 'Nach rechts',
-    remove_field: 'Entfernen',
-    remove_note: 'Termine behalten ihre Werte.',
-    key_note: 'Schlüssel: {key}',
+    key_note: 'Schlüssel für Automationen: {key}',
+    order: 'Reihenfolge',
+    order_note: 'Platz unter den Feldern',
+    move_up: 'Nach oben',
+    move_down: 'Nach unten',
+    remove_field: 'Feld entfernen',
+    remove_note: 'Termine behalten ihre Werte. Vorher wird nachgefragt.',
+    remove_question: 'Feld {name} entfernen?',
+    remove: 'Entfernen',
     routine_name: 'Alltag',
     routine_note: 'In Monat und Liste zusammengefasst, nie in „Braucht dich“ nachgefragt',
     done_name: 'Erledigt, wenn es vorbei ist',
@@ -116,13 +134,15 @@ export const EDITOR_TEXTS = {
     presence_away: 'Unterwegs',
     presence_home: 'Zuhause',
     allowed_in: 'Erlaubt in',
-    allowed_note: 'Diese Kalender erlauben nur bestimmte Arten',
-    look: 'Symbol und Farbe',
+    allowed_note: 'Nur Kalender, die bestimmte Terminarten erlauben.',
+    after_save: 'Felder und den Rest stellst du nach dem Speichern ein.',
+    delete_type: 'Diese Terminart in Home Assistant löschen',
     symbol_label: 'Symbol',
     color_label: 'Farbe',
     cancel: 'Abbrechen',
     save: 'Speichern',
     back: 'Zurück',
+    saved: 'Gespeichert',
     saving: 'Wird gespeichert, die Kalender werden neu geladen…',
     saved_late: 'Gespeichert. Lade die Seite neu, wenn die Änderung nicht erscheint.',
     leave_question: 'Änderungen verwerfen?',
@@ -148,13 +168,14 @@ export function editorText(lang, key, vars = {}) {
 
 // --- The list -----------------------------------------------------------------
 
-/** The gray line of a type: "Daily routine · Subject, room", or "No fields". */
+/** The gray line of a type: "Daily routine · Subject · Room · away", or "No fields". */
 export function typeSummary(type, lang) {
-  const names = (type?.fields ?? []).map((field) => field.name || field.key);
   const parts = [];
   if (type?.daily_routine) parts.push(editorText(lang, 'daily_routine'));
-  parts.push(names.length ? names.join(', ') : editorText(lang, 'no_fields'));
-  return parts.join(' · ');
+  for (const field of type?.fields ?? []) parts.push(field.name || field.key);
+  if (type?.presence === 'away') parts.push(editorText(lang, 'away_short'));
+  if (type?.presence === 'home') parts.push(editorText(lang, 'home_short'));
+  return parts.length ? parts.join(' · ') : editorText(lang, 'no_fields');
 }
 
 export function typeRows(config, lang) {
@@ -167,7 +188,7 @@ export function typeRows(config, lang) {
   }));
 }
 
-/** The one gray line of the section in the narrow list of sections. */
+/** The one gray line of the area. */
 export function typesSectionSummary(config, lang) {
   const count = Object.keys(config?.types ?? {}).length;
   return count ? editorText(lang, 'types_summary', { count }) : editorText(lang, 'types_none');
@@ -227,7 +248,7 @@ export function newDraft(config) {
   };
 }
 
-/** The draft of a stored type: what the editor starts from. */
+/** The draft of a stored type: what every change starts from. */
 export function draftFromType(type, config) {
   return {
     key: type.key,
@@ -253,7 +274,7 @@ function savedFields(draft) {
   });
 }
 
-/** Whether the draft differs from what `original` (a draft, or null for a new type) is. */
+/** Whether the draft differs from what `original` is. */
 export function isDirty(draft, original) {
   if (!draft) return false;
   return JSON.stringify(draft) !== JSON.stringify(original ?? null);
@@ -330,10 +351,13 @@ export function validateDraft(draft, config, lang) {
     if (!field.name) errors.fields[index] = editorText(lang, 'field_needs_name');
     else if (field.kind === 'choice' && !field.options.length) errors.fields[index] = editorText(lang, 'choice_without_options');
   });
-  // A limited calendar without any type would allow every type.
   for (const [entity, on] of Object.entries(draft.allow ?? {})) {
-    const types = config?.calendars?.[entity]?.types ?? [];
-    if (!on && draft.key && types.includes(draft.key) && types.length === 1) errors.allow = editorText(lang, 'last_type');
+    const calendar = config?.calendars?.[entity];
+    const types = calendar?.types ?? [];
+    if (on || !draft.key || !types.includes(draft.key)) continue;
+    // A limited calendar without any type would allow every type.
+    if (types.length === 1) errors.allow = editorText(lang, 'last_type');
+    else if (calendar.default_type === draft.key) errors.allow = editorText(lang, 'default_type_not_allowed');
   }
   return errors;
 }
@@ -364,56 +388,234 @@ export function serverErrors(error, draft, lang) {
   return { general: editorText(lang, 'refused', { message: errorText(error, lang) }), fields: {} };
 }
 
-// --- The model ----------------------------------------------------------------
+/** Any one text of `errors` (the first that is set), for a place that shows only one. */
+export function firstError(errors) {
+  return errors?.general ?? errors?.allow ?? errors?.name ?? errors?.fieldsGeneral ?? Object.values(errors?.fields ?? {})[0] ?? null;
+}
+
+// --- The pages ----------------------------------------------------------------
+
+const LIST = Object.freeze({ view: 'list' });
+/** The pages that are forms: nothing is saved before Save. */
+export const FORM_VIEWS = Object.freeze(['new', 'looks', 'field']);
+
+function decoded(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
 
 /**
- * Everything the section shows, as plain data. `editor` is the element's state:
- * `{ key, draft, original, errors, open, query, waiting, note }`, or null
- * while no type is chosen.
+ * The page of the area the address names: `/setup/types` the list,
+ * `/setup/types/new`, `/setup/types/<key>`, `/setup/types/<key>/looks`,
+ * `/setup/types/<key>/field/new` and `/setup/types/<key>/field/<field key>`.
+ * Anything else is the list.
  */
-export function typesModel({ config, hass, lang, narrow, editor }) {
-  const rows = typeRows(config, lang);
-  const draft = editor?.draft ?? null;
-  const limited = draft ? limitedCalendars(config, draft.key) : [];
-  const looks = limited.length ? calendarPictures(config, hass) : {};
+export function typePageFromRoute(route) {
+  const parts = String(route?.path ?? '')
+    .split('/')
+    .filter(Boolean)
+    .map(decoded);
+  if (parts[0] !== 'setup' || parts[1] !== 'types') return LIST;
+  const [key, sub, field, ...more] = parts.slice(2);
+  if (key == null) return LIST;
+  if (sub == null) return key === 'new' ? { view: 'new' } : { view: 'type', key };
+  if (sub === 'looks' && field == null) return { view: 'looks', key };
+  if (sub === 'field' && field != null && !more.length) return { view: 'field', key, field: field === 'new' ? null : field };
+  return LIST;
+}
+
+/** The page as it can be shown with `config`: one that names a missing type or field is the list. */
+export function resolveTypePage(page, config) {
+  if (!page || page.view === 'list' || page.view === 'new') return page ?? LIST;
+  const type = config?.types?.[page.key];
+  if (!type) return LIST;
+  if (page.view === 'field' && page.field != null && !(type.fields ?? []).some((field) => field.key === page.field)) return LIST;
+  return page;
+}
+
+/** The address of a page below /setup, as the element's onNavigate takes it. */
+export function typePath(page) {
+  const key = encodeURIComponent(page?.key ?? '');
+  if (page?.view === 'new') return 'types/new';
+  if (page?.view === 'type') return `types/${key}`;
+  if (page?.view === 'looks') return `types/${key}/looks`;
+  if (page?.view === 'field') return `types/${key}/field/${page.field == null ? 'new' : encodeURIComponent(page.field)}`;
+  return 'types';
+}
+
+/** Where the way back of a page leads: null is the overview. */
+export function parentPath(page) {
+  if (!page || page.view === 'list') return null;
+  if (page.view === 'new' || page.view === 'type') return 'types';
+  return `types/${encodeURIComponent(page.key)}`;
+}
+
+/** Whether the open form `editor` is the one of `page`. */
+export function isFormOf(editor, page) {
+  return Boolean(editor && page && editor.view === page.view && editor.key === (page.key ?? null) && editor.field === (page.field ?? null));
+}
+
+/** What a form starts from: a whole new type, the looks of a type, or one field. */
+export function formDraft(page, config) {
+  if (page.view === 'new') return newDraft(config);
+  const type = config?.types?.[page.key];
+  if (page.view === 'looks') return { name: type?.name ?? '', icon: type?.icon ?? '', color: type?.color ?? '' };
+  const field = page.field == null ? null : (type?.fields ?? []).find((row) => row.key === page.field);
+  return field ? cleanField(field) : { key: null, name: '', kind: 'text', options: [] };
+}
+
+/** The state of a fresh form of `page`. */
+export function newForm(page, config) {
+  const draft = formDraft(page, config);
   return {
-    lang,
-    narrow: Boolean(narrow),
-    rows,
-    chosen: editor?.key ?? null,
-    editor: draft
-      ? {
-          isNew: draft.key == null,
-          heading: draft.key == null ? editorText(lang, 'new_type') : editorText(lang, 'edit_type', { name: draft.name || draft.key }),
-          draft,
-          dirty: isDirty(draft, editor.original),
-          errors: editor.errors ?? { fields: {} },
-          open: editor.open ?? null,
-          query: editor.query ?? '',
-          waiting: Boolean(editor.waiting),
-          note: editor.note ?? null,
-          calendars: limited.map((cal) => {
-            const look = looks[cal.entity];
-            return {
-              ...cal,
-              on: Boolean(draft.allow?.[cal.entity]),
-              picture: look?.picture ?? null,
-              initial: look?.initial ?? '',
-              color: look?.color ?? null,
-            };
-          }),
-        }
-      : null,
+    view: page.view,
+    key: page.key ?? null,
+    field: page.field ?? null,
+    draft,
+    original: JSON.parse(JSON.stringify(draft)),
+    errors: { fields: {} },
+    query: '',
+    waiting: false,
+    note: null,
   };
+}
+
+/**
+ * The whole type a form saves: `full` is what is sent, `stored` what the
+ * server has (null for a new type), `index` the place of the field.
+ */
+export function formTypeDraft(form, config) {
+  if (form.view === 'new') return { full: form.draft, stored: null, index: -1 };
+  const type = config?.types?.[form.key];
+  if (!type) return null;
+  const stored = draftFromType(type, config);
+  const full = draftFromType(type, config);
+  let index = -1;
+  if (form.view === 'looks') {
+    Object.assign(full, { name: form.draft.name, icon: form.draft.icon, color: form.draft.color });
+  } else {
+    const row = { ...cleanField(form.draft), key: form.field ?? null };
+    index = form.field == null ? -1 : full.fields.findIndex((field) => field.key === form.field);
+    if (index < 0) {
+      full.fields.push(row);
+      index = full.fields.length - 1;
+    } else full.fields[index] = row;
+  }
+  return { full, stored, index };
+}
+
+/**
+ * The errors of a whole type as a form shows them: `{name, field, allow,
+ * general}`, each where the form has a place for it, the rest in general.
+ */
+export function formErrors(errors, view, index = -1) {
+  const out = {};
+  const rest = [];
+  if (errors?.general) rest.push(errors.general);
+  if (errors?.name) {
+    if (view === 'field') rest.push(errors.name);
+    else out.name = errors.name;
+  }
+  if (view === 'field' && (errors?.fields?.[index] ?? errors?.fieldsGeneral)) out.field = errors.fields?.[index] ?? errors.fieldsGeneral;
+  else if (errors?.fieldsGeneral) rest.push(errors.fieldsGeneral);
+  for (const [at, text] of Object.entries(errors?.fields ?? {})) {
+    if (Number(at) !== index) rest.push(text);
+  }
+  if (errors?.allow) {
+    if (view === 'new') out.allow = errors.allow;
+    else rest.push(errors.allow);
+  }
+  if (rest.length) out.general = rest[0];
+  return out;
+}
+
+function calendarRows(config, hass, key, allow) {
+  const limited = limitedCalendars(config, key);
+  const looks = limited.length ? calendarPictures(config, hass) : {};
+  return limited.map((cal) => {
+    const look = looks[cal.entity];
+    return {
+      ...cal,
+      on: Boolean(allow?.[cal.entity]),
+      picture: look?.picture ?? null,
+      initial: look?.initial ?? '',
+      color: look?.color ?? null,
+    };
+  });
+}
+
+/**
+ * Everything the area shows, as plain data. `page` is the page the address
+ * names; `form` the state of the open form (see newForm); `busy` a change
+ * of the type page being saved (`{ key, draft }`: what the controls show
+ * meanwhile); `note` what came of the last change (`{ at, text, problem, done }`).
+ */
+export function typesModel({ config, hass, lang, page = LIST, form = null, busy = null, note = null, admin = false }) {
+  const shown = resolveTypePage(page, config);
+  const type = shown.key != null ? config?.types?.[shown.key] : null;
+  const model = {
+    lang,
+    view: shown.view,
+    key: shown.key ?? null,
+    field: shown.field ?? null,
+    busy: Boolean(busy),
+    note: note ?? null,
+    admin: Boolean(admin),
+    title: editorText(lang, 'types_name'),
+  };
+  if (shown.view === 'list') {
+    model.rows = typeRows(config, lang);
+    return model;
+  }
+  // The settings show what is being saved, so a control moves at once.
+  const draft = type ? (busy?.key === type.key ? busy.draft : draftFromType(type, config)) : null;
+  if (shown.view === 'type') {
+    model.title = type.name || type.key;
+    model.type = {
+      name: type.name || type.key,
+      icon: type.icon || 'mdi:calendar',
+      color: type.color || null,
+      daily_routine: draft.daily_routine,
+      auto_done: draft.auto_done,
+      presence: draft.presence,
+      fields: draft.fields.map((field) => ({ key: field.key, name: field.name || field.key, kind: editorText(lang, `kind_${field.kind}`) })),
+      calendars: calendarRows(config, hass, type.key, draft.allow),
+    };
+    return model;
+  }
+  const state = isFormOf(form, shown) ? form : newForm(shown, config);
+  model.form = {
+    draft: state.draft,
+    errors: state.errors ?? {},
+    query: state.query ?? '',
+    waiting: Boolean(state.waiting),
+    note: state.note ?? null,
+  };
+  if (shown.view === 'new') {
+    model.title = editorText(lang, 'new_type');
+    model.form.calendars = calendarRows(config, hass, null, state.draft.allow);
+  } else if (shown.view === 'looks') {
+    model.title = editorText(lang, 'looks_name');
+  } else {
+    const stored = shown.field == null ? null : (type.fields ?? []).find((field) => field.key === shown.field);
+    model.title = stored ? stored.name || stored.key : editorText(lang, 'new_field');
+    if (stored) {
+      const index = draft.fields.findIndex((field) => field.key === shown.field);
+      model.position = { first: index <= 0, last: index === draft.fields.length - 1 };
+    }
+  }
+  return model;
 }
 
 /** What is drawn except the typed texts (which are written silently), as one comparable text. */
 export function typesKey(model) {
-  if (!model?.editor) return JSON.stringify(model);
-  const { draft, ...editor } = model.editor;
-  const { name, fields, ...rest } = draft;
-  const shape = fields.map(({ name: fieldName, options, ...field }) => ({ ...field, options: options.length }));
-  return JSON.stringify([{ ...model, editor: null }, editor, rest, shape]);
+  if (!model?.form) return JSON.stringify(model);
+  const { draft, ...form } = model.form;
+  const { name, options, ...rest } = draft;
+  return JSON.stringify([{ ...model, form: null }, form, rest]);
 }
 
 // --- Drawing ------------------------------------------------------------------
@@ -498,18 +700,22 @@ export function switchRow(doc, { label, note, on, disabled, focus, toggle, mark 
   const words = el(doc, 'span', 'text');
   words.append(el(doc, 'strong', 'cut', label));
   if (note) words.append(el(doc, 'span', 'small', note));
+  line.append(words, switchButton(doc, { label, on, disabled, focus, toggle }));
+  return line;
+}
+
+function switchButton(doc, { label, on, disabled, focus, toggle }) {
   const button = el(doc, 'button', 'switch');
   button.type = 'button';
   button.setAttribute('role', 'switch');
-  button.setAttribute('aria-checked', String(on));
+  button.setAttribute('aria-checked', String(Boolean(on)));
   button.setAttribute('aria-label', label);
   button.setAttribute('data-focus', focus);
   if (disabled) button.setAttribute('aria-disabled', 'true');
   button.addEventListener('click', () => {
     if (!disabled) toggle?.(!on);
   });
-  line.append(words, button);
-  return line;
+  return button;
 }
 
 export function choiceGroup(doc, label, options, value, group, pick) {
@@ -536,28 +742,6 @@ export function choiceGroup(doc, label, options, value, group, pick) {
   return node;
 }
 
-function renderList(doc, model, h) {
-  const { lang } = model;
-  const part = el(doc, 'div', 'types-list');
-  const top = el(doc, 'div', 'top');
-  top.append(el(doc, 'h2', null, editorText(lang, 'types_name')));
-  top.append(textButton(doc, editorText(lang, 'add_type'), 'button outlined', 'add-type', () => h.add?.(), { iconName: 'mdi:plus' }));
-  part.append(top);
-  if (!model.rows.length) part.append(el(doc, 'p', 'small', editorText(lang, 'types_none')));
-  for (const row of model.rows) {
-    const line = el(doc, 'button', row.key === model.chosen ? 'row chosen' : 'row');
-    line.type = 'button';
-    line.setAttribute('data-focus', `type-${row.key}`);
-    if (row.key === model.chosen) line.setAttribute('aria-current', 'true');
-    const words = el(doc, 'span', 'text');
-    words.append(el(doc, 'strong', 'cut', row.name), el(doc, 'span', 'small cut', row.summary));
-    line.append(badge(doc, row.icon, row.color), words, icon(doc, 'mdi:chevron-right'));
-    line.addEventListener('click', () => h.choose?.(row.key));
-    part.append(line);
-  }
-  return part;
-}
-
 export function textField(doc, label, value, focus, onInput, error) {
   const field = el(doc, 'label', error ? 'field wrong' : 'field');
   const input = el(doc, 'input');
@@ -570,47 +754,6 @@ export function textField(doc, label, value, focus, onInput, error) {
   return field;
 }
 
-function renderFieldRow(doc, editor, lang, index, h) {
-  const { draft, errors } = editor;
-  const field = draft.fields[index];
-  // A missing name is marked at the name, every other refusal at the options.
-  const error = errors.fields?.[index] ?? null;
-  const unnamed = error && !field.name.trim() ? error : null;
-  const row = el(doc, 'div', 'field-row');
-  row.setAttribute('role', 'group');
-  row.setAttribute('aria-label', field.name || editorText(lang, 'new_field'));
-  row.append(
-    textField(doc, editorText(lang, 'field_name'), field.name, 'field-name', (text) => h.fieldSet?.(index, 'name', text, true), unnamed),
-    choiceGroup(
-      doc,
-      editorText(lang, 'field_kind'),
-      FIELD_KINDS.map((kind) => ({ value: kind, text: editorText(lang, `kind_${kind}`) })),
-      field.kind,
-      'kind',
-      (kind) => h.fieldSet?.(index, 'kind', kind),
-    ),
-  );
-  if (field.kind === 'choice') {
-    const box = el(doc, 'label', error && !unnamed ? 'field wrong' : 'field');
-    const area = el(doc, 'textarea');
-    area.value = field.options.join('\n');
-    area.setAttribute('rows', '4');
-    area.setAttribute('data-focus', 'field-options');
-    area.addEventListener('input', () => h.fieldSet?.(index, 'options', String(area.value).split('\n'), true));
-    box.append(el(doc, 'span', null, editorText(lang, 'options')), area);
-    row.append(box);
-  }
-  if (field.key) row.append(el(doc, 'span', 'small key', editorText(lang, 'key_note', { key: field.key })));
-  const actions = el(doc, 'div', 'actions');
-  actions.append(
-    iconButton(doc, editorText(lang, 'move_left'), 'mdi:arrow-left', 'field-left', () => h.fieldMove?.(index, -1), index === 0),
-    iconButton(doc, editorText(lang, 'move_right'), 'mdi:arrow-right', 'field-right', () => h.fieldMove?.(index, 1), index === draft.fields.length - 1),
-    textButton(doc, editorText(lang, 'remove_field'), 'button danger', 'field-remove', () => h.fieldRemove?.(index), { iconName: 'mdi:delete' }),
-  );
-  row.append(actions, el(doc, 'span', 'small', editorText(lang, 'remove_note')));
-  return row;
-}
-
 export function group(doc, className, label) {
   const box = el(doc, 'section', className);
   if (label) {
@@ -620,176 +763,274 @@ export function group(doc, className, label) {
   return box;
 }
 
-function renderEditor(doc, model, h) {
-  const { lang } = model;
-  const editor = model.editor;
-  const { draft, errors } = editor;
-  const narrow = model.narrow;
-  const busy = editor.waiting;
-  const groupClass = narrow ? 'box' : 'part';
-
-  const root = el(doc, 'div', narrow ? 'types-editor narrow-editor' : 'types-editor');
-  if (busy) root.setAttribute('aria-busy', 'true');
-
-  const saveButton = () => textButton(doc, editorText(lang, 'save'), 'button main', 'save', () => h.save?.(), { disabled: busy });
-  const preview = badge(doc, draft.icon, draft.color || null);
-  if (narrow) {
-    const head = el(doc, 'div', 'way-back');
-    head.append(
-      iconButton(doc, editorText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()),
-      el(doc, 'h2', 'cut', editor.heading),
-      saveButton(),
-    );
-    root.append(head);
-  }
-
-  // Symbol and color: at the left on a wide screen, under the heading.
-  const looks = group(doc, groupClass + ' looks');
-  const picker = renderSymbolPicker(doc, {
-    value: draft.icon,
-    color: draft.color,
-    lang,
-    query: editor.query,
-    headings: false,
-    onChange: (name) => h.set?.('icon', name),
-    onSearch: (text) => h.query?.(text),
-  });
-  const colors = renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) });
-  const title = el(doc, 'div', 'editor-title');
-  if (narrow) {
-    title.append(preview, el(doc, 'h3', 'cut', editorText(lang, 'look')));
-    looks.append(title, picker, colors);
-  } else {
-    title.append(preview, el(doc, 'h3', 'cut', editor.heading));
-    looks.append(
-      title,
-      el(doc, 'p', 'label', editorText(lang, 'symbol_label')),
-      picker,
-      el(doc, 'p', 'label colors', editorText(lang, 'color_label')),
-      colors,
-    );
-  }
-
-  const form = el(doc, 'div', 'form');
-  const namePart = group(doc, groupClass);
-  namePart.append(textField(doc, editorText(lang, 'name'), draft.name, 'name', (text) => h.set?.('name', text, true), errors.name));
-
-  const fieldsPart = group(doc, groupClass, editorText(lang, 'fields'));
-  const chips = el(doc, 'div', 'chips');
-  draft.fields.forEach((field, index) => {
-    const chip = el(doc, 'button', 'chip', field.name || editorText(lang, 'new_field'));
-    chip.type = 'button';
-    chip.setAttribute('aria-pressed', String(editor.open === index));
-    chip.setAttribute('aria-expanded', String(editor.open === index));
-    chip.setAttribute('data-focus', `chip-${index}`);
-    chip.addEventListener('click', () => h.openField?.(editor.open === index ? null : index));
-    chips.append(chip);
-  });
-  chips.append(textButton(doc, editorText(lang, 'add_field'), 'chip add', 'add-field', () => h.addField?.(), { iconName: 'mdi:plus' }));
-  fieldsPart.append(chips);
-  if (editor.open != null && draft.fields[editor.open]) fieldsPart.append(renderFieldRow(doc, editor, lang, editor.open, h));
-  // The open row shows a missing name itself.
-  const shownAtName = (index) => Number(index) === editor.open && !draft.fields[index]?.name.trim();
-  const fieldError = errors.fieldsGeneral ?? Object.entries(errors.fields ?? {}).find(([index]) => !shownAtName(index))?.[1] ?? null;
-  fieldsPart.append(problem(doc, fieldError));
-
-  const routine = group(doc, groupClass);
-  routine.append(
-    switchRow(doc, {
-      label: editorText(lang, 'routine_name'),
-      note: editorText(lang, 'routine_note'),
-      on: draft.daily_routine,
-      focus: 'routine',
-      toggle: (on) => h.set?.('daily_routine', on),
-    }),
-  );
-  const done = group(doc, groupClass);
-  done.append(
-    switchRow(doc, {
-      label: editorText(lang, 'done_name'),
-      note: editorText(lang, 'done_note'),
-      on: draft.auto_done,
-      focus: 'auto-done',
-      toggle: (on) => h.set?.('auto_done', on),
-    }),
-  );
-  const presence = group(doc, groupClass);
-  const presenceRow = el(doc, 'label', 'row');
+/** One line of a setting: its name, a gray note, and the control at the right. */
+function settingRow(doc, name, small, control, mark = null) {
+  const line = el(doc, 'div', 'row setting');
+  if (mark) line.append(mark);
   const words = el(doc, 'span', 'text');
-  words.append(el(doc, 'strong', null, editorText(lang, 'presence')), el(doc, 'span', 'small', editorText(lang, 'presence_note')));
-  const select = el(doc, 'select', 'pill-select');
-  select.setAttribute('data-focus', 'presence');
-  for (const value of PRESENCE_VALUES) {
-    const option = el(doc, 'option', null, editorText(lang, `presence_${value || 'none'}`));
-    option.value = value;
-    if (value === draft.presence) option.setAttribute('selected', 'selected');
-    select.append(option);
-  }
-  select.value = draft.presence;
-  select.addEventListener('change', () => h.set?.('presence', select.value));
-  presenceRow.append(words, select);
-  presence.append(presenceRow);
+  words.append(name, ...(small ? [el(doc, 'span', 'small', small)] : []));
+  const end = el(doc, 'span', 'control');
+  end.append(...(Array.isArray(control) ? control : [control]));
+  line.append(words, end);
+  return line;
+}
 
-  form.append(namePart, fieldsPart, routine, done, presence);
-  if (editor.calendars.length) {
-    const allowed = group(doc, groupClass, editorText(lang, 'allowed_in'));
-    if (editor.isNew) allowed.append(el(doc, 'p', 'small', editorText(lang, 'allowed_note')));
-    for (const cal of editor.calendars) {
+/** A button row that leads on: an optional mark, the name, a gray line and a chevron. */
+function leadRow(doc, { mark = null, name, small, focus, open }) {
+  const row = el(doc, 'button', 'row');
+  row.type = 'button';
+  row.setAttribute('data-focus', focus);
+  const words = el(doc, 'span', 'text');
+  words.append(el(doc, 'span', 'cut', name), el(doc, 'span', 'small cut', small));
+  if (mark) row.append(mark);
+  row.append(words, icon(doc, 'mdi:chevron-right'));
+  row.addEventListener('click', () => open?.());
+  return row;
+}
+
+/** The answer of the last change, at the place `at` it belongs to. */
+function answer(doc, note, at) {
+  const mine = note?.at === at ? note : null;
+  const node = el(doc, 'p', mine?.problem ? 'answer problem' : 'answer', mine?.text ?? '');
+  node.setAttribute('role', mine?.problem ? 'alert' : 'status');
+  if (mine?.done) node.prepend(icon(doc, 'mdi:check'));
+  return node;
+}
+
+function wayBack(doc, model, h) {
+  const head = el(doc, 'div', 'way-back wide');
+  head.append(iconButton(doc, editorText(model.lang, 'back'), 'mdi:arrow-left', 'back', () => h.back?.(model.parent ?? null)), el(doc, 'h2', 'cut', model.title));
+  return head;
+}
+
+function box(doc, label) {
+  const node = el(doc, 'section', 'box wide types');
+  if (label) node.setAttribute('aria-label', label);
+  return node;
+}
+
+function renderList(doc, model, h) {
+  const { lang } = model;
+  const part = box(doc, editorText(lang, 'types_name'));
+  if (!model.rows.length) part.append(el(doc, 'p', 'small', editorText(lang, 'types_none')));
+  for (const row of model.rows) {
+    part.append(leadRow(doc, { mark: badge(doc, row.icon, row.color), name: row.name, small: row.summary, focus: `type-${row.key}`, open: () => h.open?.({ view: 'type', key: row.key }) }));
+  }
+  const actions = el(doc, 'div', 'actions');
+  actions.append(textButton(doc, editorText(lang, 'add_type'), 'button', 'add-type', () => h.open?.({ view: 'new' }), { iconName: 'mdi:plus' }));
+  // A type saved late is not listed yet: its answer stands here.
+  part.append(actions, answer(doc, model.note && { ...model.note, at: 'list' }, 'list'));
+  return [part];
+}
+
+function presenceSelect(doc, lang, value, disabled, pick) {
+  const wrap = el(doc, 'span', 'select');
+  const select = el(doc, 'select');
+  select.setAttribute('aria-label', editorText(lang, 'presence'));
+  select.setAttribute('data-focus', 'presence');
+  if (disabled) select.setAttribute('disabled', 'disabled');
+  for (const option of PRESENCE_VALUES) {
+    const node = el(doc, 'option', null, editorText(lang, `presence_${option || 'none'}`));
+    node.value = option;
+    if (option === value) node.setAttribute('selected', 'selected');
+    select.append(node);
+  }
+  select.value = value;
+  select.addEventListener('change', () => {
+    if (!disabled) pick?.(select.value);
+  });
+  wrap.append(select, icon(doc, 'mdi:chevron-down'));
+  return wrap;
+}
+
+function renderType(doc, model, h) {
+  const { lang, type, key, busy } = model;
+  const text = (name) => editorText(lang, name);
+  const change = (patch, at) => h.change?.(key, patch, at);
+
+  const settings = box(doc, type.name);
+  if (busy) settings.setAttribute('aria-busy', 'true');
+  settings.append(
+    leadRow(doc, { mark: badge(doc, type.icon, type.color), name: text('looks_name'), small: type.name, focus: 'looks', open: () => h.open?.({ view: 'looks', key }) }),
+    settingRow(doc, text('routine_name'), text('routine_note'), switchButton(doc, { label: text('routine_name'), on: type.daily_routine, disabled: busy, focus: 'routine', toggle: (on) => change({ daily_routine: on }, 'settings') })),
+    settingRow(doc, text('done_name'), text('done_note'), switchButton(doc, { label: text('done_name'), on: type.auto_done, disabled: busy, focus: 'auto-done', toggle: (on) => change({ auto_done: on }, 'settings') })),
+    settingRow(doc, text('presence'), text('presence_note'), presenceSelect(doc, lang, type.presence, busy, (value) => change({ presence: value }, 'settings'))),
+    answer(doc, model.note, 'settings'),
+  );
+
+  const fields = box(doc, text('fields'));
+  fields.append(el(doc, 'h3', 'sub', text('fields')));
+  if (!type.fields.length) fields.append(el(doc, 'p', 'small', text('fields_none')));
+  for (const field of type.fields) {
+    fields.append(leadRow(doc, { name: field.name, small: field.kind, focus: `field-${field.key}`, open: () => h.open?.({ view: 'field', key, field: field.key }) }));
+  }
+  const add = el(doc, 'div', 'actions');
+  add.append(textButton(doc, text('add_field'), 'button', 'add-field', () => h.open?.({ view: 'field', key, field: null }), { iconName: 'mdi:plus' }));
+  fields.append(add, answer(doc, model.note, 'fields'));
+
+  const nodes = [settings, fields];
+  if (type.calendars.length) {
+    const allowed = box(doc, text('allowed_in'));
+    allowed.append(el(doc, 'h3', 'sub', text('allowed_in')), el(doc, 'p', 'small', text('allowed_note')));
+    for (const cal of type.calendars) {
       allowed.append(
-        switchRow(doc, {
-          label: cal.name,
-          on: cal.on,
-          disabled: !cal.control,
-          focus: `allow-${cal.entity}`,
-          mark: ring(doc, cal),
-          toggle: (on) => h.allow?.(cal.entity, on),
-        }),
+        settingRow(
+          doc,
+          cal.name,
+          null,
+          switchButton(doc, { label: cal.name, on: cal.on, disabled: busy || !cal.control, focus: `allow-${cal.entity}`, toggle: (on) => change({ allow: { [cal.entity]: on } }, 'allow') }),
+          ring(doc, cal),
+        ),
       );
     }
-    allowed.append(problem(doc, errors.allow));
-    form.append(allowed);
+    allowed.append(answer(doc, model.note, 'allow'));
+    nodes.push(allowed);
   }
+  if (model.admin) {
+    const more = el(doc, 'div', 'actions wide');
+    more.append(textButton(doc, text('delete_type'), 'button plain', 'delete-type', () => h.integration?.()));
+    nodes.push(more);
+  }
+  return nodes;
+}
 
-  const actions = el(doc, 'div', 'actions form-actions');
-  actions.append(textButton(doc, editorText(lang, 'cancel'), 'button quiet', 'cancel', () => h.cancel?.()));
-  if (!narrow) actions.append(saveButton());
-  form.append(actions);
-  const note = editor.note;
-  const status = el(doc, 'p', note?.problem ? 'answer problem' : 'answer', note?.text ?? errors.general ?? '');
-  status.setAttribute('role', note?.problem || errors.general ? 'alert' : 'status');
-  form.append(status);
+function formActions(doc, lang, form, h) {
+  const actions = el(doc, 'div', 'actions');
+  actions.append(
+    textButton(doc, editorText(lang, 'cancel'), 'button', 'cancel', () => h.cancel?.()),
+    textButton(doc, editorText(lang, 'save'), 'button main', 'save', () => h.save?.(), { disabled: form.waiting }),
+  );
+  const note = form.note;
+  const status = el(doc, 'p', note?.problem || form.errors.general ? 'answer problem' : 'answer', note?.text ?? form.errors.general ?? '');
+  status.setAttribute('role', note?.problem || form.errors.general ? 'alert' : 'status');
+  return [actions, status];
+}
 
-  const body = el(doc, 'div', 'types-body');
-  body.append(looks, form);
-  root.append(body);
-  return root;
+function renderTypeForm(doc, model, h) {
+  const { lang, form } = model;
+  const { draft, errors } = form;
+  const text = (name) => editorText(lang, name);
+  const part = box(doc, model.title);
+  if (form.waiting) part.setAttribute('aria-busy', 'true');
+  const body = el(doc, 'div', 'form');
+  const symbol = el(doc, 'div', 'field');
+  symbol.append(
+    el(doc, 'span', null, text('symbol_label')),
+    renderSymbolPicker(doc, {
+      value: draft.icon,
+      color: draft.color,
+      lang,
+      query: form.query,
+      headings: false,
+      onChange: (name) => h.set?.('icon', name),
+      onSearch: (value) => h.query?.(value),
+    }),
+  );
+  const color = el(doc, 'div', 'field');
+  color.append(el(doc, 'span', null, text('color_label')), renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }));
+  body.append(textField(doc, text('name'), draft.name, 'name', (value) => h.set?.('name', value, true), errors.name), symbol, color);
+  if (model.view === 'new') {
+    if (form.calendars.length) {
+      const allowed = el(doc, 'div', 'allowed');
+      allowed.append(el(doc, 'h3', 'sub', text('allowed_in')));
+      for (const cal of form.calendars) {
+        allowed.append(
+          settingRow(
+            doc,
+            cal.name,
+            null,
+            switchButton(doc, { label: cal.name, on: cal.on, disabled: !cal.control || form.waiting, focus: `allow-${cal.entity}`, toggle: (on) => h.allow?.(cal.entity, on) }),
+            ring(doc, cal),
+          ),
+        );
+      }
+      allowed.append(problem(doc, errors.allow));
+      body.append(allowed);
+    }
+    body.append(el(doc, 'p', 'small', text('after_save')));
+  }
+  body.append(...formActions(doc, lang, form, h));
+  part.append(body);
+  return [part];
+}
+
+function renderFieldForm(doc, model, h) {
+  const { lang, form } = model;
+  const { draft, errors } = form;
+  const text = (name) => editorText(lang, name);
+  const part = box(doc, model.title);
+  if (form.waiting) part.setAttribute('aria-busy', 'true');
+  const body = el(doc, 'div', 'form');
+  // A missing name is marked at the name, every other refusal at the options.
+  const unnamed = errors.field && !draft.name.trim() ? errors.field : null;
+  const name = textField(doc, text('field_name'), draft.name, 'field-name', (value) => h.fieldSet?.('name', value, true), unnamed);
+  if (draft.key) name.append(el(doc, 'span', 'small', editorText(lang, 'key_note', { key: draft.key })));
+  const kind = el(doc, 'label', 'field');
+  const select = el(doc, 'select');
+  select.setAttribute('data-focus', 'field-kind');
+  for (const value of FIELD_KINDS) {
+    const option = el(doc, 'option', null, text(`kind_${value}`));
+    option.value = value;
+    if (value === draft.kind) option.setAttribute('selected', 'selected');
+    select.append(option);
+  }
+  select.value = draft.kind;
+  select.addEventListener('change', () => h.fieldSet?.('kind', select.value));
+  kind.append(el(doc, 'span', null, text('field_kind')), select);
+  body.append(name, kind);
+  const other = errors.field && !unnamed ? errors.field : null;
+  if (draft.kind === 'choice') {
+    const options = el(doc, 'label', other ? 'field wrong' : 'field');
+    const area = el(doc, 'textarea');
+    area.value = draft.options.join('\n');
+    area.setAttribute('rows', '4');
+    area.setAttribute('data-focus', 'field-options');
+    area.addEventListener('input', () => h.fieldSet?.('options', String(area.value).split('\n'), true));
+    options.append(el(doc, 'span', null, text('options')), area);
+    if (other) options.append(problem(doc, other));
+    body.append(options);
+  } else if (other) body.append(problem(doc, other));
+  body.append(...formActions(doc, lang, form, h));
+  part.append(body);
+  const nodes = [part];
+  if (model.position) {
+    const order = box(doc, text('order'));
+    if (model.busy) order.setAttribute('aria-busy', 'true');
+    order.append(
+      settingRow(doc, text('order'), text('order_note'), [
+        iconButton(doc, text('move_up'), 'mdi:chevron-up', 'field-up', () => h.move?.(-1), model.busy || model.position.first),
+        iconButton(doc, text('move_down'), 'mdi:chevron-down', 'field-down', () => h.move?.(1), model.busy || model.position.last),
+      ]),
+    );
+    const actions = el(doc, 'div', 'actions');
+    actions.append(textButton(doc, text('remove_field'), 'button danger', 'field-remove', () => h.remove?.(), { disabled: model.busy }));
+    order.append(actions, el(doc, 'p', 'small', text('remove_note')), answer(doc, model.note, 'order'));
+    nodes.push(order);
+  }
+  return nodes;
 }
 
 /**
- * The section as nodes. `handlers`: `add()`, `choose(key)`, `set(prop, value,
- * silent)`, `query(text)`, `openField(i)`, `addField()`, `fieldSet(i, prop,
- * value, silent)`, `fieldMove(i, step)`, `fieldRemove(i)`, `allow(entity, on)`,
- * `save()`, `cancel()`, `discard()`, `keep()`. Every text is set with textContent.
+ * The page of the area as a list of nodes for the content, the way back
+ * first. `handlers`: `back(path)`, `open(page)`, `change(key, patch, at)`,
+ * `move(step)`, `remove()`, `set(prop, value, silent)`, `query(text)`,
+ * `fieldSet(prop, value, silent)`, `allow(entity, on)`, `save()`, `cancel()`,
+ * `integration()`. Every text is set with textContent.
  */
 export function renderTypes(doc, model, handlers = {}) {
-  const box = el(doc, 'section', 'box wide types');
-  box.setAttribute('aria-label', editorText(model.lang, 'types_name'));
-  if (model.narrow) {
-    // The list, or the editor on a page of its own.
-    box.className = model.editor ? 'types wide' : 'box wide types';
-    box.append(model.editor ? renderEditor(doc, model, handlers) : renderList(doc, model, handlers));
-    return box;
-  }
-  if (model.editor) box.className = 'box wide types open';
-  const layout = el(doc, 'div', 'types-layout');
-  layout.append(renderList(doc, model, handlers));
-  if (model.editor) layout.append(renderEditor(doc, model, handlers));
-  box.append(layout);
-  return box;
+  const page = { list: renderList, type: renderType, new: renderTypeForm, looks: renderTypeForm, field: renderFieldForm }[model.view] ?? renderList;
+  return [wayBack(doc, model, handlers), ...page(doc, model, handlers)];
 }
 
-// Only what this section needs besides design.css and the pickers' styles.
+// Only what the areas need besides design.css and the pickers' styles. The
+// calendars still use the list and editor side by side (until #193, task 6).
 export const TYPES_STYLE = `
+  h3.sub { font-size: 16px; }
+  .field { margin-bottom: 4px; }
+  .actions + .small { margin-top: var(--s2); }
+  .field .input.lines { white-space: pre-line; padding-block: var(--s2); }
+  .box.types > h3.sub { margin-bottom: var(--s2); }
+  .box.types > .actions { margin-top: var(--s2); }
   .types-layout { display: flex; align-items: stretch; }
   .types-list { flex: 0 0 340px; min-width: 0; }
   .types-editor { flex: 1 1 0; min-width: 0; display: grid; gap: var(--s3); align-content: start; }
@@ -818,8 +1059,6 @@ export const TYPES_STYLE = `
   .form .row { border-top: 0; padding-block: 2px; }
   .form .chips .chip:not(.add) { background: var(--soft); border-color: transparent; }
   .form .chips .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-  .pill-select { flex: none; font: inherit; color: inherit; min-height: var(--tap); padding: 0 14px; border: 0; border-radius: 99px; background: var(--soft); cursor: pointer; }
-  .pill-select option { background: var(--card-background-color); color: var(--primary-text-color); }
   .form-actions { justify-content: flex-end; }
   .button.quiet { background: none; font-weight: 600; }
   .part > h3 { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); margin-bottom: var(--s2); }
@@ -833,8 +1072,7 @@ export const TYPES_STYLE = `
   .round.ring { width: 32px; height: 32px; background: var(--card-background-color); border: 2px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }
   .round.ring img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
   .round.ring .initial { font-size: 14px; font-weight: 600; }
-  .field-row { display: grid; gap: var(--s2); margin-top: var(--s2); padding: var(--s3); border: 1px solid var(--divider-color); border-radius: var(--part); }
-  .field-row textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); }
+  .types .field textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); }
   .field.wrong textarea { border: 2px solid var(--problem); }
   .types .actions { align-items: center; }
 `;
