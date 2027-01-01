@@ -25,16 +25,17 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 )
 
 from custom_components.cunning_plan import (
-    CARD_URL,
+    CARD_FILENAME,
     ICONS_FILENAME,
     ICONS_URL,
     PANEL_DEFAULT_TITLE,
     PANEL_ELEMENT,
     PANEL_FILENAME,
     PANEL_ICON,
-    PANEL_MODULE_URL,
     PANEL_URL_PATH,
+    card_url,
     panel_config,
+    panel_module_url,
     panel_title,
 )
 from custom_components.cunning_plan.const import DOMAIN, VERSION
@@ -87,10 +88,14 @@ async def test_registered_after_setup(
     assert custom["name"] == PANEL_ELEMENT == "cunning-plan-panel"
     assert custom["embed_iframe"] is False
     assert custom["handle_safe_area"] is True
-    assert custom["module_url"] == PANEL_MODULE_URL
-    assert PANEL_MODULE_URL.endswith(f"/{PANEL_FILENAME}?v={VERSION}")
+    assert custom["module_url"] == panel_module_url(hass)
+    assert f"/{PANEL_FILENAME}?v={VERSION}&h=" in panel_module_url(hass)
+    # The page imports the card beside itself with its own query: the same
+    # URL as on every dashboard, so the browser loads the card only once.
+    card_query = card_url(hass).split(CARD_FILENAME, 1)[1]
+    assert panel_module_url(hass).endswith(f"/{PANEL_FILENAME}{card_query}")
     # Nothing but what panel_custom itself puts there: no settings.
-    assert panel.config == panel_config()
+    assert panel.config == panel_config(hass)
 
 
 async def test_reload_keeps_the_panel_registered_once(
@@ -199,7 +204,7 @@ async def test_icon_set_is_served_and_loaded_with_the_panel(
 ) -> None:
     await _setup(hass, config_entry)
     # The card and the symbol; the page itself loads only when it is opened.
-    assert _our_modules(hass) == sorted([CARD_URL, ICONS_URL])
+    assert _our_modules(hass) == sorted([card_url(hass), ICONS_URL])
     assert ICONS_URL.endswith(f"/{ICONS_FILENAME}?v={VERSION}")
     client = await hass_client()
     response = await client.get(ICONS_URL)
@@ -225,7 +230,7 @@ async def test_icon_set_stays_once_over_a_reload(
         await hass.async_block_till_done()
     # The panel stays over a reload, and so does its symbol: not added again.
     assert ICONS_URL in manager.urls
-    assert added == [CARD_URL]
+    assert added == [card_url(hass)]
 
     # Like the panel, a plain unload keeps it.
     assert await hass.config_entries.async_unload(config_entry.entry_id)
@@ -272,7 +277,7 @@ async def test_the_module_file_is_served(
 ) -> None:
     await _setup(hass, config_entry)
     client = await hass_client()
-    response = await client.get(PANEL_MODULE_URL)
+    response = await client.get(panel_module_url(hass))
     assert response.status == HTTPStatus.OK
     body = await response.text()
     assert "customElements.define(PANEL_TAG" in body
@@ -403,7 +408,7 @@ async def test_a_taken_address_loads_no_icon_set(
     await _setup(hass, config_entry)
     assert _panel(hass).component_name == "iframe"
     # Without our entry its symbol has nothing to do.
-    assert _our_modules(hass) == [CARD_URL]
+    assert _our_modules(hass) == [card_url(hass)]
 
 
 async def test_diagnostics_leave_the_name_out(

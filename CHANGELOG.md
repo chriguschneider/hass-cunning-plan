@@ -48,6 +48,10 @@ release notes.
 - In the week and next days views an all-day event over several days, such as school holidays, is one bar across its days instead of one entry per day, with the pictures and the title at its start and an arrow where it goes on before or after the days shown; frontend only (browser reload).
 - Small painting faults of the card with several calendars are fixed: in the Bubble look today stays readable in the panel's small month and a chosen type tile or offer has the primary color; the panel's event is an outline until it is reported, and a reported one goes first when several run; a calendar without a person is a filled circle in its color, and all pictures have a thin ring in their calendar's color; the chosen day's rows leave out the state icon of planned and happened events so titles are cut less; the hour axis reads `03` instead of "03 Uhr" in 24 hour formats; in the opened event a linked foreign calendar's row no longer sticks out and a time range never breaks inside; frontend only (browser reload).
 
+### Fixed
+
+- After an update of the card, browsers load the new card right after the restart, even if its version number stayed the same. Before, a browser could keep the old card for hours and show "Configuration error" for new card options; requires restart.
+
 ## [v0.1.0-beta.1] — 2026-12-31
 
 ![A week of an invented calendar with sleep, school, vacuum and training next to the list view, where a night planned 21:00 to 07:00 also shows it really was 21:25 to 07:10](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-week-and-list.png)
