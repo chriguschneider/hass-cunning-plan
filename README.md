@@ -188,7 +188,7 @@ below) and has its own address, `/cunning_plan/setup`. On a wide screen it
 shows boxes; on a phone a list of the sections, each with its icon, name, one
 gray line of what is set and an arrow. A tap opens the section on the full
 page, under the head, with a back arrow and the section's name; Back of the
-browser closes it. It has four sections so far:
+browser closes it. It has five sections so far:
 
 - **Event types**: the heading, "Add type" (outlined, with a plus) and one row
   per type: its icon in white on a round badge in its color, its name, below it
@@ -232,6 +232,27 @@ browser closes it. It has four sections so far:
   waits until the new entity is there), the others, the order and "Show" with
   `cunning_plan/settings/calendars`. A calendar you may not control is shown
   but cannot be edited. Deleting a calendar stays on the integration page.
+- **Linked with other calendars**: reads the next 30 days of all calendars
+  when the section is opened (not before) and shows two things. Above, when
+  there is something to ask, a box in the notice color (orange at 20 %) with
+  an exclamation mark beside the heading **Same event?** and one question at a
+  time, "1 of 3" when there are several: an event of ours and one of another
+  calendar with exactly the same time and another title, neither linked nor
+  marked as not the same, both titles in quotes with calendar, day and time.
+  **Link them** (`link_event`) links the pair, **Not the same** (`keep_apart`)
+  stops asking about it; then the next question follows. A failed call keeps
+  the question and says why under the buttons. The rule which events match is
+  `linkOffers`, the one of the opened event, and not written a second time; a
+  series is asked once, and events of a type with "Daily routine" are not
+  asked about. Only calendars you may control are asked about. Below, one row
+  per link, a series once and a link between two of our own calendars once:
+  the pictures of both calendars overlapping, the title of our event, in gray
+  `Same as "Dance class Alex"` (the title in the other calendar), and a chain
+  at the right. A tap on the chain asks "Separate them? Our event keeps its
+  last times." and then calls `unlink_event`. If the other event is gone the
+  row says so. Nothing to show: "No linked events". The opened event in the
+  calendar still offers to link a pair marked as not the same: that is the
+  way back.
 - **Daily routine**: "These repeat nearly every day. Month and list sum them
   up in one line." One row per event type with its icon on a round badge in its
   color, its name and a switch. A switch moves at once and goes back with the
