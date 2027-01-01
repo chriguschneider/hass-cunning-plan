@@ -132,8 +132,9 @@ describe('helpers', () => {
     expect(Object.keys(SETTINGS_TEXTS.de).sort()).toEqual(Object.keys(SETTINGS_TEXTS.en).sort());
     expect(settingsText('en', 'refused', { message: 'no' })).toBe('Not saved: no');
     expect(SETTINGS_TEXTS.en.routine_text).toBe(
-      'These repeat nearly every day. Month and list sum them up in one line.',
+      'These repeat nearly every day. Month and list sum them up in one line, and Needs you does not ask about them.',
     );
+    expect(SETTINGS_TEXTS.de.routine_text).toContain('„Braucht dich“ fragt nicht danach');
   });
 
   it('builds the messages and the rows', () => {
@@ -183,6 +184,21 @@ describe('the tab is there only with the right', () => {
     expect(PAGE_TABS.map((tab) => tab.key)).toEqual(['calendar', 'today']);
   });
 
+  it('asks Setup before a change of the tab, and stays while it asks', () => {
+    vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const page = panel();
+    page._applyConfig(config());
+    page.selectTab('setup');
+    let dirty = true;
+    page._setup = { guard: vi.fn(() => dirty), hass: null };
+    page.selectTab('calendar');
+    expect(page.activeTab).toBe('setup');
+    dirty = false;
+    page._setup.guard.mock.calls[0][0]();
+    expect(page.activeTab).toBe('calendar');
+  });
+
   it('has no Setup for anyone else, nor for an older server', () => {
     const page = panel();
     page._applyConfig(config({ can_edit: false }));
@@ -220,9 +236,9 @@ describe('drawing', () => {
   it('draws the routine, then the page, on a wide screen', () => {
     const out = draw(config());
     expect(out.className).toBe('content settings');
-    expect(out.children.map((node) => node.className)).toEqual(['box wide types', 'box wide types calendars', 'box wide links', 'box third', 'box wide']);
+    expect(out.children.map((node) => node.className)).toEqual(['box wide types', 'box third types calendars', 'box third links', 'box third', 'box wide']);
     const routine = out.children[3];
-    expect(routine.textContent).toContain('These repeat nearly every day. Month and list sum them up in one line.');
+    expect(routine.textContent).toContain('and Needs you does not ask about them.');
     const switches = byRole(routine, 'switch');
     expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Mowing', 'Sleep']);
     expect(switches.map((node) => node.attributes['aria-checked'])).toEqual(['false', 'true']);
@@ -295,7 +311,7 @@ describe('drawing', () => {
     expect(open).toHaveBeenCalledWith('page');
 
     const section = draw(config(), { narrow: true, section: 'routine' }, { open, back });
-    expect(section.children.map((node) => node.className)).toEqual(['back wide', 'box wide']);
+    expect(section.children.map((node) => node.className)).toEqual(['back wide', 'box wide in-section']);
     const button = byClass(section, 'round-only')[0];
     expect(button.attributes['aria-label']).toBe('Back');
     expect(section.children[0].textContent).toContain('Daily routine');
@@ -852,14 +868,151 @@ describe('the editor in the element', () => {
     expect(root(element).textContent).toContain('Discard the changes?');
     focus(element, 'discard').fire('click');
     expect(byClass(root(element), 'types-editor')).toHaveLength(0);
-    // Asked once: a second way out of the same editor goes through.
+    // A second way out keeps asking; only the button drops the changes.
     focus(element, 'type-nap').fire('click');
     focus(element, 'name').value = 'Again';
     focus(element, 'name').fire('input');
     focus(element, 'add-type').fire('click');
-    expect(root(element).textContent).toContain('Discard the changes?');
+    focus(element, 'cancel').fire('click');
+    focus(element, 'cancel').fire('click');
+    expect(byRole(root(element), 'alertdialog')).toHaveLength(1);
+    expect(focus(element, 'name').value).toBe('Again');
+    focus(element, 'discard').fire('click');
+    expect(byRole(root(element), 'alertdialog')).toHaveLength(0);
+  });
+
+  it('asks on the narrow page too, and a second tap on the arrow keeps the changes', () => {
+    const element = start(vi.fn(), typesConfig(), { narrow: true });
+    element.section = 'types';
     focus(element, 'type-sport').fire('click');
-    expect(focus(element, 'name').value).toBe('Sport');
+    focus(element, 'name').value = 'Mine';
+    focus(element, 'name').fire('input');
+    focus(element, 'back').fire('click');
+    focus(element, 'back').fire('click');
+    expect(element._editor.draft.name).toBe('Mine');
+    expect(byClass(root(element), 'ask-layer')).toHaveLength(1);
+  });
+
+  it('holds a change of the tab until the changes are discarded', () => {
+    const element = start(vi.fn());
+    const go = vi.fn();
+    focus(element, 'type-sport').fire('click');
+    expect(element.guard(go)).toBe(false);
+    focus(element, 'name').value = 'Mine';
+    focus(element, 'name').fire('input');
+    expect(element.guard(go)).toBe(true);
+    expect(go).not.toHaveBeenCalled();
+    focus(element, 'discard').fire('click');
+    expect(go).toHaveBeenCalledOnce();
+    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
+  });
+
+  it('puts the address back on Back of the browser, and goes there after Discard', () => {
+    const location = { pathname: '/cunning_plan/setup', search: '' };
+    const pushState = vi.fn();
+    vi.stubGlobal('location', location);
+    vi.stubGlobal('history', { pushState, back: vi.fn(), state: null });
+    const told = vi.fn();
+    vi.stubGlobal('dispatchEvent', told);
+    const element = start(vi.fn());
+    element.onPath = vi.fn();
+    const back = () => {
+      location.pathname = '/cunning_plan/calendar';
+      const ev = { stopImmediatePropagation: vi.fn() };
+      element._popState(ev);
+      return ev;
+    };
+    // Nothing unsaved: Back goes on to Home Assistant.
+    expect(back().stopImmediatePropagation).not.toHaveBeenCalled();
+    location.pathname = '/cunning_plan/setup';
+    element.hass = hass({ callWS: vi.fn() });
+    focus(element, 'type-sport').fire('click');
+    focus(element, 'name').value = 'Mine';
+    focus(element, 'name').fire('input');
+    // Home Assistant may have drawn the new address already: it is not remembered.
+    location.pathname = '/cunning_plan/calendar';
+    element.hass = hass({ callWS: vi.fn() });
+    expect(back().stopImmediatePropagation).toHaveBeenCalled();
+    expect(told).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'location-changed' }));
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup');
+    expect(element.onPath).not.toHaveBeenCalled();
+    focus(element, 'discard').fire('click');
+    expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/calendar');
+  });
+
+  it('opens the editor as a page of its own where list and editor do not fit side by side', () => {
+    const element = start(vi.fn());
+    element.onNavigate = vi.fn();
+    element.width = 640;
+    focus(element, 'type-sport').fire('click');
+    expect(element.onNavigate).toHaveBeenCalledWith('types');
+    expect(root(element).children).toHaveLength(1);
+    expect(byClass(root(element), 'narrow-editor')).toHaveLength(1);
+    expect(focus(element, 'type-nap')).toBeUndefined();
+    element.section = 'types';
+    // Back of the browser closes the page again.
+    element.section = null;
+    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
+    element.width = 1200;
+    focus(element, 'type-sport').fire('click');
+    expect(root(element).children).toHaveLength(5);
+  });
+
+  it('heads the calendars with their section name', () => {
+    const element = start(vi.fn());
+    const box = byClass(root(element), 'calendars')[0];
+    expect(all(box, (n) => n.tagName === 'h2')[0].textContent).toBe('Calendars and people');
+  });
+
+  it('marks a field without a name itself', () => {
+    const element = start(vi.fn());
+    focus(element, 'add-type').fire('click');
+    focus(element, 'name').value = 'Sailing';
+    focus(element, 'name').fire('input');
+    focus(element, 'add-field').fire('click');
+    focus(element, 'save').fire('click');
+    const wrong = byClass(root(element), 'wrong');
+    expect(wrong).toHaveLength(1);
+    expect(wrong[0].textContent).toContain('Name of the field');
+    expect(byClass(root(element), 'problem')).toHaveLength(1);
+  });
+
+  it('shows who a calendar belongs to in Allowed in, and its symbol only without a person', () => {
+    const calendars = {
+      'calendar.alex': { name: 'Alex', types: ['sport'], control: true, person: 'person.alex', color: '#c2185b' },
+      'calendar.garden': { name: 'Garden', types: ['sport'], control: true, icon: 'mdi:flower', color: '#2e7d32' },
+    };
+    const element = start(vi.fn(), typesConfig(calendars));
+    element.hass = hass({ callWS: vi.fn(), states: { 'person.alex': { attributes: { friendly_name: 'Alex', entity_picture: '/alex.png' } } } });
+    focus(element, 'type-sport').fire('click');
+    const editor = byClass(root(element), 'types-editor')[0];
+    const [alex, garden] = byClass(editor, 'ring');
+    expect(alex.children[0].tagName).toBe('img');
+    expect(alex.children[0].attributes.src).toBe('/alex.png');
+    expect(garden.children[0].attributes.icon).toBe('mdi:flower');
+  });
+
+  it('keeps the place in Setup when the page is built anew for its new name', async () => {
+    const store = new Map();
+    vi.stubGlobal('sessionStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+    const frames = [];
+    vi.stubGlobal('requestAnimationFrame', (fn) => frames.push(fn));
+    const old = start(vi.fn(async (msg) => config({ sidebar_title: msg.sidebar_title }).settings), config());
+    old._scroller = () => ({ scrollTop: 640 });
+    await old._saveTitle('Plan');
+    for (const fn of frames.splice(0)) fn();
+    expect(store.size).toBe(1);
+    const scroller = { scrollTop: 0 };
+    vi.stubGlobal('document', doc);
+    const built = new CunningPlanSettings();
+    built.attachShadow = () => (built.shadow = fakeNode('#shadow'));
+    built._scroller = () => scroller;
+    built.connectedCallback();
+    built.hass = hass({ callWS: vi.fn() });
+    built.config = config({ sidebar_title: 'Plan' });
+    for (const fn of frames.splice(0)) fn();
+    expect(scroller.scrollTop).toBe(640);
+    expect(store.size).toBe(0);
   });
 
   it('follows a new config while clean, and keeps the typed changes while dirty', () => {

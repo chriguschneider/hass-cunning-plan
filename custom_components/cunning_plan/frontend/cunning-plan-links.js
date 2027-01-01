@@ -43,6 +43,7 @@ export const LINK_TEXTS = {
     none: 'No linked events',
     loading: 'Reading the next 30 days…',
     unreadable: 'Could not read {calendar}. Its events are missing here.',
+    unreadable_many: 'Could not read {calendar}. Their events are missing here.',
     same_as: 'Same as "{title}"',
     linked_with: 'Linked with {calendar}',
     gone: 'The other event is gone',
@@ -63,6 +64,7 @@ export const LINK_TEXTS = {
     none: 'Keine verknüpften Termine',
     loading: 'Die nächsten 30 Tage werden gelesen…',
     unreadable: '{calendar} konnte nicht gelesen werden. Seine Termine fehlen hier.',
+    unreadable_many: 'Nicht gelesen werden konnten: {calendar}. Ihre Termine fehlen hier.',
     same_as: 'Gleich wie „{title}“',
     linked_with: 'Verknüpft mit {calendar}',
     gone: 'Der andere Termin ist weg',
@@ -251,7 +253,7 @@ export function linkQuestions(events, ctx) {
 
 function pictureOf(entity, ctx) {
   const look = ctx.looks?.[entity];
-  return { picture: look?.picture ?? null, icon: look?.icon ?? 'mdi:calendar', color: look?.color ?? null };
+  return { picture: look?.picture ?? null, initial: look?.initial ?? '', icon: look?.icon ?? 'mdi:calendar', color: look?.color ?? null };
 }
 
 function dayText(event, ctx) {
@@ -413,7 +415,7 @@ function renderQuestion(doc, question, model, h) {
  * `link(question)` and `keep(question)`. Every text is set with textContent.
  */
 export function renderLinks(doc, model, handlers = {}) {
-  const box = el(doc, 'section', 'box wide links');
+  const box = el(doc, 'section', 'box third links');
   box.setAttribute('aria-labelledby', 'links-title');
   const heading = el(doc, 'h2', null, linkText(model.lang, 'name'));
   heading.id = 'links-title';
@@ -427,7 +429,11 @@ export function renderLinks(doc, model, handlers = {}) {
     box.append(shape);
     return box;
   }
-  for (const name of model.failed) box.append(el(doc, 'p', 'answer problem', linkText(model.lang, 'unreadable', { calendar: name })));
+  // One line for all of them: a box each would push the links off the page.
+  if (model.failed.length) {
+    const key = model.failed.length > 1 ? 'unreadable_many' : 'unreadable';
+    box.append(el(doc, 'p', 'answer problem', linkText(model.lang, key, { calendar: model.failed.join(', ') })));
+  }
   if (model.question) box.append(renderQuestion(doc, model.question, model, handlers));
   for (const row of model.rows) box.append(renderRow(doc, row, model, handlers));
   if (!model.rows.length && !model.question) box.append(el(doc, 'p', 'small none', linkText(model.lang, 'none')));
@@ -436,12 +442,11 @@ export function renderLinks(doc, model, handlers = {}) {
 
 export const LINKS_STYLE = `
   .links .question { margin-block: var(--s2) var(--s3); }
+  .links .question .top > .mark { flex: none; }
   .links .question .top > h3 { flex: 1; }
   .links .pair-line { margin-top: var(--s1); overflow-wrap: anywhere; }
   .links .pair { flex: none; display: inline-flex; padding-left: 10px; }
   .links .pair > .round { margin-left: -10px; }
-  .links .round.ring { background: var(--card-background-color); border: 3px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }
-  .links .round.ring img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
   .links .link-row + .link-row > .row { border-top: 1px solid var(--divider-color); }
   .links .small.gone { color: var(--secondary-text-color); font-style: italic; }
   .links .ask { padding: 0 0 var(--s2); }

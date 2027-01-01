@@ -318,7 +318,7 @@ export const TEXTS = {
     duration_minutes: '{minutes} Min.',
     duration_hours: '{hours} Std.',
     duration_hours_minutes: '{hours} Std. {minutes} Min.',
-    close: 'Schließen',
+    close: 'Schliessen',
     edit: 'Bearbeiten',
     undo_skip: 'Überspringen rückgängig',
     for_everyone: '{action} für alle',

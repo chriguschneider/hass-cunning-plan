@@ -11,7 +11,7 @@
 // | German search words.
 const GROUP_DATA = [
   ['sport', 'Sport', 'Sport', [
-    'soccer|Soccer|Fußball|football ball|fussball ball kicken',
+    'soccer|Soccer|Fussball|football ball|fussball ball kicken',
     'basketball|Basketball|Basketball|ball basket hoop|ball korb',
     'volleyball|Volleyball|Volleyball|ball beach net|ball netz',
     'tennis|Tennis|Tennis|ball racket|ball schlaeger',
@@ -77,7 +77,7 @@ const GROUP_DATA = [
     'robot-mower|Robot mower|Mähroboter|lawn garden|rasen garten',
     'mower|Mowing|Rasenmähen|lawn grass garden|rasen gras garten',
     'flower|Flower|Blume|garden plant|garten pflanze',
-    'watering-can|Watering|Gießen|garden plants|garten pflanzen',
+    'watering-can|Watering|Giessen|garden plants|garten pflanzen',
     'fire|Fire|Feuer|fireplace heating|kamin heizen',
     'radiator|Radiator|Heizung|heating warm|heizen waerme',
     'tools|Repair|Reparatur|tools fix|werkzeug reparieren',
@@ -349,9 +349,8 @@ export const SYMBOL_STYLES = `
 .cp-symbols input[type=search] { min-height: 44px; box-sizing: border-box; padding: 0 12px; font: inherit; }
 .cp-symbol-box { max-height: 280px; overflow-y: auto; }
 .cp-symbol-heading { margin: 8px 0 4px; font-size: 0.85em; color: var(--secondary-text-color); }
-.cp-symbol-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
-@media (min-width: 600px) { .cp-symbol-grid { grid-template-columns: repeat(7, 1fr); } }
-.cp-symbol { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--primary-text-color); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.cp-symbol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(48px, calc((100% - 24px) / 7)), 1fr)); gap: 4px; }
+.cp-symbol { min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--primary-text-color); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .cp-symbol[aria-checked=true] { color: #fff; background: var(--cp-chosen-color, var(--primary-color)); }
 .cp-symbol-empty { padding: 12px; color: var(--secondary-text-color); }
 .cp-colors { display: flex; flex-wrap: wrap; gap: 0; }
@@ -362,16 +361,23 @@ export const SYMBOL_STYLES = `
 .cp-color-other input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 `;
 
+/** How many symbols stand in one row as drawn; 6 where nothing is laid out. */
+function columnsOf(button) {
+  const row = Array.from(button.parentElement?.children ?? []);
+  const count = row.filter((other) => other.offsetTop === row[0].offsetTop).length;
+  return row.length && row[0].offsetTop !== undefined && count ? count : 6;
+}
+
 /**
  * The symbol picker: a search field and a scrolling `radiogroup` of icons.
- * `options`: `{ value, color, lang, query, onChange(name), onSearch(query) }`.
+ * `options`: `{ value, color, lang, query, headings, onChange(name), onSearch(query) }`.
  * Returns the root node; the host rebuilds it with a new `query`/`value`
  * after a callback (no state is kept in here).
  */
 export function renderSymbolPicker(doc, options = {}) {
   const lang = lang2(options.lang ?? 'en');
   const texts = SYMBOL_TEXTS[lang];
-  const { value = '', color = '', query = '' } = options;
+  const { value = '', color = '', query = '', headings = true } = options;
   const root = el(doc, 'div', 'cp-symbols');
   if (color) setStyle(root, { '--cp-chosen-color': color });
 
@@ -390,9 +396,17 @@ export function renderSymbolPicker(doc, options = {}) {
   box.setAttribute('aria-label', texts.symbols);
   if (!icons.length) box.appendChild(el(doc, 'div', 'cp-symbol-empty', texts.nothing));
   const buttons = [];
+  let grid = null;
   for (const group of groups) {
-    if (group.title) box.appendChild(el(doc, 'div', 'cp-symbol-heading', group.title[lang]));
-    const grid = el(doc, 'div', 'cp-symbol-grid');
+    // A chosen symbol from outside the list leads the first group instead of
+    // taking a row of its own; without headings all groups are one grid, so
+    // every row is full.
+    const joins = grid !== null;
+    if (!joins) {
+      if (group.title && headings) box.appendChild(el(doc, 'div', 'cp-symbol-heading', group.title[lang]));
+      grid = el(doc, 'div', 'cp-symbol-grid');
+      box.appendChild(grid);
+    }
     for (const icon of group.icons) {
       const b = el(doc, 'button', 'cp-symbol');
       const label = icon.label[lang];
@@ -408,7 +422,7 @@ export function renderSymbolPicker(doc, options = {}) {
       buttons.push(b);
       grid.appendChild(b);
     }
-    box.appendChild(grid);
+    if (group.key !== 'chosen' && headings) grid = null;
   }
   // Roving tabindex: the chosen icon, else the first, is the one tab stop.
   const stop = Math.max(0, icons.findIndex((i) => i.name === value));
@@ -416,7 +430,7 @@ export function renderSymbolPicker(doc, options = {}) {
     b.setAttribute('tabindex', i === stop ? '0' : '-1');
     b.onclick = () => options.onChange?.(icons[i].name);
     b.onkeydown = (ev) => {
-      const next = nextIndex(ev.key, i, buttons.length, 6);
+      const next = nextIndex(ev.key, i, buttons.length, columnsOf(b));
       if (next === null) return;
       ev.preventDefault?.();
       buttons[next].focus?.();

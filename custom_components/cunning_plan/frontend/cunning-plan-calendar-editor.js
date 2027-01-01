@@ -11,7 +11,8 @@ const symbols = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
 const { errorText } = lib;
 const { renderSymbolPicker, renderColorPicker } = symbols;
-const { el, icon, iconButton, textButton, problem, switchRow, choiceGroup, textField, group } = editorLib;
+const { el, icon, iconButton, textButton, problem, switchRow, choiceGroup, textField, group, ring, calendarPictures } = editorLib;
+export { ring };
 
 const DOMAIN = 'cunning_plan';
 
@@ -29,7 +30,7 @@ function besideUrl(moduleUrl, filename) {
 
 export const CALENDAR_TEXTS = {
   en: {
-    name: 'Calendars and people',
+    heading: 'Calendars and people',
     add: 'Add',
     new_calendar: 'New calendar',
     edit_calendar: 'Edit {name}',
@@ -83,7 +84,7 @@ export const CALENDAR_TEXTS = {
     refused: 'Not saved: {message}',
   },
   de: {
-    name: 'Kalender und Personen',
+    heading: 'Kalender und Personen',
     add: 'Hinzufügen',
     new_calendar: 'Neuer Kalender',
     edit_calendar: '{name} bearbeiten',
@@ -111,7 +112,7 @@ export const CALENDAR_TEXTS = {
     symbol_note: 'Nur ohne Person verwendet',
     name: 'Name',
     name_on_page: 'Name auf der Seite',
-    name_note: 'Leer heißt: der Name der Kalender-Entität.',
+    name_note: 'Leer heisst: der Name der Kalender-Entität.',
     foreign_note: 'Der Kalender selbst wird nicht geändert, nur wie diese Seite ihn zeigt.',
     types: 'Terminarten',
     types_all: 'Alle',
@@ -210,17 +211,20 @@ export function calendarSummary(entity, data, hass, lang) {
 export function calendarRows(config, hass, lang) {
   const all = allCalendars(config);
   const { shown, hidden } = orderedIds(config);
+  const looks = calendarPictures(config, hass);
   const row = (entity, on) => {
     const data = all[entity];
+    const look = looks[entity];
     return {
       entity,
       own: data.own,
       name: data.name || entity,
       shown: on,
       summary: calendarSummary(entity, data, hass, lang),
-      color: data.color || null,
+      color: look?.color ?? data.color ?? null,
       icon: data.icon || 'mdi:calendar',
-      picture: data.person ? hass?.states?.[data.person]?.attributes?.entity_picture || null : null,
+      picture: look?.picture ?? null,
+      initial: look?.initial ?? '',
       control: data.control !== false,
     };
   };
@@ -438,21 +442,6 @@ export function calendarsKey(model) {
 
 // --- Drawing ------------------------------------------------------------------
 
-export function ring(doc, row) {
-  const node = el(doc, 'span', 'round ring');
-  if (row.color) node.style?.setProperty?.('border-color', row.color);
-  if (row.picture) {
-    const img = el(doc, 'img');
-    img.setAttribute('src', row.picture);
-    img.setAttribute('alt', '');
-    node.append(img);
-  } else {
-    node.append(icon(doc, row.icon));
-    if (row.color) node.style?.setProperty?.('color', row.color);
-  }
-  return node;
-}
-
 function renderRow(doc, row, model, h) {
   const line = el(doc, 'button', [row.entity === model.chosen ? 'row chosen' : 'row', row.shown ? '' : 'pale'].join(' ').trim());
   line.type = 'button';
@@ -471,7 +460,7 @@ function renderList(doc, model, h) {
   const { lang } = model;
   const part = el(doc, 'div', 'types-list');
   const top = el(doc, 'div', 'top');
-  top.append(el(doc, 'h2', null, calendarText(lang, 'name')));
+  top.append(el(doc, 'h2', null, calendarText(lang, 'heading')));
   top.append(textButton(doc, calendarText(lang, 'add'), 'button outlined', 'add-calendar', () => h.add?.(), { iconName: 'mdi:plus' }));
   part.append(top);
   if (!model.rows.length) part.append(el(doc, 'p', 'small', calendarText(lang, 'none')));
@@ -534,14 +523,14 @@ function renderEditor(doc, model, h) {
   if (busy) root.setAttribute('aria-busy', 'true');
   const saveButton = () =>
     textButton(doc, calendarText(lang, editor.isNew ? 'create' : 'save'), 'button main', 'save', () => h.save?.(), { disabled: off });
-  const head = el(doc, 'div', 'top');
+  const head = el(doc, 'div', narrow ? 'top editor-head' : 'editor-title');
   if (narrow) {
-    head.append(iconButton(doc, calendarText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', null, editor.heading));
+    head.append(iconButton(doc, calendarText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', 'cut', editor.heading));
     if (editor.editable) head.append(saveButton());
+    root.append(head);
   } else {
-    head.append(el(doc, 'h3', null, editor.heading));
+    head.append(el(doc, 'h3', 'cut', editor.heading));
   }
-  root.append(head);
   if (!editor.editable) {
     const locked = el(doc, 'p', 'answer notice', calendarText(lang, 'locked'));
     locked.setAttribute('role', 'status');
@@ -549,8 +538,10 @@ function renderEditor(doc, model, h) {
   }
 
   // Symbol and color at the left on a wide screen; the symbol only counts without a person.
-  const looks = group(doc, `${groupClass} looks`, calendarText(lang, 'symbol'));
-  looks.append(el(doc, 'p', 'small', calendarText(lang, 'symbol_note')));
+  // As for a type: symbol and color under the heading at the left.
+  const looks = group(doc, `${groupClass} looks`);
+  if (!narrow) looks.append(head);
+  looks.append(el(doc, 'p', 'label', calendarText(lang, 'symbol')), el(doc, 'p', 'small', calendarText(lang, 'symbol_note')));
   if (editor.editable) {
     looks.append(
       renderSymbolPicker(doc, {
@@ -558,12 +549,14 @@ function renderEditor(doc, model, h) {
         color: draft.color,
         lang,
         query: editor.query,
+        headings: false,
         onChange: (name) => h.set?.('icon', name),
         onSearch: (text) => h.query?.(text),
       }),
     );
   }
-  const colors = group(doc, groupClass, calendarText(lang, 'color'));
+  const colors = el(doc, 'div', 'color-part');
+  colors.append(el(doc, 'p', 'label colors', calendarText(lang, 'color')));
   if (editor.editable) {
     colors.append(renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }));
     colors.append(textButton(doc, calendarText(lang, 'color_clear'), 'button', 'color-clear', () => h.set?.('color', ''), { disabled: !draft.color }));
@@ -611,7 +604,8 @@ function renderEditor(doc, model, h) {
       errors.person,
     ),
   );
-  form.append(personPart, colors);
+  looks.append(colors);
+  form.append(personPart);
 
   if (draft.own && !editor.isNew) {
     const typesPart = group(doc, groupClass, calendarText(lang, 'types'));
@@ -661,8 +655,8 @@ function renderEditor(doc, model, h) {
     form.append(typesPart);
   }
 
-  const actions = el(doc, 'div', 'actions');
-  actions.append(textButton(doc, calendarText(lang, 'cancel'), 'button', 'cancel', () => h.cancel?.()));
+  const actions = el(doc, 'div', 'actions form-actions');
+  actions.append(textButton(doc, calendarText(lang, 'cancel'), 'button quiet', 'cancel', () => h.cancel?.()));
   if (!narrow && editor.editable) actions.append(saveButton());
   form.append(actions);
   const note = editor.note;
@@ -682,8 +676,9 @@ function renderEditor(doc, model, h) {
  * `cancel()`, `integration()`. Every text is set with textContent.
  */
 export function renderCalendars(doc, model, handlers = {}) {
-  const box = el(doc, 'section', 'box wide types calendars');
-  box.setAttribute('aria-label', calendarText(model.lang, 'name'));
+  // A third of the row beside Linked and Daily routine; with the editor, the whole row.
+  const box = el(doc, 'section', model.editor ? 'box wide types calendars open' : 'box third types calendars');
+  box.setAttribute('aria-label', calendarText(model.lang, 'heading'));
   if (model.narrow) {
     box.className = model.editor ? 'types wide calendars' : 'box wide types calendars';
     box.append(model.editor ? renderEditor(doc, model, handlers) : renderList(doc, model, handlers));
@@ -697,12 +692,11 @@ export function renderCalendars(doc, model, handlers = {}) {
 }
 
 export const CALENDARS_STYLE = `
-  .calendars .round.ring { background: var(--card-background-color); border: 3px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }
-  .calendars .round.ring img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
   .calendars .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--divider-color); }
   .calendars .row.pale { opacity: 0.6; }
   .calendars .not-shown { margin-top: var(--s3); }
   .calendars .import-note { margin-top: var(--s3); }
+  .calendars a.button { white-space: normal; text-align: left; }
   .calendars select { font: inherit; color: inherit; min-height: 44px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); }
   .calendars .chip[aria-pressed="true"] { background: var(--accent-soft, var(--soft)); border-color: var(--accent-text); }
 `;

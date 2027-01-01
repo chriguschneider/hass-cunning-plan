@@ -38,6 +38,8 @@ const {
 export const TODAY_TAG = 'cunning-plan-today';
 const DOMAIN = 'cunning_plan';
 const MINUTE_MS = 60 * 1000;
+// Asked again this long after an answer given while the integration reloads.
+const RELOAD_RETRY_MS = 3000;
 
 function besideUrl(moduleUrl, filename) {
   const own = new URL(moduleUrl);
@@ -632,7 +634,8 @@ function renderNeed(doc, row, model, { narrow, open, answer }) {
   // Symbol and title share one line; the symbol has a fixed width so titles align.
   const title = el(doc, 'strong', 'title-line');
   title.append(icon(doc, row.icon), el(doc, 'span', 'cut', row.title));
-  words.append(title, el(doc, 'span', 'small cut', row.when));
+  // Narrow, day and time break rather than being cut off.
+  words.append(title, el(doc, 'span', narrow ? 'small when-line' : 'small cut', row.when));
   target.append(renderPeople(doc, row.people), words);
   line.append(target);
   const answers = el(doc, 'div', 'answers');
@@ -867,6 +870,7 @@ export const TODAY_STYLE = `
   .needs-heading { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
   .top > .needs-heading + .small { margin-left: var(--s2); }
   .title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .when-line { overflow-wrap: anywhere; }
   .title-line > .symbol { flex: none; width: 24px; justify-content: center; }
   /* Narrow: room for three overlapping pictures (24 + 2 × 18 px), so every title starts at the same place. */
   .need.narrow .open > .people { width: 60px; overflow: hidden; }
@@ -971,6 +975,7 @@ export class CunningPlanToday extends Base {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._retry);
     clearInterval(this._timer);
     this._unwatchConnection();
     this._watch?.drop();
@@ -1066,7 +1071,12 @@ export class CunningPlanToday extends Base {
       ),
     ]);
     if (seq !== this._seq) return;
-    this._setup = { types: setup.types ?? {}, calendars: setup.calendars ?? {}, foreign: setup.foreign ?? {} };
+    // While the integration reloads, the answer has neither types nor settings:
+    // without the types, daily routine would be counted in Needs you.
+    const loading = !setup.settings && !Object.keys(setup.types ?? {}).length;
+    clearTimeout(this._retry);
+    if (loading) this._retry = setTimeout(() => this._load(), RELOAD_RETRY_MS);
+    if (!loading) this._setup = { types: setup.types ?? {}, calendars: setup.calendars ?? {}, foreign: setup.foreign ?? {} };
     this._span = span;
     this._loadedKey = key;
     this._errors = results.filter((result) => result.error).map((result) => result.entity);
