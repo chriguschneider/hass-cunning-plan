@@ -277,7 +277,7 @@ Zwei Dinge von Heute sind nüchterne Aussagen, mit oder ohne Humor:
   `created` (UTC), `null` wo es nicht bekannt ist.
 
 Die letzte Einstellung unter **Seite**, **Ich verstehe keinen Humor** („Nur
-klare Worte, und keine toten Vögel.“), nimmt alle Ausdrücke weg. Sie ist am
+klare Worte.“), nimmt alle Ausdrücke weg. Sie ist am
 Anfang aus, liegt für den ganzen Haushalt auf dem Server und gilt sofort; andere
 offene Browser-Tabs folgen, wenn sie neu geladen werden.
 

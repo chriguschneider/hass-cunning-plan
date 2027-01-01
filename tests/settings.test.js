@@ -1048,7 +1048,7 @@ describe('the switch "I have no sense of humour"', () => {
     expect(page.children.at(-2)).toBe(row(page));
     expect(page.children.at(-1).className).toBe('answer');
     expect(row(page).textContent).toContain('I have no sense of humour');
-    expect(row(page).textContent).toContain('Plain words only, and no dead birds.');
+    expect(row(page).textContent).toContain('Plain words only.');
     expect(switchOf(page).attributes['aria-checked']).toBe('false');
     expect(byClass(page, 'joke')).toHaveLength(0);
     expect(row(page).children[0].attributes).toMatchObject({ class: 'joke', 'data-state': 'open' });

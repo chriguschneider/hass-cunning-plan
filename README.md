@@ -306,7 +306,7 @@ Two things of Today are plain statements, with or without humour:
   calendar page carry this as `created` (UTC), `null` where it is not known.
 
 The last setting under **Page**, **I have no sense of humour** ("Plain words
-only, and no dead birds."), takes every expression away. It is off from the
+only."), takes every expression away. It is off from the
 start, stored on the server for the whole household and applies at once; other
 open browser tabs follow when they are loaded again.
 
