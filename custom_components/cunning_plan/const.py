@@ -17,6 +17,8 @@ CONF_ICON = "icon"
 CONF_COLOR = "color"
 CONF_AUTO_DONE = "auto_done"
 CONF_DAILY_ROUTINE = "daily_routine"
+# Optional: away or home (model.TYPE_PRESENCE_VALUES); absent says nothing.
+CONF_PRESENCE = "presence"
 CONF_FIELDS = "fields"
 # One row of CONF_FIELDS: CONF_KEY, CONF_NAME and these two.
 CONF_KIND = "kind"

@@ -744,7 +744,10 @@ class CunningPlanEntity(CalendarEntity):
         return result
 
     def _typed_event(self, event: Event, now: datetime) -> TypedEvent:
-        typed = _get_typed_event(event, self._entry.runtime_data.auto_done_types, now)
+        data = self._entry.runtime_data
+        typed = _get_typed_event(
+            event, data.auto_done_types, now, type_presence=data.type_presence
+        )
         if typed.source is not None:
             # Stored by registry id, shown by the id automations know.
             typed.source[SOURCE_CALENDAR] = self._entity_id_of(
@@ -1055,7 +1058,11 @@ def _get_status(event: Event) -> CalendarEventStatus | None:
 
 
 def _get_typed_event(
-    event: Event, auto_done_types: frozenset[str], now: datetime
+    event: Event,
+    auto_done_types: frozenset[str],
+    now: datetime,
+    *,
+    type_presence: Mapping[str, str] | None = None,
 ) -> TypedEvent:
     """Return the entity's event for a timeline event, as local_calendar does."""
     start: datetime | date
@@ -1075,6 +1082,7 @@ def _get_typed_event(
         read_metadata(event.extras),
         auto_done_types=auto_done_types,
         now=now,
+        type_presence=type_presence,
         summary=event.summary or "",
         start=start,
         end=end,

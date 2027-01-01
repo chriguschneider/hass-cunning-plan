@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -29,9 +29,22 @@ PROGRESS_VALUES = frozenset(
     {PROGRESS_PLANNED, PROGRESS_RUNNING, PROGRESS_DONE, PROGRESS_SKIPPED}
 )
 
+# Where the person is during an event (ADR-0003, amendment 2027-01-01). A
+# type stores away or home; an event may also store none, which says nothing
+# although its type does. Without its own value an event follows its type.
+PRESENCE_AWAY = "away"
+PRESENCE_HOME = "home"
+PRESENCE_NONE = "none"
+PRESENCE_INHERIT = "inherit"
+TYPE_PRESENCE_VALUES = frozenset({PRESENCE_AWAY, PRESENCE_HOME})
+EVENT_PRESENCE_VALUES = frozenset({PRESENCE_AWAY, PRESENCE_HOME, PRESENCE_NONE})
+
 _KNOWN_KEYS = frozenset(
     {"v", "type", "fields", "progress", "reason", "planned", "source", "group"}
 )
+# ``presence`` is not in _KNOWN_KEYS: a value this version does not know reads
+# as inherit and stays in ``unknown``, so it goes back into the file.
+_PRESENCE_KEY = "presence"
 
 # Keys of ``source`` (ADR-0008). ``calendar`` is the entity registry id of the
 # foreign calendar, or its entity id where it has no registry entry.
@@ -56,6 +69,8 @@ class Metadata:
     source: dict[str, Any] | None = None
     # Shared by linked events of typed calendars (ADR-0008).
     group: str | None = None
+    # The event's own presence, one of EVENT_PRESENCE_VALUES; None inherits.
+    presence: str | None = None
     # Keys this version does not know. A newer release may have written them
     # without raising `v`, so they go back into the file unchanged.
     unknown: dict[str, Any] = field(default_factory=dict)
@@ -78,6 +93,10 @@ class TypedEvent(CalendarEvent):
     # As stored, except that ``calendar`` is the current entity id.
     source: dict[str, Any] | None = None
     group: str | None = None
+    # What applies (away, home or None), worked out from the event's own value
+    # and its type when reading; ``presence_override`` is the stored value.
+    presence: str | None = None
+    presence_override: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the event for triggers, with mappings kept mappings.
@@ -90,6 +109,8 @@ class TypedEvent(CalendarEvent):
             "fields": copy.deepcopy(self.fields),
             "source": copy.deepcopy(self.source),
             "group": self.group,
+            "presence": self.presence,
+            "presence_override": self.presence_override,
         }
 
 
@@ -117,6 +138,7 @@ def parse_metadata(raw: str) -> Metadata | None:
     planned = data.get("planned") or {}
     source = data.get("source")
     group = data.get("group")
+    presence = data.get(_PRESENCE_KEY)
     if (
         not _is_optional_str(event_type)
         or not isinstance(fields, dict)
@@ -143,7 +165,13 @@ def parse_metadata(raw: str) -> Metadata | None:
         planned_end=planned_end,
         source=source,
         group=group,
-        unknown={k: v for k, v in data.items() if k not in _KNOWN_KEYS},
+        presence=presence if presence in EVENT_PRESENCE_VALUES else None,
+        unknown={
+            k: v
+            for k, v in data.items()
+            if k not in _KNOWN_KEYS
+            and not (k == _PRESENCE_KEY and presence in EVENT_PRESENCE_VALUES)
+        },
     )
 
 
@@ -165,6 +193,8 @@ def dump_metadata(metadata: Metadata) -> str:
         data["source"] = metadata.source
     if metadata.group is not None:
         data["group"] = metadata.group
+    if metadata.presence is not None:
+        data[_PRESENCE_KEY] = metadata.presence
     for key, value in metadata.unknown.items():
         data.setdefault(key, value)
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -206,12 +236,15 @@ def typed_event(
     *,
     auto_done_types: Collection[str],
     now: datetime,
+    type_presence: Mapping[str, str] | None = None,
     **core: Any,
 ) -> TypedEvent:
     """Build the event the calendar shows from its core fields and metadata.
 
     ``auto_done`` (ADR-0004) is applied here, when reading, and never
     written: a ``planned`` event of such a type reads as ``done`` once over.
+    So is the presence of the type (``type_presence``, by type key), for an
+    event without its own value.
     """
     if metadata is None:
         return TypedEvent(**core)
@@ -232,7 +265,23 @@ def typed_event(
         reason=metadata.reason,
         source=copy.deepcopy(metadata.source),
         group=metadata.group,
+        presence=effective_presence(metadata, type_presence or {}),
+        presence_override=metadata.presence,
     )
+
+
+def effective_presence(
+    metadata: Metadata, type_presence: Mapping[str, str]
+) -> str | None:
+    """Where the person is: the event's own value, else its type's."""
+    if metadata.presence == PRESENCE_NONE:
+        return None
+    if metadata.presence is not None:
+        return metadata.presence
+    if metadata.event_type is None:
+        return None
+    value = type_presence.get(metadata.event_type)
+    return value if value in TYPE_PRESENCE_VALUES else None
 
 
 def new_source(calendar: str, uid: str, recurrence_id: str | None) -> dict[str, Any]:

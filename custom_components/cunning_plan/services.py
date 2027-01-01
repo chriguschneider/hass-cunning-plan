@@ -51,6 +51,8 @@ from .const import (
     KIND_TEXT,
 )
 from .model import (
+    EVENT_PRESENCE_VALUES,
+    PRESENCE_INHERIT,
     PROGRESS_PLANNED,
     PROGRESS_RUNNING,
     PROGRESS_VALUES,
@@ -85,6 +87,7 @@ ATTR_EVENT_TYPE = "event_type"
 ATTR_FIELDS = "fields"
 ATTR_PROGRESS = "progress"
 ATTR_REASON = "reason"
+ATTR_PRESENCE = "presence"
 ATTR_UID = "uid"
 ATTR_RECURRENCE_ID = "recurrence_id"
 ATTR_RECURRENCE_RANGE = "recurrence_range"
@@ -118,6 +121,11 @@ _CORE_SCHEMA = {
 _FIELDS_SCHEMA = {
     vol.Optional(ATTR_FIELDS): vol.Schema({cv.string: vol.Any(None, cv.string)}),
 }
+_PRESENCE_SCHEMA = {
+    vol.Optional(ATTR_PRESENCE): vol.In(
+        sorted({PRESENCE_INHERIT, *EVENT_PRESENCE_VALUES})
+    ),
+}
 _PROGRESS_SCHEMA = {
     vol.Optional(ATTR_PROGRESS): vol.In(sorted(PROGRESS_VALUES)),
     vol.Optional(ATTR_REASON): cv.string,
@@ -138,6 +146,7 @@ CREATE_SCHEMA = cv.make_entity_service_schema(
         **_CORE_SCHEMA,
         vol.Optional(ATTR_EVENT_TYPE): cv.string,
         **_FIELDS_SCHEMA,
+        **_PRESENCE_SCHEMA,
         **_PROGRESS_SCHEMA,
     }
 )
@@ -159,6 +168,7 @@ UPDATE_SCHEMA = cv.make_entity_service_schema(
         **_CORE_SCHEMA,
         vol.Optional(ATTR_EVENT_TYPE): cv.string,
         **_FIELDS_SCHEMA,
+        **_PRESENCE_SCHEMA,
         **_PROGRESS_SCHEMA,
     }
 )
@@ -447,6 +457,11 @@ def _core(data: Mapping[str, Any]) -> dict[str, Any]:
     return core
 
 
+def _stored_presence(value: str | None) -> str | None:
+    """The event's own presence as stored; ``inherit`` stores nothing."""
+    return None if value in (None, PRESENCE_INHERIT) else value
+
+
 # --- create_event ------------------------------------------------------------
 
 
@@ -467,12 +482,19 @@ async def _async_create_event(call: ServiceCall) -> ServiceResponse:
         raise _error("fields_need_type")
     if not summary:
         raise _error("summary_required")
-    if type_key is not None or ATTR_PROGRESS in data or ATTR_REASON in data:
+    presence = _stored_presence(data.get(ATTR_PRESENCE))
+    if (
+        type_key is not None
+        or presence is not None
+        or ATTR_PROGRESS in data
+        or ATTR_REASON in data
+    ):
         metadata = Metadata(
             event_type=type_key,
             fields={k: v for k, v in fields.items() if v is not None},
             progress=data.get(ATTR_PROGRESS, "planned"),
             reason=data.get(ATTR_REASON),
+            presence=presence,
         )
     event = {**_core(data), "summary": summary, **_times(data, complete=True)}
     uid = await entity.async_create_typed_event(event, metadata)
@@ -537,7 +559,13 @@ async def _async_update_event(call: ServiceCall) -> None:
         raise _error("range_needs_recurrence_id")
 
     core = {**_core(data), **_times(data, complete=False)}
-    metadata_keys = (ATTR_EVENT_TYPE, ATTR_FIELDS, ATTR_PROGRESS, ATTR_REASON)
+    metadata_keys = (
+        ATTR_EVENT_TYPE,
+        ATTR_FIELDS,
+        ATTR_PRESENCE,
+        ATTR_PROGRESS,
+        ATTR_REASON,
+    )
     changes_metadata = any(key in data for key in metadata_keys)
     if not core and not changes_metadata:
         raise _error("nothing_to_update")
@@ -571,6 +599,10 @@ async def _async_update_event(call: ServiceCall) -> None:
                 metadata.fields.pop(key, None)
             else:
                 metadata.fields[key] = value
+        if ATTR_PRESENCE in data:
+            metadata.presence = _stored_presence(data[ATTR_PRESENCE])
+            # A value a newer version wrote is replaced too.
+            metadata.unknown.pop(ATTR_PRESENCE, None)
         if ATTR_PROGRESS in data:
             metadata.progress = data[ATTR_PROGRESS]
         if ATTR_REASON in data:

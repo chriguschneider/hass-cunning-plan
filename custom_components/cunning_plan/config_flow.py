@@ -51,6 +51,7 @@ from .const import (
     CONF_NAME,
     CONF_OPTIONS,
     CONF_PERSON,
+    CONF_PRESENCE,
     CONF_STORAGE_KEY,
     CONF_TYPES,
     DOMAIN,
@@ -62,6 +63,7 @@ from .const import (
     SUBENTRY_EVENT_TYPE,
 )
 from .importer import async_import, source_path
+from .model import TYPE_PRESENCE_VALUES
 from .store import CalendarFileError, calendar_path
 
 _LOGGER = logging.getLogger(__name__)
@@ -390,6 +392,13 @@ def _event_type_schema(kind_labels: Mapping[str, str]) -> vol.Schema:
             vol.Optional(CONF_COLOR): ColorRGBSelector(),
             vol.Optional(CONF_AUTO_DONE, default=False): BooleanSelector(),
             vol.Optional(CONF_DAILY_ROUTINE, default=False): BooleanSelector(),
+            vol.Optional(CONF_PRESENCE): SelectSelector(
+                SelectSelectorConfig(
+                    options=sorted(TYPE_PRESENCE_VALUES),
+                    translation_key="presence",
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Optional(CONF_FIELDS): field_rows_selector(kind_labels),
         }
     )
@@ -409,6 +418,9 @@ def _event_type_data(
         data[CONF_COLOR] = rgb_to_hex(color)
     data[CONF_AUTO_DONE] = bool(user_input.get(CONF_AUTO_DONE))
     data[CONF_DAILY_ROUTINE] = bool(user_input.get(CONF_DAILY_ROUTINE))
+    # A cleared field is absent from the input: the type says nothing.
+    if presence := user_input.get(CONF_PRESENCE):
+        data[CONF_PRESENCE] = presence
     data[CONF_FIELDS] = fields
     return data, {}
 
