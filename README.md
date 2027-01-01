@@ -374,6 +374,14 @@ inherit. An event without a type, or whose type was deleted, has `null`
 unless it has its own value. The integration only states the presence; it
 never compares it with a person.
 
+The card shows it too. The form of an event has the choice **Presence**
+below the fields of the type: *As the type* (naming what the type says),
+*Away*, *At home* or *Nothing*. The opened event has one line with an icon,
+"Away" or "At home", left out when it says nothing; an own value that differs
+from the type's adds "(only this event)". With several calendars the line
+stands once on top when it is the same for everyone, otherwise in each
+person's row. The month, week, day and list views do not show it.
+
 One rule for both directions, for example in a template condition over the
 events of `get_events`:
 
