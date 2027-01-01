@@ -894,6 +894,11 @@ export class CunningPlanSettings extends Base {
     editor.waiting = false;
     editor.note = null;
     if (late) {
+      // The server has the new type already: a second Save must change it, not create another.
+      if (editor.draft.key == null && key != null) {
+        editor.draft.key = key;
+        editor.original = JSON.parse(JSON.stringify(editor.draft));
+      }
       editor.note = { text: editorText(lang, 'saved_late'), problem: false };
       this.onChanged?.(null);
       this._render();
