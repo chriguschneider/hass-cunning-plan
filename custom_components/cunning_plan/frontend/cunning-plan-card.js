@@ -6141,9 +6141,10 @@ export const STYLES = `
     transparent 1px calc(100% / ${24 / GRID_LABEL_HOURS.scroll})); }
   .grid.scroll .block:not([data-compact]) { flex-direction: column; align-items: stretch; gap: 0;
     padding: 0 2px; line-height: ${BLOCK_LINE_PX}px; }
-  .block[data-symbol] { align-items: center; padding: 0; overflow: hidden; }
-  .block-symbol { --mdc-icon-size: ${BLOCK_SYMBOL_PX}px; height: ${BLOCK_SYMBOL_PX}px; width: ${BLOCK_SYMBOL_PX}px; }
-  .block[data-symbol] .people { justify-content: center; }
+  /* Must outweigh the scroll grid's block rule above to centre the symbol. */
+  .grid.scroll .block[data-symbol]:not([data-compact]) { align-items: center; padding: 0; overflow: hidden; }
+  .block-symbol { --mdc-icon-size: ${BLOCK_SYMBOL_PX}px; height: ${BLOCK_SYMBOL_PX}px; width: ${BLOCK_SYMBOL_PX}px; flex: none; }
+  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center; }
   .block-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
   .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
