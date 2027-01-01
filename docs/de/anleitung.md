@@ -139,6 +139,33 @@ Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
 jede Minute weiter. Ohne Kalender zum Zeigen bietet es Administratoren die
 Seite der Integration an und allen anderen den Kalender.
 
+Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
+ändern dürfen (siehe unten), und hat eine eigene Adresse,
+`/cunning_plan/setup`. Auf einem breiten Bildschirm zeigt er Kästen; auf dem
+Telefon eine Liste der Bereiche, jeder mit Symbol, Name, einer grauen Zeile
+über das Eingestellte und einem Pfeil. Ein Tipp öffnet den Bereich auf der
+ganzen Seite, unter dem Kopf, mit einem Pfeil zurück und dem Namen des
+Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es zwei Bereiche:
+
+- **Alltag**: „Das wiederholt sich fast jeden Tag. Monat und Liste fassen es
+  in einer Zeile zusammen.“ Eine Zeile pro Typ mit seinem Symbol auf einem
+  runden Abzeichen in seiner Farbe, seinem Namen und einem Schalter. Ein
+  Schalter bewegt sich sofort und springt mit der Meldung des Servers zurück,
+  wenn dieser ablehnt. Nach einer Änderung lädt die Integration neu; der
+  Reiter behält seinen Inhalt und wartet, bis die Kalender zurück sind.
+- **Seite**: „Öffnet mit“ Kalender oder Heute; „Wer die Einstellungen ändern
+  darf“: nur Administratoren oder Alle (alle, die Termine ändern dürfen), was
+  nur ein Administrator ändern kann (für andere wird die Wahl gezeigt, ist
+  aber ausgegraut); „Name in der Seitenleiste“, leer heisst „Kalender“,
+  gespeichert beim Verlassen des Feldes oder mit Enter; die Seitenleiste
+  ändert sich sofort und die Seite kommt an derselben Stelle zurück.
+  Administratoren haben ausserdem einen Link zur Seite der Integration für
+  das, was nur dort geht: Seitenleiste, Löschen, Import.
+
+Der Server entscheidet über die Rechte; wird dir das Recht entzogen, während
+der Reiter offen ist, sagt das der nächste Speichervorgang und der Reiter
+verschwindet.
+
 **Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
 
 - **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.

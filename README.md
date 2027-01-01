@@ -181,6 +181,29 @@ without those switched off on this device, and moves on every minute. Without
 any calendar to show it offers administrators the integration page and
 everyone else the calendar.
 
+The last tab, **Setup**, is there for whoever may change the settings (see
+below) and has its own address, `/cunning_plan/setup`. On a wide screen it
+shows boxes; on a phone a list of the sections, each with its icon, name, one
+gray line of what is set and an arrow. A tap opens the section on the full
+page, under the head, with a back arrow and the section's name; Back of the
+browser closes it. It has two sections so far:
+
+- **Daily routine**: "These repeat nearly every day. Month and list sum them
+  up in one line." One row per event type with its icon on a round badge in its
+  color, its name and a switch. A switch moves at once and goes back with the
+  server's message if it is refused. The integration reloads after a change;
+  the tab keeps its content and waits until the calendars are back.
+- **Page**: "Opens with" Calendar or Today; "Who may change the settings":
+  only administrators or everyone (everyone who may change events), which
+  only an administrator can change (for others the choice is shown but
+  disabled); "Name in the sidebar", empty meaning "Calendar", saved on leaving
+  the field or with Enter, the sidebar changes at once and the page comes back
+  at the same place. Administrators also get a link to the integration page
+  for what is only there: sidebar, deleting, import.
+
+The server decides about the rights; if yours is taken away while the tab is
+open, the next save says so and the tab goes.
+
 **Configure** on the integration page has two settings for it:
 
 - **Show in the sidebar**: on by default; off takes the page away.
