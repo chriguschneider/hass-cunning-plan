@@ -12,6 +12,7 @@ import {
   dayTitle,
   editorData,
   editorSchema,
+  LOOK,
   eventTimeText,
   eventView,
   fieldEntries,
@@ -622,6 +623,7 @@ describe('config', () => {
       default_view: 'list',
       color_by: 'type',
       panel: 'off',
+      look: 'home-assistant',
     });
     expect(normalizeConfig({ entity: ALEX }).entities).toEqual([ALEX]);
     expect(normalizeConfig({ entities: ALEX, days_back: 0, types: ['sleep'] })).toMatchObject({
@@ -637,6 +639,26 @@ describe('config', () => {
     expect(() => normalizeConfig({ entities: [ALEX], days_ahead: -1 })).toThrow(/days_ahead/);
     expect(() => normalizeConfig({ entities: [ALEX], days_back: 'x' })).toThrow(/days_back/);
     expect(() => normalizeConfig({ entities: [ALEX], types: 'sleep' })).toThrow(/types/);
+  });
+
+  it('checks the look, with an editor field, and styles both looks from theme colors only', () => {
+    expect(normalizeConfig({ entities: [ALEX], look: 'bubble' }).look).toBe('bubble');
+    expect(() => normalizeConfig({ entities: [ALEX], look: 'glass' })).toThrow(/look/);
+    expect(schemaNames(editorSchema())).toContain('look');
+    const options = editorSchema([], { lang: 'de' }).find((item) => item.name === 'look').selector.select.options;
+    expect(options.map((o) => o.value)).toEqual(LOOK);
+    expect(options.every((o) => o.label && !o.label.startsWith('look_'))).toBe(true);
+    // Every rule of the bubble look is scoped to the class and has no literal color.
+    const bubble = STYLES.slice(STYLES.indexOf('Look "bubble"')).replace(/^[^]*?\*\//, '');
+    expect(bubble).toContain(':host(.look-bubble) ha-card');
+    for (const selector of bubble.match(/[^{}]+(?=\{)/g).filter((s) => !s.includes('/*'))) {
+      expect(selector.trim()).toMatch(/^:host\(\.look-bubble\)/);
+    }
+    expect(bubble).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+    // Every place that draws a view, the panel, the opened event, the new event and the sheet is restyled.
+    for (const part of ['.toolbar button', '.event', '.block', '.month-event', '.next', '.details-action', '.quick .quick-chip', '.sheet']) {
+      expect(bubble).toContain(`:host(.look-bubble) ${part}`);
+    }
   });
 
   it('takes editor and runtime defaults from one place', () => {
