@@ -51,6 +51,7 @@ release notes.
 ### Fixed
 
 - After an update of the card, browsers load the new card right after the restart, even if its version number stayed the same. Before, a browser could keep the old card for hours and show "Configuration error" for new card options; requires restart.
+- On a phone with rounded corners or a home bar, the sheet from below (new event, opened event, a chosen day in the month) keeps its last buttons above the bar, on dashboards and on the calendar page; its background still reaches the edge. In landscape the same holds for the left and right edge where the sheet touches it. Without such an edge nothing changes; frontend only (browser reload).
 
 ## [v0.1.0-beta.1] — 2026-12-31
 
