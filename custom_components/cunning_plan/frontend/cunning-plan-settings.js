@@ -39,9 +39,12 @@ const {
 const calendarLib = await import(besideUrl(import.meta.url, 'cunning-plan-calendar-editor.js'));
 const {
   CALENDARS_STYLE,
+  CALENDAR_FORM_VIEWS,
   allCalendars,
   applyCalendarsResult,
   calendarMatches,
+  calendarPageFromRoute,
+  calendarPath,
   calendarSaveMessage,
   calendarServerErrors,
   calendarText,
@@ -50,9 +53,11 @@ const {
   calendarsModel,
   draftFromCalendar,
   isCalendarDirty,
-  newCalendarDraft,
+  isCalendarFormOf,
+  newCalendarForm,
   orderedIds,
   renderCalendars,
+  resolveCalendarPage,
   validateCalendarDraft,
 } = calendarLib;
 
@@ -62,9 +67,6 @@ const { LINKS_STYLE, linkCalendars, linkFailure, linkText, linksKey, linksModel,
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
 
-// Below this width of the tab the list of calendars and its editor do not fit
-// side by side: the editor is a page of its own, as when narrow.
-export const SIDE_BY_SIDE_PX = 920;
 // Where the scroll position waits while Home Assistant builds the page anew.
 const SCROLL_KEY = 'cunning-plan-setup-scroll';
 const SCROLL_KEEP_MS = 15000;
@@ -335,18 +337,16 @@ export async function waitForConfig(
  * `section` the open page (null: the overview); `prefix` the address the
  * page lives at; `notes` what came of the last save; `typePage` the page of
  * the event types the address names, `editor` its open form, `typeBusy` and
- * `typeNote` a change on the page of one type. `ask` is the open question
- * (`{ question, confirm }` texts, or true for unsaved changes).
+ * `typeNote` a change on the page of one type; `calendarPage`, `calendarForm`,
+ * `calendarBusy` and `calendarNote` the same for the calendars. `ask` is the
+ * open question (`{ question, confirm }` texts, or true for unsaved changes).
  */
-export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarEditor = null, calendarNote = null, links = null, prefix = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarPage = null, calendarForm = null, calendarBusy = null, calendarNote = null, links = null, prefix = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
-  // An editor that is a page of its own: always when narrow, and where it does not fit beside its list.
-  const own = Boolean(narrow || paged);
   const linksView = linksModel({ config, hass, state: links, now, narrow });
   const admin = Boolean(hass?.user?.is_admin);
   return {
-    paged: Boolean(paged) && !narrow,
     ask: ask
       ? {
           question: ask.question ?? editorText(lang, 'leave_question'),
@@ -355,7 +355,7 @@ export function settingsModel({ config, hass, narrow = false, paged = false, ask
         }
       : null,
     types: typesModel({ config, hass, lang, page: typePage ?? undefined, form: editor, busy: typeBusy, note: typeNote, admin }),
-    calendars: calendarsModel({ config, hass, lang, narrow: own && Boolean(narrow || calendarEditor), editor: calendarEditor, note: calendarNote }),
+    calendars: calendarsModel({ config, hass, lang, page: calendarPage ?? undefined, form: calendarForm, busy: calendarBusy, note: calendarNote, admin }),
     links: linksView,
     lang,
     narrow: Boolean(narrow),
@@ -640,7 +640,6 @@ function renderName(doc, model, handlers) {
 }
 
 function renderSection(doc, model, key, handlers) {
-  if (key === 'calendars') return renderCalendars(doc, model.calendars, handlers.calendars ?? {});
   if (key === 'links') return renderLinks(doc, model.links, handlers.links ?? {});
   return key === 'routine' ? renderRoutine(doc, model, handlers) : renderName(doc, model, handlers);
 }
@@ -699,10 +698,6 @@ function wayBack(doc, model, handlers, title) {
 
 function renderContent(doc, model, handlers) {
   const root = el(doc, 'div', 'content settings');
-  if (model.paged && model.calendars.editor) {
-    root.append(renderSection(doc, model, 'calendars', handlers));
-    return root;
-  }
   if (!model.section) {
     // The areas, then the settings of the page itself; side by side where there is room.
     const areas = renderAreas(doc, model, handlers);
@@ -721,13 +716,13 @@ function renderContent(doc, model, handlers) {
     }
     return root;
   }
-  // Every page of the event types has its own way back, at every width.
+  // Every page of the event types and of the calendars has its own way back, at every width.
   if (model.section === 'types') {
     root.append(...renderTypes(doc, model.types, handlers.types ?? {}));
     return root;
   }
-  if (model.narrow && model.section === 'calendars' && model.calendars.editor) {
-    root.append(renderSection(doc, model, 'calendars', handlers));
+  if (model.section === 'calendars') {
+    root.append(...renderCalendars(doc, model.calendars, handlers.calendars ?? {}));
     return root;
   }
   const title = model.section === 'name' ? settingsText(model.lang, 'name_name') : model.sections.find((item) => item.key === model.section)?.name;
@@ -750,7 +745,7 @@ export const SETTINGS_STYLE = `
   .form { display: grid; gap: 16px; max-width: 640px; }
   .form .actions { justify-content: flex-end; }
   .box > .small { margin-bottom: var(--s2); }
-  .in-section > h2, .in-section .types-list > .top > h2 { display: none; }  .in-section .types-list > .top { justify-content: flex-end; }
+  .in-section > h2 { display: none; }
   .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
   .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
@@ -787,14 +782,14 @@ export class CunningPlanSettings extends Base {
     // A change on the page of one type being saved: { key, draft }; and what came of the last one.
     this._typeBusy = null;
     this._typeNote = null;
-    // The open calendar editor: { draft, original, errors, query, waiting, note }.
-    this._calEditor = null;
+    // The page of the calendars the address names, its open form (newCalendarForm),
+    // a change on the page of one calendar being saved ({ entity, draft }) and what came of the last one.
+    this._calPage = null;
+    this._calForm = null;
+    this._calBusy = null;
+    this._calNote = null;
     // The question about unsaved changes: { drop, action }, or null.
     this._ask = null;
-    // The width of the tab, and whether a history entry was added for an editor page.
-    this._width = 0;
-    this._pushed = false;
-    this._listScroll = null;
     this._onPopState = (ev) => this._popState(ev);
     // The links section: { events, failed, answered, busy, asking, problems }, or null until it is shown.
     this._links = null;
@@ -809,6 +804,7 @@ export class CunningPlanSettings extends Base {
 
   set hass(hass) {
     this._hass = hass;
+    this._syncCalendarForm();
     this._render();
   }
 
@@ -826,24 +822,13 @@ export class CunningPlanSettings extends Base {
     return this._narrow;
   }
 
-  /** The width of the tab: below SIDE_BY_SIDE_PX an editor is a page of its own. */
-  set width(value) {
-    const before = this._paged;
-    this._width = Number(value) || 0;
-    if (before !== this._paged) this._render();
-  }
-
-  get _paged() {
-    return !this._narrow && this._width > 0 && this._width < SIDE_BY_SIDE_PX;
-  }
-
   /** The editors with changes nobody saved. */
   _dirtySlots() {
     const slots = [];
     const type = this._editor;
     if (type && !type.waiting && isDirty(type.draft, type.original)) slots.push('_editor');
-    const calendar = this._calEditor;
-    if (calendar && !calendar.waiting && isCalendarDirty(calendar.draft, calendar.original)) slots.push('_calEditor');
+    const calendar = this._calForm;
+    if (calendar && !calendar.waiting && isCalendarDirty(calendar.draft, calendar.original)) slots.push('_calForm');
     const name = this._nameEdit;
     if (name && name.text.trim() !== (this._config?.settings?.sidebar_title ?? '')) slots.push('_nameEdit');
     return slots;
@@ -888,33 +873,6 @@ export class CunningPlanSettings extends Base {
     return node ?? null;
   }
 
-  /** An editor page opens at its top, and closing it returns to the place in the list. */
-  _pageOpened() {
-    if (!this._narrow && !this._paged) return;
-    const scroller = this._scroller();
-    if (scroller) {
-      if (this._listScroll == null) this._listScroll = scroller.scrollTop;
-      this._scrollTo = 0;
-    }
-  }
-
-  _pageClosed() {
-    if (this._listScroll != null) this._scrollTo = this._listScroll;
-    this._listScroll = null;
-    // Where the editor got an address of its own, Back goes there too.
-    if (this._pushed) {
-      this._pushed = false;
-      globalThis.history?.back();
-    }
-  }
-
-  /** Give an editor page beside a hidden list its own history entry, so Back closes it. */
-  _pushPage(section) {
-    if (!this._paged || this._section === section || !this.onNavigate) return;
-    this._pushed = true;
-    this.onNavigate(section);
-  }
-
   /** Home Assistant builds the page anew when its title changes: keep the place. */
   _keepScroll() {
     const scroller = this._scroller();
@@ -951,7 +909,7 @@ export class CunningPlanSettings extends Base {
   set config(value) {
     this._config = value;
     this._syncTypeForm(true);
-    this._syncCalendarEditor();
+    this._syncCalendarForm(true);
     this._render();
   }
 
@@ -968,11 +926,16 @@ export class CunningPlanSettings extends Base {
     this._typePage = page;
     // What came of a change belongs to the page it was made for.
     if (moved && this._typeNote && this._typeNote.path !== typePath(page)) this._typeNote = null;
+    const calPage = calendarPageFromRoute(value);
+    const calMoved = JSON.stringify(calPage) !== JSON.stringify(this._calPage);
+    this._calPage = calPage;
+    if (calMoved && this._calNote && this._calNote.path !== calendarPath(calPage)) this._calNote = null;
     const section = sectionFromRoute(value);
-    if (section === this._section && moved) {
-      // Another page of the event types: it opens at its top.
-      if (section === 'types') this._scrollTo = 0;
+    if (section === this._section && (moved || calMoved)) {
+      // Another page of the same area: it opens at its top.
+      if (section === 'types' || section === 'calendars') this._scrollTo = 0;
       this._syncTypeForm();
+      this._syncCalendarForm();
       this._render();
     }
     this.section = section;
@@ -983,15 +946,10 @@ export class CunningPlanSettings extends Base {
     const key = value ?? null;
     if (key === this._section) return;
     this._section = key;
-    // At another address the entry added for an editor page is no longer the last one.
-    if (key !== 'calendars') this._pushed = false;
-    // Another address ends an editor page; with unsaved changes Back asked before it got here.
+    // Another address ends a form; with unsaved changes Back asked before it got here.
     this._syncTypeForm();
-    if (key !== 'calendars' && this._calEditor && !this._calEditor.waiting && !this._dirtySlots().includes('_calEditor')) {
-      this._calEditor = null;
-      this._pushed = false;
-      this._pageClosed();
-    }
+    if (key !== 'calendars') this._calNote = null;
+    this._syncCalendarForm();
     // The form of the name starts from what is saved; leaving it unchanged forgets it.
     if (key === 'name') this._nameEdit ??= { text: this._config?.settings?.sidebar_title ?? '' };
     else if (!this._dirtySlots().includes('_nameEdit')) this._nameEdit = null;
@@ -1010,19 +968,12 @@ export class CunningPlanSettings extends Base {
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
-      if (globalThis.ResizeObserver) {
-        this._observer = new globalThis.ResizeObserver((entries) => {
-          this.width = entries[0]?.contentRect?.width;
-        });
-      }
     }
-    this._observer?.observe(this);
     globalThis.addEventListener?.('popstate', this._onPopState, true);
     this._render();
   }
 
   disconnectedCallback() {
-    this._observer?.disconnect();
     globalThis.removeEventListener?.('popstate', this._onPopState, true);
   }
 
@@ -1275,7 +1226,6 @@ export class CunningPlanSettings extends Base {
       config: this._config,
       hass: this._hass,
       narrow: this._narrow,
-      paged: this._paged,
       ask: this._ask ? { question: this._ask.question, confirm: this._ask.confirm, keep: this._ask.keep } : null,
       section: this._section,
       pending: this._pending,
@@ -1288,8 +1238,10 @@ export class CunningPlanSettings extends Base {
       editor: this._editor,
       typeBusy: this._typeBusy,
       typeNote: this._typeNote,
-      calendarEditor: this._calEditor,
-      calendarNote: this._notes.calendars ?? null,
+      calendarPage: this._calPage,
+      calendarForm: this._calForm,
+      calendarBusy: this._calBusy,
+      calendarNote: this._calNote,
       links: this._links,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
@@ -1373,12 +1325,6 @@ export class CunningPlanSettings extends Base {
       else if (form.view === 'new') this._focusNext = 'name';
       else if (form.view === 'field' && form.field == null) this._focusNext = 'field-name';
     }
-  }
-
-  _closeCalendar() {
-    this._calEditor = null;
-    this._pageClosed();
-    this._render();
   }
 
   /** The button of the question: drop the changes, then go where the tap wanted to go. */
@@ -1618,162 +1564,221 @@ export class CunningPlanSettings extends Base {
     this._render();
   }
 
-  // --- The editor of a calendar ---
+  // --- The calendars ---
 
-  /** Keep the open editor in step with a new config: a gone calendar closes it, a clean draft follows. */
-  _syncCalendarEditor() {
-    const editor = this._calEditor;
-    if (!editor || editor.waiting || editor.draft.entity == null) return;
-    if (!(editor.draft.entity in allCalendars(this._config))) {
-      this._calEditor = null;
-      return;
-    }
-    const clean = !isCalendarDirty(editor.draft, editor.original);
-    editor.original = draftFromCalendar(editor.draft.entity, this._config, this._hass);
-    if (clean) editor.draft = draftFromCalendar(editor.draft.entity, this._config, this._hass);
+  /** The page of the calendars that is shown, or null outside the area. */
+  _shownCalendarPage() {
+    if (this._section !== 'calendars' || !this._config) return null;
+    return resolveCalendarPage(this._calPage ?? { view: 'list' }, this._config);
   }
 
-  _startCalendarEditor(draft) {
-    this._pageOpened();
-    this._calEditor = { draft, original: JSON.parse(JSON.stringify(draft)), errors: {}, query: '', waiting: false, note: null };
-    this._note('calendars', '');
-    this._render();
-    this._pushPage('calendars');
+  /**
+   * Keep the form in step with the page: a form opens where the address names
+   * one and goes when the address leaves it, unless it has changes nobody
+   * saved (Back asked before it got here). `fresh`: a new config, which a
+   * form without changes follows.
+   */
+  _syncCalendarForm(fresh = false) {
+    const form = this._calForm;
+    if (form?.waiting) return;
+    const page = this._shownCalendarPage();
+    const target = page && CALENDAR_FORM_VIEWS.includes(page.view) ? page : null;
+    const dirty = form && isCalendarDirty(form.draft, form.original);
+    if (form && !dirty && (fresh || !isCalendarFormOf(form, target))) this._calForm = null;
+    // The names of the calendars come from hass: a form is not made before it is there.
+    if (target && !this._calForm && this._hass) {
+      this._calForm = newCalendarForm(target, this._config, this._hass);
+      if (form && isCalendarFormOf(form, target)) this._calForm.query = form.query;
+      else if (target.view === 'new') this._focusNext = 'name';
+    }
   }
 
   _calendarHandlers() {
     const edit = (change, silent = false) => {
-      const editor = this._calEditor;
-      if (!editor || editor.waiting) return;
-      change(editor);
+      const form = this._calForm;
+      if (!form || form.waiting) return;
+      change(form);
       if (!silent) this._render();
     };
     return {
-      add: () => {
-        const open = () => {
-          this._focusNext = 'name';
-          this._startCalendarEditor(newCalendarDraft());
-        };
-        if (!this._hold(open, ['_calEditor'])) open();
-      },
-      choose: (entity) => {
-        if (this._calEditor?.draft.entity === entity || !(entity in allCalendars(this._config))) return;
-        const open = () => this._startCalendarEditor(draftFromCalendar(entity, this._config, this._hass));
-        if (!this._hold(open, ['_calEditor'])) open();
-      },
+      back: (path) => this._leaveTo(path),
+      open: (target) => this._leaveTo(calendarPath(target)),
       cancel: () => {
-        const close = () => this._closeCalendar();
-        if (!this._hold(close, ['_calEditor'])) close();
+        const shown = this._shownCalendarPage();
+        this._leaveTo(shown?.view === 'looks' ? calendarPath({ view: 'calendar', entity: shown.entity }) : 'calendars');
       },
-      set: (prop, value, silent) =>
-        edit((editor) => {
-          editor.draft[prop] = value;
-          delete editor.errors[prop];
-          delete editor.errors.general;
-        }, silent),
-      type: (key, on) =>
-        edit((editor) => {
-          const types = editor.draft.types.filter((item) => item !== key);
-          editor.draft.types = on ? [...types, key] : types;
-          if (!on && editor.draft.default_type === key) editor.draft.default_type = '';
-          delete editor.errors.types;
-        }),
-      query: (text) =>
-        edit((editor) => {
-          editor.query = String(text ?? '');
-        }),
-      move: (step) => this._moveCalendar(step),
-      save: () => this._saveCalendar(),
       integration: () => this.onIntegration?.(),
+      change: (entity, mutate, at) => this._changeCalendar(entity, mutate, at),
+      move: (step) => this._moveCalendar(step),
+      set: (prop, value, silent) =>
+        edit((form) => {
+          form.draft[prop] = value;
+          delete form.errors[prop];
+          delete form.errors.general;
+        }, silent),
+      query: (text) =>
+        edit((form) => {
+          form.query = String(text ?? '');
+        }),
+      save: () => this._saveCalendarForm(),
     };
   }
 
-  /** Move the open calendar up or down the page's order; the server answers without a reload. */
-  async _moveCalendar(step) {
-    const editor = this._calEditor;
-    const hass = this._hass;
-    if (!editor || editor.waiting || editor.draft.entity == null || !hass?.callWS) return;
-    editor.errors = {};
-    try {
-      const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: editor.draft.entity, move: step }));
-      this._config = applyCalendarsResult(this._config, result);
-      this.onChanged?.(this._config);
-    } catch (error) {
-      editor.errors = calendarServerErrors(error, this._lang());
-      if (isDenied(error)) this.onDenied?.();
+  /** The words of what the server refused. */
+  _calendarRefusal(error) {
+    const lang = this._lang();
+    if (isDenied(error)) {
+      this.onDenied?.();
+      return calendarText(lang, 'denied');
     }
-    this._render();
+    return Object.values(calendarServerErrors(error, lang))[0];
   }
 
-  /** Create the calendar, or save what changed: one calendar/save for an own one, one settings/calendars for the rest. */
-  async _saveCalendar() {
-    const editor = this._calEditor;
+  /**
+   * A setting on the page of one calendar: the control moves at once, the
+   * change is sent with only what changed, and goes back if the server
+   * refuses. An own calendar's person and types go through calendar/save (the
+   * integration reloads, so the page waits for it); showing, and the person of
+   * a foreign calendar, go through settings/calendars. `mutate` changes a
+   * draft; `at` is the box whose answer tells what came of it.
+   */
+  async _changeCalendar(entity, mutate, at) {
     const hass = this._hass;
-    if (!editor || editor.waiting || !hass?.callWS) return;
+    const data = allCalendars(this._config)[entity];
+    if (!hass?.callWS || !data || data.control === false || this._calBusy) return;
     const lang = this._lang();
-    const { draft, original } = editor;
-    const found = validateCalendarDraft(draft, lang);
-    if (Object.keys(found).length) {
-      editor.errors = found;
+    const stored = draftFromCalendar(entity, this._config, hass);
+    const draft = draftFromCalendar(entity, this._config, hass);
+    mutate(draft);
+    const message = data.own ? calendarSaveMessage(draft, stored) : null;
+    const patch = {};
+    for (const prop of data.own ? ['shown'] : ['shown', 'person', 'color', 'icon', 'name']) {
+      if (draft[prop] !== stored[prop]) patch[prop] = draft[prop];
+    }
+    const path = calendarPath({ view: 'calendar', entity });
+    if (!message && !Object.keys(patch).length) return;
+    this._calBusy = { entity, draft };
+    this._calNote = message ? { at, path, text: calendarText(lang, 'saving') } : null;
+    this._render();
+    let late = false;
+    let saved = false;
+    try {
+      if (message) {
+        await hass.callWS(message);
+        saved = true;
+        const fresh = await this._waitFor((config) => calendarMatches(config.calendars?.[entity], message));
+        if (fresh) this._config = fresh;
+        else late = true;
+      }
+      if (!late && Object.keys(patch).length) {
+        const result = await hass.callWS(calendarsMessage(this._config, hass, { entity, patch }));
+        this._config = applyCalendarsResult(this._config, result);
+      }
+    } catch (error) {
+      this._calBusy = null;
+      this._calNote = { at, path, text: this._calendarRefusal(error), problem: true };
+      if (saved) this.onChanged?.(this._config);
       this._render();
       return;
     }
-    editor.errors = {};
-    editor.note = { text: calendarText(lang, 'saving'), problem: false };
-    editor.waiting = true;
+    this._calBusy = null;
+    this._calNote = { at, path, ...(late ? { text: calendarText(lang, 'saved_late') } : { text: calendarText(lang, 'saved'), done: true }) };
+    this.onChanged?.(late ? null : this._config);
+    this._render();
+  }
+
+  /** Move the calendar of the open page up or down the page's order; the server answers without a reload. */
+  async _moveCalendar(step) {
+    const hass = this._hass;
+    const page = this._shownCalendarPage();
+    if (page?.view !== 'calendar' || !hass?.callWS || this._calBusy) return;
+    const entity = page.entity;
+    const path = calendarPath(page);
+    this._calBusy = { entity, draft: draftFromCalendar(entity, this._config, hass) };
+    this._calNote = null;
+    this._render();
+    try {
+      const result = await hass.callWS(calendarsMessage(this._config, hass, { entity, move: step }));
+      this._config = applyCalendarsResult(this._config, result);
+    } catch (error) {
+      this._calBusy = null;
+      this._calNote = { at: 'settings', path, text: this._calendarRefusal(error), problem: true };
+      this._render();
+      return;
+    }
+    this._calBusy = null;
+    this._calNote = { at: 'settings', path, text: calendarText(this._lang(), 'saved'), done: true };
+    this.onChanged?.(this._config);
+    this._render();
+  }
+
+  /**
+   * Save the open form: nothing before this. A new calendar is created and the
+   * list follows; the looks of an own calendar are one calendar/save, those of
+   * a foreign one one settings/calendars. Then back to where the form came from.
+   */
+  async _saveCalendarForm() {
+    const form = this._calForm;
+    const hass = this._hass;
+    if (!form || form.waiting || !hass?.callWS) return;
+    const lang = this._lang();
+    const { draft, original } = form;
+    const found = validateCalendarDraft(draft, lang);
+    if (Object.keys(found).length) {
+      form.errors = found;
+      this._render();
+      return;
+    }
+    const isNew = form.view === 'new';
+    const path = isNew ? 'calendars' : calendarPath({ view: 'calendar', entity: draft.entity });
+    const done = (note = null) => {
+      this._calForm = null;
+      this._calNote = note && { at: isNew ? 'list' : 'settings', path, ...note };
+      this.onNavigate?.(path);
+    };
+    let message = null;
+    let patch = null;
+    if (isNew) message = calendarSaveMessage(draft, null);
+    else if (draft.own) message = calendarSaveMessage(draft, original);
+    else {
+      const changed = Object.fromEntries(['color', 'icon', 'name'].filter((prop) => draft[prop] !== original[prop]).map((prop) => [prop, draft[prop]]));
+      if (Object.keys(changed).length) patch = changed;
+    }
+    if (!message && !patch) {
+      done();
+      this._render();
+      return;
+    }
+    form.errors = {};
+    form.note = { text: calendarText(lang, 'saving'), problem: false };
+    form.waiting = true;
     this._render();
     let late = false;
     try {
-      if (draft.entity == null) {
+      if (message) {
         const before = new Set(Object.keys(this._config?.calendars ?? {}));
-        await hass.callWS(calendarSaveMessage(draft, null));
-        const fresh = await this._waitFor((config) => Object.keys(config.calendars ?? {}).some((id) => !before.has(id)));
+        await hass.callWS(message);
+        const fresh = await this._waitFor((config) =>
+          isNew ? Object.keys(config.calendars ?? {}).some((id) => !before.has(id)) : calendarMatches(config.calendars?.[draft.entity], message),
+        );
         if (fresh) this._config = fresh;
         else late = true;
-      } else if (draft.own) {
-        const message = calendarSaveMessage(draft, original);
-        if (message) {
-          await hass.callWS(message);
-          const fresh = await this._waitFor((config) => calendarMatches(config.calendars?.[draft.entity], message));
-          if (fresh) this._config = fresh;
-          else late = true;
-        }
-        if (!late && draft.shown !== original.shown) {
-          const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: draft.entity, patch: { shown: draft.shown } }));
-          this._config = applyCalendarsResult(this._config, result);
-        }
-      } else if (isCalendarDirty(draft, original)) {
-        const patch = { shown: draft.shown, person: draft.person, color: draft.color, icon: draft.icon, name: draft.name };
+      } else {
         const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: draft.entity, patch }));
         this._config = applyCalendarsResult(this._config, result);
       }
     } catch (error) {
-      editor.waiting = false;
-      editor.note = null;
-      editor.errors = calendarServerErrors(error, lang);
+      form.waiting = false;
+      form.note = null;
+      form.errors = isDenied(error) ? { general: calendarText(lang, 'denied') } : calendarServerErrors(error, lang);
       if (isDenied(error)) this.onDenied?.();
       this._render();
       return;
     }
-    editor.waiting = false;
-    editor.note = null;
-    if (late) {
-      // Saved, but the reload has not shown it yet: leave the editor so a second Save cannot repeat it.
-      this._calEditor = null;
-      this._pageClosed();
-      this._note('calendars', calendarText(lang, 'saved_late'));
-      this.onChanged?.(null);
-      this._render();
-      return;
-    }
-    if (draft.entity == null) {
-      this._calEditor = null;
-      this._pageClosed();
-    } else {
-      editor.draft = draftFromCalendar(draft.entity, this._config, hass);
-      editor.original = draftFromCalendar(draft.entity, this._config, hass);
-    }
-    this.onChanged?.(this._config);
+    form.waiting = false;
+    form.note = null;
+    done(late ? { text: calendarText(lang, 'saved_late') } : { text: calendarText(lang, 'saved'), done: true });
+    this.onChanged?.(late ? null : this._config);
     this._render();
   }
 }

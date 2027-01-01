@@ -1,4 +1,4 @@
-// The section "Linked with other calendars" of the tab Setup (issue #125,
+// The page "Linked events" of the tab Setup (issue #125,
 // ADR-0008, ADR-0010, ADR-0011): the links of the next 30 days and the question
 // "Same event?". Plain ES module, no build step (ADR-0006); the settings module
 // loads it beside itself. Everything here is plain data or nodes: the element in
@@ -38,7 +38,8 @@ export const LINK_DAYS = 30;
 
 export const LINK_TEXTS = {
   en: {
-    name: 'Linked with other calendars',
+    name: 'Linked events',
+    intro: 'The same event in one of our calendars and in another one, looked for in the next 30 days.',
     summary: 'Same events in several calendars',
     none: 'No linked events',
     loading: 'Reading the next 30 days…',
@@ -59,7 +60,8 @@ export const LINK_TEXTS = {
     refused: 'Not saved: {message}',
   },
   de: {
-    name: 'Mit anderen Kalendern verknüpft',
+    name: 'Verknüpfte Termine',
+    intro: 'Derselbe Termin in einem eigenen und in einem anderen Kalender, gesucht in den nächsten 30 Tagen.',
     summary: 'Gleiche Termine in mehreren Kalendern',
     none: 'Keine verknüpften Termine',
     loading: 'Die nächsten 30 Tage werden gelesen…',
@@ -421,7 +423,7 @@ export function renderLinks(doc, model, handlers = {}) {
   box.setAttribute('aria-labelledby', 'links-title');
   const heading = el(doc, 'h2', null, linkText(model.lang, 'name'));
   heading.id = 'links-title';
-  box.append(heading);
+  box.append(heading, el(doc, 'p', 'small', linkText(model.lang, 'intro')));
   if (model.loading) {
     box.setAttribute('aria-busy', 'true');
     const shape = el(doc, 'div', 'loading');

@@ -1,5 +1,7 @@
-// The section "Calendars and people" of the tab Setup (issue #123, ADR-0009,
-// ADR-0010, ADR-0011): the list of all calendars and the editor of one. Plain
+// The area "Calendars and people" of the tab Setup (issues #123 and #198,
+// ADR-0009, ADR-0010, ADR-0011): a list that only leads on, one page per
+// calendar whose settings work at once, and forms for the looks and a new
+// calendar. Every page has an address of its own below /setup/calendars. Plain
 // ES module, no build step (ADR-0006); the settings module loads it beside
 // itself. Everything here is plain data or nodes: the element in
 // cunning-plan-settings.js holds the state and talks to the server. Colors and
@@ -11,7 +13,7 @@ const symbols = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
 const { errorText } = lib;
 const { renderSymbolPicker, renderColorPicker } = symbols;
-const { el, icon, iconButton, textButton, problem, switchRow, choiceGroup, textField, group, ring, calendarPictures } = editorLib;
+const { el, icon, iconButton, textButton, problem, choiceGroup, textField, ring, calendarPictures, box, leadRow, settingRow, switchButton } = editorLib;
 export { ring };
 
 const DOMAIN = 'cunning_plan';
@@ -31,12 +33,9 @@ function besideUrl(moduleUrl, filename) {
 export const CALENDAR_TEXTS = {
   en: {
     heading: 'Calendars and people',
-    add: 'Add',
+    add: 'Add calendar',
     new_calendar: 'New calendar',
-    edit_calendar: 'Edit {name}',
     none: 'No calendars yet',
-    summary: '{count} calendars',
-    summary_one: '1 calendar',
     person_line: 'Person: {name}',
     no_person: 'No person, symbol only',
     not_shown: 'Not shown',
@@ -49,6 +48,8 @@ export const CALENDAR_TEXTS = {
     can_change: 'change',
     can_delete: 'delete',
     and: 'and',
+    looks: 'Name, symbol and color',
+    looks_foreign: 'Name on the page, symbol and color',
     show: 'Show on the page',
     person: 'Person',
     person_none: 'No person',
@@ -58,24 +59,28 @@ export const CALENDAR_TEXTS = {
     symbol_note: 'Only used without a person',
     name: 'Name',
     name_on_page: 'Name on the page',
-    name_note: 'Empty means the name of the calendar entity.',
+    name_note: 'Empty means the name of the calendar.',
     foreign_note: 'The calendar itself is not changed, only how this page shows it.',
     types: 'Event types',
+    types_allowed: 'Which ones are allowed',
     types_all: 'All',
     types_some: 'Only certain ones',
-    default_type: 'Type for events from Home Assistant’s own dialog',
+    default_type: 'For events from Home Assistant’s own dialog',
+    default_note: 'Which type they get',
     default_none: 'None',
+    order: 'Order',
+    order_note: 'Place among the calendars',
     move_up: 'Move up',
     move_down: 'Move down',
     locked: 'You may not change this calendar.',
-    import_note: 'A Local Calendar can be imported on the integration page.',
-    import_link: 'Open the integration page',
+    import_calendar: 'Import a local calendar in Home Assistant',
+    delete_calendar: 'Delete this calendar in Home Assistant',
     need_name: 'Give the calendar a name.',
     cancel: 'Cancel',
     save: 'Save',
-    create: 'Create',
     back: 'Back',
     saving: 'Saving and reloading the calendars…',
+    saved: 'Saved',
     saved_late: 'Saved. Reload the page if the change does not show.',
     unknown_person: 'This person does not exist.',
     unknown_type: 'An event type is gone. Reload the page.',
@@ -85,12 +90,9 @@ export const CALENDAR_TEXTS = {
   },
   de: {
     heading: 'Kalender und Personen',
-    add: 'Hinzufügen',
+    add: 'Kalender hinzufügen',
     new_calendar: 'Neuer Kalender',
-    edit_calendar: '{name} bearbeiten',
     none: 'Noch keine Kalender',
-    summary: '{count} Kalender',
-    summary_one: '1 Kalender',
     person_line: 'Person: {name}',
     no_person: 'Keine Person, nur Symbol',
     not_shown: 'Nicht angezeigt',
@@ -103,6 +105,8 @@ export const CALENDAR_TEXTS = {
     can_change: 'ändern',
     can_delete: 'löschen',
     and: 'und',
+    looks: 'Name, Symbol und Farbe',
+    looks_foreign: 'Name auf der Seite, Symbol und Farbe',
     show: 'Auf der Seite zeigen',
     person: 'Person',
     person_none: 'Keine Person',
@@ -112,24 +116,28 @@ export const CALENDAR_TEXTS = {
     symbol_note: 'Nur ohne Person verwendet',
     name: 'Name',
     name_on_page: 'Name auf der Seite',
-    name_note: 'Leer heisst: der Name der Kalender-Entität.',
+    name_note: 'Leer heisst: der Name des Kalenders.',
     foreign_note: 'Der Kalender selbst wird nicht geändert, nur wie diese Seite ihn zeigt.',
     types: 'Terminarten',
+    types_allowed: 'Welche erlaubt sind',
     types_all: 'Alle',
     types_some: 'Nur bestimmte',
-    default_type: 'Art für Termine aus dem Dialog von Home Assistant',
+    default_type: 'Für Termine aus dem Dialog von Home Assistant',
+    default_note: 'Welche Art sie bekommen',
     default_none: 'Keine',
+    order: 'Reihenfolge',
+    order_note: 'Platz unter den Kalendern',
     move_up: 'Nach oben',
     move_down: 'Nach unten',
     locked: 'Du darfst diesen Kalender nicht ändern.',
-    import_note: 'Ein Local Calendar lässt sich auf der Seite der Integration importieren.',
-    import_link: 'Seite der Integration öffnen',
+    import_calendar: 'Lokalen Kalender in Home Assistant importieren',
+    delete_calendar: 'Diesen Kalender in Home Assistant löschen',
     need_name: 'Gib dem Kalender einen Namen.',
     cancel: 'Abbrechen',
     save: 'Speichern',
-    create: 'Anlegen',
     back: 'Zurück',
     saving: 'Wird gespeichert, die Kalender werden neu geladen…',
+    saved: 'Gespeichert',
     saved_late: 'Gespeichert. Lade die Seite neu, wenn die Änderung nicht erscheint.',
     unknown_person: 'Diese Person gibt es nicht.',
     unknown_type: 'Eine Terminart ist weg. Lade die Seite neu.',
@@ -229,13 +237,6 @@ export function calendarRows(config, hass, lang) {
     };
   };
   return [...shown.map((id) => row(id, true)), ...hidden.map((id) => row(id, false))];
-}
-
-/** The one gray line of the section in the narrow list of sections. */
-export function calendarsSectionSummary(config, lang) {
-  const count = Object.keys(allCalendars(config)).length;
-  if (!count) return calendarText(lang, 'none');
-  return calendarText(lang, count === 1 ? 'summary_one' : 'summary', { count });
 }
 
 // --- The draft ---------------------------------------------------------------
@@ -392,109 +393,200 @@ export function calendarServerErrors(error, lang) {
   return { general: calendarText(lang, 'refused', { message: errorText(error, lang) }) };
 }
 
+
+// --- The pages ----------------------------------------------------------------
+
+const LIST = Object.freeze({ view: 'list' });
+/** The pages that are forms: nothing is saved before Save. */
+export const CALENDAR_FORM_VIEWS = Object.freeze(['new', 'looks']);
+
+function decoded(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
+/**
+ * The page of the area the address names: `/setup/calendars` the list,
+ * `/setup/calendars/new`, `/setup/calendars/<entity_id>` and
+ * `/setup/calendars/<entity_id>/looks`. Anything else is the list.
+ */
+export function calendarPageFromRoute(route) {
+  const parts = String(route?.path ?? '')
+    .split('/')
+    .filter(Boolean)
+    .map(decoded);
+  if (parts[0] !== 'setup' || parts[1] !== 'calendars') return LIST;
+  const [entity, sub, ...more] = parts.slice(2);
+  if (entity == null) return LIST;
+  if (sub == null) return entity === 'new' ? { view: 'new' } : { view: 'calendar', entity };
+  if (sub === 'looks' && !more.length && entity !== 'new') return { view: 'looks', entity };
+  return LIST;
+}
+
+/** The page as it can be shown with `config`: one that names a missing calendar is the list. */
+export function resolveCalendarPage(page, config) {
+  if (!page || page.view === 'list' || page.view === 'new') return page ?? LIST;
+  return page.entity in allCalendars(config) ? page : LIST;
+}
+
+/** The address of a page below /setup, as the element's onNavigate takes it. */
+export function calendarPath(page) {
+  const entity = encodeURIComponent(page?.entity ?? '');
+  if (page?.view === 'new') return 'calendars/new';
+  if (page?.view === 'calendar') return `calendars/${entity}`;
+  if (page?.view === 'looks') return `calendars/${entity}/looks`;
+  return 'calendars';
+}
+
+/** Where the way back of a page leads: null is the overview. */
+export function calendarParentPath(page) {
+  if (!page || page.view === 'list') return null;
+  if (page.view === 'new' || page.view === 'calendar') return 'calendars';
+  return `calendars/${encodeURIComponent(page.entity)}`;
+}
+
+/** Whether the open form is the one of `page`. */
+export function isCalendarFormOf(form, page) {
+  return Boolean(form && page && form.view === page.view && form.entity === (page.entity ?? null));
+}
+
+/** The state of a fresh form of `page`: a new calendar, or the looks of one. */
+export function newCalendarForm(page, config, hass) {
+  const draft = page.view === 'new' ? newCalendarDraft() : draftFromCalendar(page.entity, config, hass);
+  return {
+    view: page.view,
+    entity: page.entity ?? null,
+    draft,
+    original: JSON.parse(JSON.stringify(draft)),
+    errors: {},
+    query: '',
+    waiting: false,
+    note: null,
+  };
+}
+
 // --- The model ----------------------------------------------------------------
 
 /**
- * Everything the section shows, as plain data. `editor` is the element's state:
- * `{ draft, original, errors, query, waiting, note }`, or null while no calendar is chosen.
+ * Everything the area shows, as plain data. `page` is the page the address
+ * names; `form` the state of the open form (see newCalendarForm); `busy` a
+ * change of the calendar page being saved (`{ entity, draft }`: what the
+ * controls show meanwhile); `note` what came of the last change
+ * (`{ at, path, text, problem, done }`).
  */
-export function calendarsModel({ config, hass, lang, narrow, editor, note = null, types = null }) {
+export function calendarsModel({ config, hass, lang, page = LIST, form = null, busy = null, note = null, admin = false }) {
+  const shown = resolveCalendarPage(page, config);
   const rows = calendarRows(config, hass, lang);
-  const draft = editor?.draft ?? null;
-  const known = Object.values(types ?? config?.types ?? {});
-  const chosen = draft?.entity ?? null;
-  const current = chosen ? rows.find((row) => row.entity === chosen) : null;
-  const isNew = Boolean(draft) && draft.entity == null;
-  return {
+  const model = {
     lang,
-    narrow: Boolean(narrow),
-    rows,
-    note,
-    admin: Boolean(hass?.user?.is_admin),
-    chosen,
+    view: shown.view,
+    entity: shown.entity ?? null,
+    parent: calendarParentPath(shown),
+    busy: Boolean(busy),
+    note: note ?? null,
+    admin: Boolean(admin),
     persons: personList(hass),
-    editor: draft
-      ? {
-          isNew,
-          heading: isNew ? calendarText(lang, 'new_calendar') : calendarText(lang, 'edit_calendar', { name: current?.name ?? draft.name }),
-          draft,
-          dirty: isCalendarDirty(draft, editor.original),
-          editable: isNew || current?.control !== false,
-          errors: editor.errors ?? {},
-          query: editor.query ?? '',
-          waiting: Boolean(editor.waiting),
-          note: editor.note ?? null,
-          placeholder: draft.own ? '' : stateName(hass, draft.entity),
-          types: known.map((type) => ({ key: type.key, name: type.name || type.key })),
-          position: isNew ? null : { first: orderedIds(config).shown[0] === draft.entity, last: orderedIds(config).shown.at(-1) === draft.entity, shown: orderedIds(config).shown.includes(draft.entity) },
-        }
-      : null,
+    title: calendarText(lang, 'heading'),
+  };
+  if (shown.view === 'list') {
+    model.rows = rows;
+    return model;
+  }
+  if (shown.view === 'new') {
+    model.title = calendarText(lang, 'new_calendar');
+    model.form = formModel(form && isCalendarFormOf(form, shown) ? form : newCalendarForm(shown, config, hass), { own: true, editable: true, placeholder: '' });
+    return model;
+  }
+  const row = rows.find((item) => item.entity === shown.entity);
+  const { shown: shownIds } = orderedIds(config);
+  const stored = draftFromCalendar(shown.entity, config, hass);
+  const draft = busy?.entity === shown.entity ? busy.draft : stored;
+  if (shown.view === 'calendar') {
+    model.title = row.name;
+    model.calendar = {
+      ...row,
+      editable: row.control,
+      draft,
+      types: Object.values(config?.types ?? {}).map((type) => ({ key: type.key, name: type.name || type.key })),
+      position: { shown: shownIds.includes(shown.entity), first: shownIds[0] === shown.entity, last: shownIds.at(-1) === shown.entity },
+    };
+    return model;
+  }
+  model.title = calendarText(lang, row.own ? 'looks' : 'looks_foreign');
+  model.form = formModel(form && isCalendarFormOf(form, shown) ? form : newCalendarForm(shown, config, hass), {
+    own: row.own,
+    editable: row.control,
+    placeholder: row.own ? '' : stateName(hass, shown.entity),
+  });
+  return model;
+}
+
+function formModel(state, extra) {
+  return {
+    draft: state.draft,
+    errors: state.errors ?? {},
+    query: state.query ?? '',
+    waiting: Boolean(state.waiting),
+    note: state.note ?? null,
+    ...extra,
   };
 }
 
 /** What is drawn except the typed name (which is written silently), as one comparable text. */
 export function calendarsKey(model) {
-  if (!model?.editor) return JSON.stringify(model);
-  const { draft, ...editor } = model.editor;
+  if (!model?.form) return JSON.stringify(model);
+  const { draft, ...form } = model.form;
   const { name, ...rest } = draft;
-  return JSON.stringify([{ ...model, editor: null }, editor, rest]);
+  return JSON.stringify([{ ...model, form: null }, form, rest]);
 }
 
 // --- Drawing ------------------------------------------------------------------
 
-function renderRow(doc, row, model, h) {
-  const line = el(doc, 'button', [row.entity === model.chosen ? 'row chosen' : 'row', row.shown ? '' : 'pale'].join(' ').trim());
-  line.type = 'button';
-  line.setAttribute('data-focus', `calendar-${row.entity}`);
-  if (row.entity === model.chosen) line.setAttribute('aria-current', 'true');
-  const words = el(doc, 'span', 'text');
-  words.append(el(doc, 'strong', 'cut', row.name), el(doc, 'span', 'small cut', row.summary));
-  const dot = el(doc, 'span', 'dot');
-  if (row.color) dot.style?.setProperty?.('background', row.color);
-  line.append(ring(doc, row), words, dot, icon(doc, 'mdi:chevron-right'));
-  line.addEventListener('click', () => h.choose?.(row.entity));
-  return line;
+/** The answer of the last change, at the place `at` it belongs to. */
+function answer(doc, note, at) {
+  const mine = note?.at === at ? note : null;
+  const node = el(doc, 'p', mine?.problem ? 'answer problem' : 'answer', mine?.text ?? '');
+  node.setAttribute('role', mine?.problem ? 'alert' : 'status');
+  if (mine?.done) node.prepend(icon(doc, 'mdi:check'));
+  return node;
 }
 
-function renderList(doc, model, h) {
-  const { lang } = model;
-  const part = el(doc, 'div', 'types-list');
-  const top = el(doc, 'div', 'top');
-  top.append(el(doc, 'h2', null, calendarText(lang, 'heading')));
-  top.append(textButton(doc, calendarText(lang, 'add'), 'button outlined', 'add-calendar', () => h.add?.(), { iconName: 'mdi:plus' }));
-  part.append(top);
-  if (!model.rows.length) part.append(el(doc, 'p', 'small', calendarText(lang, 'none')));
-  if (model.note) {
-    const status = el(doc, 'p', model.note.problem ? 'answer problem' : 'answer', model.note.text);
-    status.setAttribute('role', model.note.problem ? 'alert' : 'status');
-    part.append(status);
-  }
-  const shown = model.rows.filter((row) => row.shown);
-  const hidden = model.rows.filter((row) => !row.shown);
-  for (const row of shown) part.append(renderRow(doc, row, model, h));
-  if (hidden.length) {
-    part.append(el(doc, 'h3', 'not-shown', calendarText(lang, 'not_shown')));
-    for (const row of hidden) part.append(renderRow(doc, row, model, h));
-  }
-  const help = el(doc, 'p', 'small import-note', calendarText(lang, 'import_note'));
-  part.append(help);
-  if (model.admin) {
-    const link = el(doc, 'a', 'button plain', calendarText(lang, 'import_link'));
-    link.setAttribute('href', `/config/integrations/integration/${DOMAIN}`);
-    link.addEventListener('click', (ev) => {
-      ev.preventDefault?.();
-      h.integration?.();
-    });
-    part.append(link);
-  }
-  return part;
+function wayBack(doc, model, h) {
+  const head = el(doc, 'div', 'way-back wide');
+  head.append(iconButton(doc, calendarText(model.lang, 'back'), 'mdi:arrow-left', 'back', () => h.back?.(model.parent ?? null)), el(doc, 'h2', 'cut', model.title));
+  return head;
 }
 
+/** A select in the look of the page, for a row of settings. */
+function selectSpan(doc, { label, options, value, focus, disabled, pick }) {
+  const wrap = el(doc, 'span', 'select');
+  const select = el(doc, 'select');
+  select.setAttribute('aria-label', label);
+  select.setAttribute('data-focus', focus);
+  if (disabled) select.setAttribute('disabled', 'disabled');
+  for (const option of options) {
+    const node = el(doc, 'option', null, option.text);
+    node.value = option.value;
+    if (option.value === value) node.setAttribute('selected', 'selected');
+    select.append(node);
+  }
+  select.value = value;
+  select.addEventListener('change', () => {
+    if (!disabled) pick?.(select.value);
+  });
+  wrap.append(select, icon(doc, 'mdi:chevron-down'));
+  return wrap;
+}
+
+/** A select with its name above it, for a form. */
 function selectField(doc, label, options, value, focus, disabled, onChange, error) {
   const field = el(doc, 'label', error ? 'field wrong' : 'field');
   const select = el(doc, 'select');
   select.setAttribute('data-focus', focus);
-  if (disabled) select.setAttribute('aria-disabled', 'true');
+  if (disabled) select.setAttribute('disabled', 'disabled');
   for (const option of options) {
     const node = el(doc, 'option', null, option.text);
     node.value = option.value;
@@ -510,193 +602,243 @@ function selectField(doc, label, options, value, focus, disabled, onChange, erro
   return field;
 }
 
-function renderEditor(doc, model, h) {
+function renderList(doc, model, h) {
   const { lang } = model;
-  const editor = model.editor;
-  const { draft, errors } = editor;
-  const busy = editor.waiting;
-  const off = busy || !editor.editable;
-  const narrow = model.narrow;
-  const groupClass = narrow ? 'box' : 'part';
-
-  const root = el(doc, 'div', narrow ? 'types-editor narrow-editor' : 'types-editor');
-  if (busy) root.setAttribute('aria-busy', 'true');
-  const saveButton = () =>
-    textButton(doc, calendarText(lang, editor.isNew ? 'create' : 'save'), 'button main', 'save', () => h.save?.(), { disabled: off });
-  const head = el(doc, 'div', narrow ? 'way-back' : 'editor-title');
-  if (narrow) {
-    head.append(iconButton(doc, calendarText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', 'cut', editor.heading));
-    if (editor.editable) head.append(saveButton());
-    root.append(head);
-  } else {
-    head.append(el(doc, 'h3', 'cut', editor.heading));
+  const part = box(doc, calendarText(lang, 'heading'));
+  const shown = model.rows.filter((row) => row.shown);
+  const hidden = model.rows.filter((row) => !row.shown);
+  if (!model.rows.length) part.append(el(doc, 'p', 'small', calendarText(lang, 'none')));
+  const lead = (row) =>
+    leadRow(doc, { mark: ring(doc, row), name: row.name, small: row.summary, focus: `calendar-${row.entity}`, open: () => h.open?.({ view: 'calendar', entity: row.entity }) });
+  for (const row of shown) part.append(lead(row));
+  if (hidden.length) {
+    part.append(el(doc, 'h3', 'sub', calendarText(lang, 'not_shown')));
+    for (const row of hidden) {
+      const line = lead(row);
+      line.className = 'row pale';
+      part.append(line);
+    }
   }
-  if (!editor.editable) {
-    const locked = el(doc, 'p', 'answer notice', calendarText(lang, 'locked'));
+  const actions = el(doc, 'div', 'actions');
+  actions.append(textButton(doc, calendarText(lang, 'add'), 'button', 'add-calendar', () => h.open?.({ view: 'new' }), { iconName: 'mdi:plus' }));
+  // A calendar saved late is not listed yet: its answer stands here.
+  part.append(actions, answer(doc, model.note && { ...model.note, at: 'list' }, 'list'));
+  const nodes = [part];
+  if (model.admin) {
+    const more = el(doc, 'div', 'actions wide');
+    more.append(textButton(doc, calendarText(lang, 'import_calendar'), 'button plain', 'import-calendar', () => h.integration?.()));
+    nodes.push(more);
+  }
+  return nodes;
+}
+
+function renderCalendar(doc, model, h) {
+  const { lang, entity, busy } = model;
+  const cal = model.calendar;
+  const { draft } = cal;
+  const text = (key) => calendarText(lang, key);
+  const off = busy || !cal.editable;
+  const change = (mutate, at) => h.change?.(entity, mutate, at);
+
+  const settings = box(doc, cal.name);
+  if (busy) settings.setAttribute('aria-busy', 'true');
+  if (!cal.editable) {
+    const locked = el(doc, 'p', 'answer notice', text('locked'));
     locked.setAttribute('role', 'status');
-    root.append(locked);
+    settings.append(locked);
   }
-
-  // Symbol and color at the left on a wide screen; the symbol only counts without a person.
-  // As for a type: symbol and color under the heading at the left.
-  const looks = group(doc, `${groupClass} looks`);
-  if (!narrow) looks.append(head);
-  looks.append(el(doc, 'p', 'label', calendarText(lang, 'symbol')), el(doc, 'p', 'small', calendarText(lang, 'symbol_note')));
-  if (editor.editable) {
-    looks.append(
-      renderSymbolPicker(doc, {
-        value: draft.icon,
-        color: draft.color,
-        lang,
-        query: editor.query,
-        headings: false,
-        onChange: (name) => h.set?.('icon', name),
-        onSearch: (text) => h.query?.(text),
-      }),
-    );
-  }
-  const colors = el(doc, 'div', 'color-part');
-  colors.append(el(doc, 'p', 'label colors', calendarText(lang, 'color')));
-  if (editor.editable) {
-    colors.append(renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }));
-    colors.append(textButton(doc, calendarText(lang, 'color_clear'), 'button', 'color-clear', () => h.set?.('color', ''), { disabled: !draft.color }));
-  }
-
-  const form = el(doc, 'div', 'form');
-  if (!editor.isNew) {
-    const showPart = group(doc, groupClass);
-    showPart.append(
-      switchRow(doc, { label: calendarText(lang, 'show'), on: draft.shown, disabled: off, focus: 'show', toggle: (on) => h.set?.('shown', on) }),
-    );
-    const move = el(doc, 'div', 'actions');
-    const canMove = editor.position.shown && !off;
-    move.append(
-      textButton(doc, calendarText(lang, 'move_up'), 'button', 'move-up', () => h.move?.(-1), { iconName: 'mdi:arrow-up', disabled: !canMove || editor.position.first }),
-      textButton(doc, calendarText(lang, 'move_down'), 'button', 'move-down', () => h.move?.(1), { iconName: 'mdi:arrow-down', disabled: !canMove || editor.position.last }),
-    );
-    showPart.append(move);
-    form.append(showPart);
-  }
-
-  const namePart = group(doc, groupClass);
-  const nameField = textField(doc, calendarText(lang, draft.own ? 'name' : 'name_on_page'), draft.name, 'name', (text) => h.set?.('name', text, true), errors.name);
-  const input = Array.from(nameField.children ?? []).find((node) => String(node.tagName).toLowerCase() === 'input');
-  if (input) {
-    if (editor.placeholder) input.setAttribute('placeholder', editor.placeholder);
-    if (off) input.setAttribute('disabled', 'disabled');
-  }
-  namePart.append(nameField);
-  if (!draft.own) {
-    namePart.append(el(doc, 'p', 'small', calendarText(lang, 'name_note')), el(doc, 'p', 'small', calendarText(lang, 'foreign_note')));
-  }
-  form.append(namePart);
-
-  const personPart = group(doc, groupClass);
-  personPart.append(
-    selectField(
+  settings.append(
+    leadRow(doc, { mark: ring(doc, cal), name: text(cal.own ? 'looks' : 'looks_foreign'), small: cal.name, focus: 'looks', open: () => h.open?.({ view: 'looks', entity }) }),
+    settingRow(
       doc,
-      calendarText(lang, 'person'),
-      [{ value: '', text: calendarText(lang, 'person_none') }, ...model.persons.map((p) => ({ value: p.entity, text: p.name }))],
-      draft.person,
-      'person',
-      off,
-      (value) => h.set?.('person', value),
-      errors.person,
+      text('person'),
+      null,
+      selectSpan(doc, {
+        label: text('person'),
+        options: [{ value: '', text: text('person_none') }, ...model.persons.map((person) => ({ value: person.entity, text: person.name }))],
+        value: draft.person,
+        focus: 'person',
+        disabled: off,
+        pick: (value) => change((d) => (d.person = value), 'settings'),
+      }),
     ),
+    settingRow(doc, text('show'), null, switchButton(doc, { label: text('show'), on: draft.shown, disabled: off, focus: 'show', toggle: (on) => change((d) => (d.shown = on), 'settings') })),
+    settingRow(doc, text('order'), text('order_note'), [
+      iconButton(doc, text('move_up'), 'mdi:chevron-up', 'move-up', () => h.move?.(-1), off || !cal.position.shown || cal.position.first),
+      iconButton(doc, text('move_down'), 'mdi:chevron-down', 'move-down', () => h.move?.(1), off || !cal.position.shown || cal.position.last),
+    ]),
+    answer(doc, model.note, 'settings'),
   );
-  looks.append(colors);
-  form.append(personPart);
+  const nodes = [settings];
 
-  if (draft.own && !editor.isNew) {
-    const typesPart = group(doc, groupClass, calendarText(lang, 'types'));
-    typesPart.append(
-      choiceGroup(
+  if (cal.own) {
+    const types = box(doc, text('types'));
+    if (busy) types.setAttribute('aria-busy', 'true');
+    types.append(el(doc, 'h3', 'sub', text('types')));
+    types.append(
+      settingRow(
         doc,
-        calendarText(lang, 'types'),
-        [
-          { value: 'all', text: calendarText(lang, 'types_all') },
-          { value: 'some', text: calendarText(lang, 'types_some') },
-        ],
-        draft.limit ? 'some' : 'all',
-        'limit',
-        (value) => {
-          if (!off) h.set?.('limit', value === 'some');
-        },
+        text('types_allowed'),
+        null,
+        choiceGroup(
+          doc,
+          text('types_allowed'),
+          [
+            { value: 'all', text: text('types_all') },
+            { value: 'some', text: text('types_some') },
+          ],
+          draft.limit ? 'some' : 'all',
+          'limit',
+          (value) => {
+            if (off || (value === 'some') === draft.limit) return;
+            if (value === 'some' && !cal.types.length) return;
+            change((d) => {
+              d.limit = value === 'some';
+              d.types = d.limit ? cal.types.map((type) => type.key) : [];
+              if (d.limit && !d.types.includes(d.default_type)) d.default_type = '';
+            }, 'types');
+          },
+        ),
       ),
     );
     if (draft.limit) {
       const chips = el(doc, 'div', 'chips');
-      for (const type of editor.types) {
+      for (const type of cal.types) {
+        const on = draft.types.includes(type.key);
+        // Somewhere an event has to fit: the last type stays.
+        const last = on && draft.types.length === 1;
         const chip = el(doc, 'button', 'chip', type.name);
         chip.type = 'button';
-        chip.setAttribute('aria-pressed', String(draft.types.includes(type.key)));
+        chip.setAttribute('aria-pressed', String(on));
         chip.setAttribute('data-focus', `type-${type.key}`);
-        if (off) chip.setAttribute('aria-disabled', 'true');
+        if (off || last) chip.setAttribute('aria-disabled', 'true');
         chip.addEventListener('click', () => {
-          if (!off) h.type?.(type.key, !draft.types.includes(type.key));
+          if (off || last) return;
+          change((d) => {
+            d.types = on ? d.types.filter((key) => key !== type.key) : [...d.types, type.key];
+            if (!d.types.includes(d.default_type)) d.default_type = '';
+          }, 'types');
         });
         chips.append(chip);
       }
-      typesPart.append(chips);
+      types.append(chips);
     }
-    const allowed = draft.limit ? editor.types.filter((type) => draft.types.includes(type.key)) : editor.types;
-    typesPart.append(
-      selectField(
+    const allowed = draft.limit ? cal.types.filter((type) => draft.types.includes(type.key)) : cal.types;
+    types.append(
+      settingRow(
         doc,
-        calendarText(lang, 'default_type'),
-        [{ value: '', text: calendarText(lang, 'default_none') }, ...allowed.map((type) => ({ value: type.key, text: type.name }))],
-        draft.default_type,
-        'default-type',
-        off,
-        (value) => h.set?.('default_type', value),
+        text('default_type'),
+        text('default_note'),
+        selectSpan(doc, {
+          label: text('default_type'),
+          options: [{ value: '', text: text('default_none') }, ...allowed.map((type) => ({ value: type.key, text: type.name }))],
+          value: draft.default_type,
+          focus: 'default-type',
+          disabled: off,
+          pick: (value) => change((d) => (d.default_type = value), 'types'),
+        }),
       ),
+      answer(doc, model.note, 'types'),
     );
-    typesPart.append(problem(doc, errors.types));
-    form.append(typesPart);
+    nodes.push(types);
+  } else {
+    nodes.push(el(doc, 'p', 'small wide', text('foreign_note')));
+  }
+  if (cal.own && model.admin) {
+    const more = el(doc, 'div', 'actions wide');
+    more.append(textButton(doc, text('delete_calendar'), 'button plain', 'delete-calendar', () => h.integration?.()));
+    nodes.push(more);
+  }
+  return nodes;
+}
+
+function renderForm(doc, model, h) {
+  const { lang, form } = model;
+  const { draft, errors } = form;
+  const text = (key) => calendarText(lang, key);
+  const isNew = model.view === 'new';
+  const off = form.waiting || !form.editable;
+  const part = box(doc, model.title);
+  if (form.waiting) part.setAttribute('aria-busy', 'true');
+  const body = el(doc, 'div', 'form');
+  if (!form.editable) {
+    const locked = el(doc, 'p', 'answer notice', text('locked'));
+    locked.setAttribute('role', 'status');
+    body.append(locked);
   }
 
-  const actions = el(doc, 'div', 'actions form-actions');
-  actions.append(textButton(doc, calendarText(lang, 'cancel'), 'button quiet', 'cancel', () => h.cancel?.()));
-  if (!narrow && editor.editable) actions.append(saveButton());
-  form.append(actions);
-  const note = editor.note;
+  const nameField = textField(doc, text(form.own ? 'name' : 'name_on_page'), draft.name, 'name', (value) => h.set?.('name', value, true), errors.name);
+  const input = Array.from(nameField.children ?? []).find((node) => String(node.tagName).toLowerCase() === 'input');
+  if (input) {
+    if (form.placeholder) input.setAttribute('placeholder', form.placeholder);
+    if (off) input.setAttribute('disabled', 'disabled');
+  }
+  if (!form.own) nameField.append(el(doc, 'span', 'small', text('name_note')));
+  body.append(nameField);
+
+  if (isNew) {
+    body.append(
+      selectField(
+        doc,
+        text('person'),
+        [{ value: '', text: text('person_none') }, ...model.persons.map((person) => ({ value: person.entity, text: person.name }))],
+        draft.person,
+        'person',
+        off,
+        (value) => h.set?.('person', value),
+        errors.person,
+      ),
+    );
+  }
+
+  const symbol = el(doc, 'div', 'field');
+  symbol.append(el(doc, 'span', null, text('symbol')), el(doc, 'p', 'small', text('symbol_note')));
+  if (form.editable) {
+    symbol.append(
+      renderSymbolPicker(doc, {
+        value: draft.icon,
+        color: draft.color,
+        lang,
+        query: form.query,
+        headings: false,
+        onChange: (name) => h.set?.('icon', name),
+        onSearch: (value) => h.query?.(value),
+      }),
+    );
+  }
+  const color = el(doc, 'div', 'field');
+  color.append(el(doc, 'span', null, text('color')));
+  if (form.editable) {
+    color.append(
+      renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }),
+      textButton(doc, text('color_clear'), 'button', 'color-clear', () => h.set?.('color', ''), { disabled: !draft.color || off }),
+    );
+  }
+  body.append(symbol, color);
+
+  const actions = el(doc, 'div', 'actions');
+  actions.append(textButton(doc, text('cancel'), 'button', 'cancel', () => h.cancel?.()));
+  if (form.editable) actions.append(textButton(doc, text('save'), 'button main', 'save', () => h.save?.(), { disabled: off }));
+  const note = form.note;
   const status = el(doc, 'p', note?.problem || errors.general ? 'answer problem' : 'answer', note?.text ?? errors.general ?? '');
   status.setAttribute('role', note?.problem || errors.general ? 'alert' : 'status');
-  form.append(status);
-
-  const body = el(doc, 'div', 'types-body');
-  body.append(looks, form);
-  root.append(body);
-  return root;
+  body.append(actions, status);
+  part.append(body);
+  return [part];
 }
 
 /**
- * The section as nodes. `handlers`: `add()`, `choose(entity)`, `set(prop,
- * value, silent)`, `type(key, on)`, `move(step)`, `query(text)`, `save()`,
- * `cancel()`, `integration()`. Every text is set with textContent.
+ * The page of the area as a list of nodes for the content, the way back
+ * first. `handlers`: `back(path)`, `open(page)`, `change(entity, mutate, at)`
+ * (`mutate` changes a draft), `move(step)`, `set(prop, value, silent)`,
+ * `query(text)`, `save()`, `cancel()`, `integration()`. Every text is set with
+ * textContent.
  */
 export function renderCalendars(doc, model, handlers = {}) {
-  // A third of the row beside Linked and Daily routine; with the editor, the whole row.
-  const box = el(doc, 'section', model.editor ? 'box wide types calendars open' : 'box third types calendars');
-  box.setAttribute('aria-label', calendarText(model.lang, 'heading'));
-  if (model.narrow) {
-    box.className = model.editor ? 'types wide calendars' : 'box wide types calendars';
-    box.append(model.editor ? renderEditor(doc, model, handlers) : renderList(doc, model, handlers));
-    return box;
-  }
-  const layout = el(doc, 'div', 'types-layout');
-  layout.append(renderList(doc, model, handlers));
-  if (model.editor) layout.append(renderEditor(doc, model, handlers));
-  box.append(layout);
-  return box;
+  const page = { list: renderList, calendar: renderCalendar, new: renderForm, looks: renderForm }[model.view] ?? renderList;
+  return [wayBack(doc, model, handlers), ...page(doc, model, handlers)];
 }
 
 export const CALENDARS_STYLE = `
-  .calendars .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--divider-color); }
-  .calendars .row.pale { opacity: 0.6; }
-  .calendars .not-shown { margin-top: var(--s3); }
-  .calendars .import-note { margin-top: var(--s3); }
-  .calendars a.button { white-space: normal; text-align: left; }
-  .calendars select { font: inherit; color: inherit; min-height: 44px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); }
-  .calendars .chip[aria-pressed="true"] { background: var(--accent-soft, var(--soft)); border-color: var(--accent-text); }
+  .row.pale { opacity: .6; }
 `;
