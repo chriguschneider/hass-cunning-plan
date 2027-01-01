@@ -88,3 +88,10 @@ Without a panel (one calendar, `panel: off`) nothing changes: the whole day
 in 480 px, no scrolling inside the card.
 
 Decided by: owner.
+
+## Amendment 2027-01-01 (#106)
+
+"View and shown day live in the card element only; they are not stored"
+holds for a card in a dashboard. On the calendar page (ADR-0010) the last
+view is remembered in the browser, per device. The shown day is not: the page
+opens around today. Decided by: owner.

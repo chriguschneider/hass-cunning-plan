@@ -82,6 +82,95 @@ There is no external service. The upstreams are Home Assistant core and the
   Adding a subentry reloads our config entry, so all our calendars are
   unavailable for a moment.
 
+## Panels and forms in the frontend
+
+- **Measured:** 2027-01-01, live Home Assistant 2026.12.4 with frontend
+  20261125.7, in Chrome as an administrator, with a throwaway integration that
+  registers a custom panel. Points marked *read* come from the source of these
+  versions and were not tried out.
+- **`ha-form` needs no dashboard.** The app itself loads the "more info"
+  dialog in the background after its first render (*read:*
+  `state/more-info-mixin.ts`, the same in 20260930.2 of 2026.10.0), and that
+  brings `ha-form`, `ha-selector`, `ha-entity-picker`, `ha-icon-picker`,
+  `ha-dialog`, `ha-switch` and `ha-input`. With the page opened directly and
+  every other custom card left out, `ha-form` was defined 80 to 120 ms after
+  the start and the panel was created at about 300 ms. This order is not
+  promised, so wait with `customElements.whenDefined('ha-form')`.
+  `loadCardHelpers` was defined as well.
+- A form with text, icon, entity, color, select, date and time and boolean
+  selectors rendered completely; each `ha-selector-*` loads on first use,
+  within 50 ms here.
+- **Address:** `/cunning_plan` and `/cunning_plan/today` answer with the app
+  while our files under `/cunning_plan/frontend` are still served. The page
+  gets `route` as `{"prefix": "/cunning_plan", "path": "/today"}`; a change of
+  the path sets `route` again on the same element.
+- **Registering at run time** shows the menu item in open browsers at once.
+  Registering an address twice raises `ValueError` ("Overwriting panel"),
+  unless `update=True`. `panel_custom.async_register_panel` has no `update`.
+- **What an open page does when its panel changes:**
+
+  | On the server | Open page |
+  |---|---|
+  | removed and added again in one go, no `await` between them, same config | stays, same element, `panel` is set again |
+  | `update=True` with the same config | stays, same element |
+  | `update=True` with another `config` or module URL | built anew, what was typed is lost |
+  | removed, added again a moment later (two commands in a row, or 300 ms) | goes to the user's default dashboard at once and **does not come back** |
+  | removed | goes to the default dashboard, menu item gone |
+
+- **Config entry:** in `async_unload_entry`, `entry.disabled_by` is already set
+  when the entry is being disabled and `None` for a reload or a removal. On a
+  removal `async_remove_entry` follows.
+- **In the background:** after 5 minutes hidden, a custom panel is taken out
+  and a new element is created when the page is shown again (*read:*
+  `partial-panel-resolver.ts`, `ha-panel-custom.ts`).
+- **Safe areas:** Home Assistant puts padding for the edges of the phone around
+  a custom panel, unless it is registered with `handle_safe_area=True`; then
+  the panel uses `--safe-area-inset-*` itself (*read:* `ha-panel-custom.ts`;
+  the parameter exists in 2026.10.4).
+- **The standard calendar works at a second address**
+  (`async_register_built_in_panel` with `component_name` `calendar`, another
+  `frontend_url_path` and `show_in_sidebar=False`): all calendars, the views
+  and the "Add event" dialog, without a menu item.
+- **Another panel at `/calendar`** (`update=True`): "Show more" in the dialog of
+  a calendar entity opens it, `/calendar/today` too. Registering the old values
+  again with `update=True` gives back an equal panel, and an open page changes
+  to the standard calendar by itself.
+
+## Changing events through the websocket commands
+
+- **Measured:** 2027-01-01, live Home Assistant 2026.12.4, with a temporary
+  **Local Calendar**:
+  - `calendar/event/create` and `calendar/event/delete` answered within 15 ms,
+    for a single event, a series, one occurrence and `THISANDFUTURE`.
+    `calendar/event/subscribe` sent the new list within 10 ms of the answer.
+  - The first message after subscribing is the current list. Every message is
+    the **whole list** of the period, not the change.
+  - **A message also comes without any change**: once a minute for a Local
+    Calendar, because every poll writes the state.
+  - Deleting an unknown `uid` is refused with code `failed` and a text.
+- **Google: read in the source, not measured.** There was no Google account on
+  the test system, and nothing was written to a real calendar. Source of
+  2026.12.4 (`google/calendar.py`, `google/coordinator.py`,
+  `calendar/entity.py`) and gcal_sync 9.2.2:
+  - **Our own change:** creating and deleting send the request to Google, then
+    read the changes back (`coordinator.async_refresh()`), and only then
+    answer. The state is written in that refresh, and the subscription sends
+    the list at most about 1 second later (`EVENT_LISTENER_DEBOUNCE_COOLDOWN`).
+    This assumes that Google's list of changes already has the event.
+  - **A change made elsewhere** arrives with the next poll, after up to 15
+    minutes (`MIN_TIME_BETWEEN_UPDATES`). The subscription does not make that
+    faster, it only reports it.
+  - **Deleting:** `uid` alone deletes the event or the whole series. With
+    `recurrence_id` (Google's id of the occurrence) one occurrence is
+    cancelled; with `THISANDFUTURE` the series gets an `UNTIL` before it, and
+    from the first occurrence on it is the whole series.
+  - **Errors:** a refusal by Google while creating comes back as `failed` with
+    Google's text. While deleting it is not caught and comes back as
+    `unknown_error`, "Unknown error". An event that is not in the local copy
+    is `failed` with a text.
+  - A calendar the account may only read, or a Google connection with read-only
+    access, has `supported_features` 0.
+
 ## Home Assistant local_calendar
 
 - **Read:** 2026-12-26, source of 2026.12.3

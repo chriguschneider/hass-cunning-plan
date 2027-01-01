@@ -50,3 +50,5 @@ becomes `Superseded by ADR-NNNN`.
 - [0007 — The card has month, week, day and list views](0007-card-views.md)
 - [0008 — Events can be linked; a foreign calendar leads the time](0008-linked-events.md)
 - [0009 — One card for several calendars and people](0009-several-calendars-in-one-card.md)
+- [0010 — A calendar page in the sidebar](0010-calendar-page.md)
+- [0011 — People can change foreign calendars from the card and the page](0011-foreign-calendars-can-be-changed.md)

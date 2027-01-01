@@ -67,3 +67,12 @@ the ADRs were changed along with it, including the file name and the metadata
 property, nothing else in them. The name nods to a line from a British comedy
 series: a wink in the name only. No pictures or quotes, and no jokes in
 states, errors or logs. Decided by: owner.
+
+## Amendment 2027-01-01 (#106)
+
+"Never replaces a built-in integration" stays true for the calendar
+component. Its **page** may be replaced, as an option that is off by default
+(ADR-0010): only the panel at `/calendar` changes, the component, its
+entities, triggers, actions and dialogs are not touched, the standard page
+stays reachable at a second address, and switching the option off puts the
+original panel back. Decided by: owner.
