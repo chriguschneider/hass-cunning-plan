@@ -65,6 +65,11 @@ class CunningPlanData:
     # The subentries this setup was built from; a change of the options
     # alone leaves them equal and needs no reload.
     subentries: dict[str, Any] = field(default_factory=dict)
+    # Set while a reload is under way or another part reloads by itself
+    # (``cunning_plan/type/save``): the update listener leaves it then. Home
+    # Assistant starts the listener eagerly with every single change, so a
+    # message that changes several subentries would reload once per change.
+    reloading: bool = False
 
     @property
     def auto_done_types(self) -> frozenset[str]:
@@ -181,11 +186,16 @@ async def _async_update_listener(
 ) -> None:
     """Reload the entry so changed types and calendars take effect.
 
-    A change of the options alone applies at once, without a reload.
+    A change of the options alone applies at once, without a reload. Several
+    changes in a row reload the entry once.
     """
-    if _subentries_snapshot(entry) == entry.runtime_data.subentries:
+    data: CunningPlanData | None = getattr(entry, "runtime_data", None)
+    if data is None or data.reloading:
+        return
+    if _subentries_snapshot(entry) == data.subentries:
         await _async_sync_panel(hass, entry)
         return
+    data.reloading = True
     await hass.config_entries.async_reload(entry.entry_id)
 
 

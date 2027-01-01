@@ -59,6 +59,14 @@ SETTINGS_ACCESS_ADMIN = "admin"
 SETTINGS_ACCESS_EVERYONE = "everyone"
 SETTINGS_ACCESS = [SETTINGS_ACCESS_ADMIN, SETTINGS_ACCESS_EVERYONE]
 
+# Order and looks of all calendars on the page (ADR-0010): an ordered list of
+# {CONF_ID, CONF_SHOWN} and, for foreign calendars, the optional CONF_PERSON,
+# CONF_COLOR, CONF_ICON and CONF_NAME. CONF_ID is the entity registry id, the
+# entity id only where the entity has no registry entry.
+CONF_CALENDARS = "calendars"
+CONF_ID = "id"
+CONF_SHOWN = "shown"
+
 ATTR_REVISION = "revision"
 
 # hass.data key of the loaded calendar entities by entity id, for the actions.
