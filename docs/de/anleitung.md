@@ -155,8 +155,11 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   Tag auf einmal. Jeder Termin ist ein Block in der Farbe seiner Terminart;
   überlappende Termine teilen sich die Spalte, eine Nacht erscheint in
   beiden Tagen, ganztägige Termine stehen in einer Zeile darüber, und eine
-  Linie zeigt die aktuelle Zeit. Antippen eines Tageskopfs öffnet die
-  Tagesansicht. Mit einer Leiste (mehrere Kalender) ist das Raster höher und
+  Linie zeigt die aktuelle Zeit. Ein ganztägiger Termin über zwei Tage oder
+  mehr ist ein Balken über seine Tage, mit den Bildern und dem Titel am
+  Anfang und einem Pfeil, wo er vor oder nach den gezeigten Tagen
+  weitergeht; Balken, die sich nicht berühren, teilen sich eine Zeile.
+  Antippen eines Tageskopfs öffnet die Tagesansicht. Mit einer Leiste (mehrere Kalender) ist das Raster höher und
   scrollt in der Karte, neben der Leiste 48 px pro Stunde mit 15 sichtbaren
   Stunden, sonst 34 px mit 14 Stunden: Es öffnet bei 06:00 und bleibt danach
   dort, wohin du gescrollt hast, auch in einer anderen Ansicht oder Periode.

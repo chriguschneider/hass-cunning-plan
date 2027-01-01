@@ -202,7 +202,10 @@ The card has five views, switched with the buttons above the events
 - **Week**: a time grid of seven days from 0 to 24 h, the whole day at
   once. Each event is a block in its type's color; overlapping events share
   the column, a night is drawn in both days, all-day events sit in a row
-  above, and a line marks the current time. Tapping a day's header opens
+  above, and a line marks the current time. An all-day event over two days
+  or more is one bar across its days, with the pictures and the title at its
+  start and an arrow where it goes on before or after the shown days; bars
+  that do not touch share a line. Tapping a day's header opens
   the day view. With a panel (several calendars) the grid is higher and
   scrolls inside the card, beside the panel 48 px an hour with 15 hours
   visible, otherwise 34 px with 14 hours: it opens at 06:00 and then stays

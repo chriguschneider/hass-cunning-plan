@@ -1226,35 +1226,69 @@ export function isMultiDay(event) {
 const dayIndex = (first, day) => Math.round((utcDate(day) - utcDate(first)) / (24 * 60 * MINUTE_MS));
 
 /**
+ * `events` (all-day ones that touch `days`) laid into lanes above the days, in
+ * the order of `compare`: each is cut to the days (`from` its first column,
+ * `span` the number of columns) and takes the first lane (`lane`) that is free
+ * in all of its columns. `lanes` is how many rows that needs.
+ */
+function layBars(days, events, compare) {
+  const first = days[0];
+  const after = addDays(days[days.length - 1], 1);
+  const items = events
+    .filter((e) => e.startDay < after && e.endDay > first)
+    .map((event) => {
+      const from = event.startDay < first ? 0 : dayIndex(first, event.startDay);
+      const to = event.endDay > after ? days.length : dayIndex(first, event.endDay);
+      return {
+        event,
+        from,
+        span: to - from,
+        continuesBefore: event.startDay < first,
+        continuesAfter: event.endDay > after,
+      };
+    })
+    .sort(compare);
+  const taken = [];
+  const bars = items.map(({ event, from, span, continuesBefore, continuesAfter }) => {
+    const free = (lane) => lane.every((other) => other.from >= from + span || other.from + other.span <= from);
+    let lane = taken.findIndex(free);
+    if (lane < 0) lane = taken.push([]) - 1;
+    taken[lane].push({ from, span });
+    return { event, from, span, lane, continuesBefore, continuesAfter };
+  });
+  return { bars, lanes: taken.length };
+}
+
+const byStart = (a, b) =>
+  a.event.startDay.localeCompare(b.event.startDay) ||
+  b.event.endDay.localeCompare(a.event.endDay) ||
+  compareEvents(a.event, b.event);
+
+const longestFirst = (a, b) => b.span - a.span || a.from - b.from || compareEvents(a.event, b.event);
+
+/**
  * The bars of one week (seven day keys): every event over several days that
- * touches it, cut to the week. `from` is its first column, `span` the number
- * of columns, `lane` the row it lies in; bars at once lie below each other.
- * `lanes` is how many rows the week needs; all its days keep that room.
+ * touches it, bars at once below each other. All days of the week keep the
+ * room of `lanes` rows.
  */
 export function monthBars(week, events) {
-  const first = week[0];
-  const after = addDays(week[week.length - 1], 1);
-  const items = events
-    .filter((e) => isMultiDay(e) && e.startDay < after && e.endDay > first)
-    .sort((a, b) => a.startDay.localeCompare(b.startDay) || b.endDay.localeCompare(a.endDay) || compareEvents(a, b));
-  // The first free column of each lane.
-  const free = [];
-  const bars = items.map((event) => {
-    const from = event.startDay < first ? 0 : dayIndex(first, event.startDay);
-    const to = event.endDay > after ? week.length : dayIndex(first, event.endDay);
-    let lane = free.findIndex((column) => column <= from);
-    if (lane < 0) lane = free.push(0) - 1;
-    free[lane] = to;
-    return {
-      event,
-      from,
-      span: to - from,
-      lane,
-      continuesBefore: event.startDay < first,
-      continuesAfter: event.endDay > after,
-    };
-  });
-  return { bars, lanes: free.length };
+  return layBars(week, events.filter(isMultiDay), byStart);
+}
+
+/**
+ * The all-day row of a grid of several days (issue #103): one bar for every
+ * event over several days, and the events of one day in the same lanes, the
+ * longest placed first. Listed day by day, from the top. Null without a bar,
+ * and for one day: the row then stacks the events in its columns.
+ */
+export function allDayBars(days, events) {
+  if (days.length < 2) return null;
+  const first = days[0];
+  const after = addDays(days[days.length - 1], 1);
+  const shown = events.filter((e) => e.allDay && e.startDay < after && e.endDay > first);
+  if (!shown.some(isMultiDay)) return null;
+  const { bars, lanes } = layBars(days, shown, longestFirst);
+  return { bars: bars.sort((a, b) => a.from - b.from || a.lane - b.lane), lanes };
 }
 
 /**
@@ -1877,6 +1911,51 @@ export function renderGridBlock(doc, view, content, times) {
   return node;
 }
 
+// The bands of a bar lie on top of each other: side by side, each person
+// would seem to have only some of its days.
+const BAR_BAND_ANGLE = 180;
+
+/** The first to the last day of an all-day event, in words. */
+function dayRangeText(event, ctx) {
+  const format = dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${format.format(utcDate(event.startDay))} – ${format.format(utcDate(addDays(event.endDay, -1)))}`;
+}
+
+/**
+ * An all-day event over several days as one bar across its days: the pictures,
+ * then the title; an arrow on a side where it goes on outside the days shown.
+ * Its label names the whole range of dates.
+ */
+function renderBar(doc, view, bar, ctx) {
+  const node = el(doc, 'div', 'chip allday-bar');
+  markEvent(node, view);
+  paint(node, view, BAR_BAND_ANGLE);
+  const label = `${dayRangeText(bar.event, ctx)} · ${eventLabel(view)}`;
+  node.setAttribute('title', label);
+  node.setAttribute('aria-label', label);
+  const arrow = (side, icon) => {
+    node.setAttribute(`data-continues-${side}`, '');
+    const mark = el(doc, 'ha-icon', 'bar-arrow');
+    mark.setAttribute('icon', icon);
+    node.appendChild(mark);
+  };
+  if (bar.continuesBefore) arrow('before', 'mdi:chevron-left');
+  if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
+    const state = el(doc, 'ha-icon', 'block-state');
+    state.setAttribute('icon', view.stateIcon);
+    node.appendChild(state);
+  }
+  if (view.people?.length) node.appendChild(renderPeople(doc, view.people));
+  else {
+    const icon = el(doc, 'ha-icon', 'block-icon');
+    icon.setAttribute('icon', view.icon);
+    node.appendChild(icon);
+  }
+  node.appendChild(el(doc, 'span', 'block-title', view.title));
+  if (bar.continuesAfter) arrow('after', 'mdi:chevron-right');
+  return node;
+}
+
 const percent = (minutes) => `${(minutes / DAY_MINUTES) * 100}%`;
 
 function dayHead(doc, day, ctx, period) {
@@ -1909,16 +1988,38 @@ export function renderTimeGrid(doc, period, events, ctx) {
 
   const allDay = period.days.map((day) => allDayOn(events, day));
   if (allDay.some((list) => list.length)) {
+    const laid = allDayBars(period.days, events);
     const row = el(doc, 'div', 'grid-row grid-allday');
     row.style.gridTemplateColumns = columns;
     const label = el(doc, 'ha-icon', 'axis-head allday-icon');
     label.setAttribute('icon', 'mdi:calendar-blank');
     label.setAttribute('title', t(ctx.lang, 'all_day'));
     row.appendChild(label);
-    for (const list of allDay) {
-      const cell = el(doc, 'div', 'allday-cell');
-      for (const event of list) cell.appendChild(renderBlock(doc, eventView(event, ctx), 'chip'));
-      row.appendChild(cell);
+    if (!laid) {
+      for (const list of allDay) {
+        const cell = el(doc, 'div', 'allday-cell');
+        for (const event of list) cell.appendChild(renderBlock(doc, eventView(event, ctx), 'chip'));
+        row.appendChild(cell);
+      }
+    } else {
+      // The cells only draw the lines between the days; the events lie across them.
+      row.className += ' lanes';
+      const rows = `1 / span ${laid.lanes}`;
+      label.style.gridRow = rows;
+      label.style.gridColumn = '1';
+      period.days.forEach((day, i) => {
+        const cell = el(doc, 'div', 'allday-cell');
+        cell.style.gridRow = rows;
+        cell.style.gridColumn = `${i + 2}`;
+        row.appendChild(cell);
+      });
+      for (const bar of laid.bars) {
+        const view = eventView(bar.event, ctx);
+        const node = isMultiDay(bar.event) ? renderBar(doc, view, bar, ctx) : renderBlock(doc, view, 'chip');
+        node.style.gridRow = `${bar.lane + 1}`;
+        node.style.gridColumn = `${bar.from + 2} / span ${bar.span}`;
+        row.appendChild(node);
+      }
     }
     grid.appendChild(row);
   }
@@ -2015,9 +2116,9 @@ const solidLayer = (color) => `linear-gradient(${color}, ${color})`;
  * around a tint of it on the card's background. CSS gives the border and the
  * clipping (`[data-fill="outline"]`); here are the two background layers.
  */
-export function outlineBackground(colors) {
+export function outlineBackground(colors, angle) {
   const tints = colors.map((color) => `color-mix(in srgb, ${color} ${OUTLINE_TINT}, var(--card-background-color, #fff))`);
-  const layer = (list) => (list.length > 1 ? bandBackground(list) : solidLayer(list[0]));
+  const layer = (list) => (list.length > 1 ? bandBackground(list, angle) : solidLayer(list[0]));
   return `${layer(tints)}, ${layer(colors)}`;
 }
 
@@ -2026,18 +2127,18 @@ export function outlineBackground(colors) {
  * happened, else an outline with the theme's text color. `data-fill` names
  * which, for the stylesheet and for tests.
  */
-function paint(node, view) {
+function paint(node, view, angle) {
   const bands = view.bands?.length > 1 ? view.bands : null;
   const color = view.color || 'var(--primary-color)';
   node.setAttribute('data-fill', view.filled ? 'filled' : 'outline');
   if (!view.filled) {
-    node.style.backgroundImage = outlineBackground(bands ?? [color]);
+    node.style.backgroundImage = outlineBackground(bands ?? [color], angle);
     return;
   }
   node.style.backgroundColor = color;
   node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
   if (bands) {
-    node.style.backgroundImage = bandBackground(bands);
+    node.style.backgroundImage = bandBackground(bands, angle);
     const text = bandText(bands);
     node.style.color = text.color;
     if (text.halo) node.setAttribute('data-halo', '');
@@ -5119,6 +5220,20 @@ export const STYLES = `
   .block[data-compact][data-people] .people { position: static; flex: 0 1 auto; min-width: 0; }
   .block[data-compact][data-people] .avatar { width: 12px; height: 12px; font-size: 8px; --mdc-icon-size: 8px; }
   .chip { min-height: 18px; align-items: center; }
+  /* A bar over several days (issue #103): the events lie in lanes across the columns. */
+  .grid-allday.lanes { row-gap: 1px; padding: 1px 0; }
+  .grid-allday.lanes .allday-cell { padding: 0; margin: -1px 0; }
+  .grid-allday.lanes .chip { margin: 0 1px 0 2px; }
+  .chip.allday-bar { gap: 4px; padding: 1px 4px; }
+  .allday-bar .block-title { font-weight: 500; }
+  .allday-bar .people { gap: 0; }
+  .allday-bar .avatar + .avatar { margin-left: -4px; }
+  .bar-arrow { --mdc-icon-size: 16px; flex: none; margin: 0 -4px; }
+  .allday-bar .bar-arrow:last-child { margin-left: auto; }
+  .grid-allday.lanes .chip[data-continues-before] { margin-left: 0; border-left-width: 0;
+    border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .grid-allday.lanes .chip[data-continues-after] { margin-right: 0; border-right-width: 0;
+    border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .block-icon, .block-state { --mdc-icon-size: 12px; flex: none; }
   .block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -5423,8 +5538,10 @@ export const STYLES = `
   :host(.look-bubble) .month-span { border-radius: var(--cp-block-radius); }
   :host(.look-bubble) .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
   :host(.look-bubble) .block[data-continues-after] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-  :host(.look-bubble) .month-span[data-continues-before] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-  :host(.look-bubble) .month-span[data-continues-after] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  :host(.look-bubble) .month-span[data-continues-before], :host(.look-bubble) .allday-bar[data-continues-before] {
+    border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  :host(.look-bubble) .month-span[data-continues-after], :host(.look-bubble) .allday-bar[data-continues-after] {
+    border-top-right-radius: 0; border-bottom-right-radius: 0; }
   :host(.look-bubble) .col-head.today .date, :host(.look-bubble) .day-number { border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .month-day.chosen { box-shadow: inset 0 0 0 2px var(--primary-color);
     border-radius: var(--cp-block-radius); }
