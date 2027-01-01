@@ -113,6 +113,10 @@ import {
   STYLES,
   TOOLBAR_BUTTON_PX,
   TOOLBAR_GAP_PX,
+  TOOLBAR_TIGHT_PX,
+  isTight,
+  toolbarLayout,
+  viewButtonContent,
   switchAnchor,
   viewLabel,
   CALENDAR_PALETTE,
@@ -836,6 +840,15 @@ describe('periods', () => {
     expect(turn).toContain('2026');
     expect(turn).toContain('2027');
   });
+
+  it('leaves out the year when asked, for a very narrow card (#97)', () => {
+    const noYear = { year: false };
+    expect(periodTitle(viewPeriod('month', '2027-01-13'), EN, noYear)).toBe('January');
+    expect(periodTitle(viewPeriod('month', '2027-01-13'), DE, noYear)).toBe('Januar');
+    const week = periodTitle(viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }), EN, noYear);
+    expect(week).toMatch(/^11\s*[–-]\s*17 Jan$/);
+    expect(periodTitle(viewPeriod('day', '2027-01-11'), EN, noYear)).toMatch(/^Mon,? 11 January$/);
+  });
 });
 
 describe('week a clock change', () => {
@@ -1335,6 +1348,54 @@ describe('days view', () => {
     expect(STYLES).toMatch(/\.toolbar \{ display: flex; flex-wrap: wrap;/);
     expect(STYLES).toContain(`min-width: ${TOOLBAR_BUTTON_PX}px`);
     expect(STYLES).toContain(`.view-buttons, .nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; }`);
+  });
+
+  describe('with a panel (#97)', () => {
+    const order = ['day', 'days', 'week', 'month', 'list'];
+    const words = (lang, views, count) => views.map((view) => viewButtonContent(lang, view, count, true).text);
+
+    it('names the views in words, in the order of views and with days_count', () => {
+      expect(words('en', order, 3)).toEqual(['Day', '3 days', 'Week', 'Month', 'List']);
+      expect(words('de', order, 3)).toEqual(['Tag', '3 Tage', 'Woche', 'Monat', 'Liste']);
+      expect(words('en', ['list', 'days', 'month'], 5)).toEqual(['List', '5 days', 'Month']);
+      expect(words('de', ['week', 'days'], 7)).toEqual(['Woche', '7 Tage']);
+      for (const view of order) expect(viewButtonContent('en', view, 3, true).icon).toBeNull();
+    });
+
+    it('keeps the icons and the number without a panel', () => {
+      expect(order.map((view) => viewButtonContent('en', view, 4, false))).toEqual([
+        { text: '', icon: 'mdi:calendar-today' },
+        { text: '4', icon: null },
+        { text: '', icon: 'mdi:calendar-week' },
+        { text: '', icon: 'mdi:calendar-month' },
+        { text: '', icon: 'mdi:format-list-bulleted' },
+      ]);
+    });
+
+    it('orders the toolbar: title, navigation, views at the side; only views when narrow', () => {
+      expect(toolbarLayout('wide')).toEqual({ parts: ['period', 'nav', 'views'], words: true });
+      expect(toolbarLayout('narrow')).toEqual({ parts: ['views'], words: true });
+      // One calendar or `panel: off`: the toolbar from before.
+      expect(toolbarLayout('off')).toEqual({ parts: ['period', 'views', 'nav'], words: false });
+    });
+
+    it('is tight below 350 px, never when the width is unknown', () => {
+      expect(TOOLBAR_TIGHT_PX).toBe(350);
+      expect(isTight(349)).toBe(true);
+      expect(isTight(320)).toBe(true);
+      expect(isTight(350)).toBe(false);
+      expect(isTight(0)).toBe(false);
+      expect(isTight(undefined)).toBe(false);
+    });
+
+    it('scrolls the views sideways without a scroll bar when narrow, the title larger at the side', () => {
+      expect(STYLES).toMatch(/\.layout\.narrow \.view-buttons \{ flex-wrap: nowrap; max-width: 100%; overflow-x: auto;\s+scrollbar-width: none; \}/);
+      expect(STYLES).toContain('.layout.narrow .view-buttons::-webkit-scrollbar { display: none; }');
+      expect(STYLES).toMatch(/\.layout\.wide \.period \{[^}]*font-size: 1\.5em/);
+      expect(STYLES).toContain('.layout.wide .view-buttons { margin-left: auto; }');
+      // The title gives way in the first row, the buttons keep their size.
+      expect(STYLES).toMatch(/\.panel-head \.panel-toggle \{ flex: 1 1 auto; min-width: 0;/);
+    });
   });
 });
 
@@ -2958,7 +3019,7 @@ describe('panel: rendering', () => {
     const [next] = byClass(closed, 'next');
     expect(next.className).toBe('next compact');
     expect(next.textContent).toBe('Next, in 2 h 15 minFootball');
-    // "Add event" stays in the card's own row below.
+    // "Add event" is the round + of the first row, not a button below.
     expect(byClass(closed, 'panel-add')).toEqual([]);
     expect(byClass(closed, 'panel-today')).toEqual([]);
 
@@ -2967,6 +3028,44 @@ describe('panel: rendering', () => {
     expect(byClass(open, 'panel-more')[0].hidden).toBe(false);
     expect(byClass(open, 'mini-day')).toHaveLength(35);
     expect(byClass(open, 'calendar-switch')).toHaveLength(4);
+  });
+
+  it('has title, previous, Today, next and + in the narrow first row (#97)', () => {
+    const panel = renderPanel(fakeDocument(), model({ layout: 'narrow' }), ctx);
+    const [head] = byClass(panel, 'panel-head');
+    // First child of the panel: the keyboard reaches it first, as it is seen.
+    expect(panel.children[0]).toBe(head);
+    expect(head.children[0].className).toBe('panel-toggle');
+    const buttons = byClass(head, 'nav-button');
+    expect(
+      buttons.map((n) => [n.tagName, n.attributes.type, n.attributes['data-action'], n.attributes['aria-label'] ?? n.text]),
+    ).toEqual([
+      ['button', 'button', 'previous', 'Previous'],
+      ['button', 'button', 'today', 'Today'],
+      ['button', 'button', 'next', 'Next'],
+      ['button', 'button', 'add', 'Add event'],
+    ]);
+    const [plus] = byClass(head, 'panel-plus');
+    expect(plus.children[0].attributes.icon).toBe('mdi:plus');
+    // Every one has its own name for the focus after a redraw.
+    expect(buttons.map((n) => n.attributes['data-focus'])).toEqual(['previous', 'today', 'next', 'add']);
+
+    const de = renderPanel(fakeDocument(), model({ layout: 'narrow' }), { ...ctx, ...DE });
+    expect(byClass(de, 'nav-button').map((n) => n.attributes['aria-label'] ?? n.text)).toEqual([
+      'Zurück',
+      'Heute',
+      'Weiter',
+      'Termin hinzufügen',
+    ]);
+  });
+
+  it('shows the + only to those who may add events, and never when wide', () => {
+    const narrow = renderPanel(fakeDocument(), model({ layout: 'narrow', canAdd: false }), ctx);
+    expect(byClass(narrow, 'panel-plus')).toEqual([]);
+    expect(byClass(narrow, 'nav-button')).toHaveLength(3);
+    const wide = renderPanel(fakeDocument(), model(), ctx);
+    expect(byClass(wide, 'panel-head')).toEqual([]);
+    expect(byClass(wide, 'nav-button')).toEqual([]);
   });
 
   it('says it is loading before the events arrive and writes names as text only', () => {
@@ -4121,6 +4220,28 @@ describe('month: lines, bars and a chosen day', () => {
     CunningPlanCard.prototype._panelClick.call(card, { target: target({ 'data-day': '2027-01-13' }) });
     expect(opened).toEqual([4]);
     expect(navigated).toEqual([['day', '2027-01-13']]);
+  });
+
+  it('steps, goes to today and adds from the narrow first row (#97)', () => {
+    const calls = [];
+    const card = {
+      _view: 'week',
+      _config: { views: [...VIEWS] },
+      _step: (direction) => calls.push(['step', direction]),
+      _navigate: (view, day) => calls.push(['navigate', view, day]),
+      _openQuick: () => calls.push(['quick']),
+    };
+    const button = (action) => {
+      const node = {
+        getAttribute: (name) => (name === 'data-action' ? action : null),
+        closest: (selector) => (selector === '.nav-button' || selector === `[data-action="${action}"]` ? node : null),
+      };
+      return node;
+    };
+    for (const action of ['previous', 'next', 'today', 'add']) {
+      CunningPlanCard.prototype._panelClick.call(card, { target: button(action) });
+    }
+    expect(calls).toEqual([['step', -1], ['step', 1], ['navigate', 'week', null], ['quick']]);
   });
 
   it('shows the chosen day below the month with the rows of the list', () => {

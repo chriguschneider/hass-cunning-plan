@@ -278,11 +278,20 @@ switched off disappears from every view, also from merged events; the
 choice is kept until the page is reloaded, nothing is stored.
 
 - From a card width of 900 px the panel is a column on the left, with
-  today's date on top and "Add event" at the bottom.
-- In a narrower card it is a row above the calendar: the pictures (tap one
-  to switch that calendar off or on) and the next event. Tapping the name
-  of the shown period opens the small month and the full list of switches,
-  tapping it again closes it.
+  today's date on top and "Add event" at the bottom. Beside it one row: the
+  shown period in large type, "Previous", "Today", "Next" and at the right
+  edge the views in words (Day, 3 days, Week, Month, List, in the order of
+  `views`); if they do not fit, the views go to a second row.
+- In a narrower card the first row holds the name of the shown period,
+  "Previous", "Today", "Next" and a round **+** that does what "Add event"
+  does (shown to those who may add events; there is no "Add event" button
+  below the calendar then). Below it the pictures (tap one to switch that
+  calendar off or on) and the next event, then the views in words, which
+  scroll sideways in a very narrow card. Tapping the name of the shown
+  period opens the small month and the full list of switches, tapping it
+  again closes it. Below 350 px the name leaves out the year.
+
+A card with one calendar or `panel: off` keeps its toolbar with icons.
 
 The width of the card decides, not the screen's, and it follows a change
 at once.
