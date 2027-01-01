@@ -275,6 +275,7 @@ async def test_settings_default(
     await _loaded(hass, config_entry)
     client = await _client(hass, hass_ws_client)
     assert await _settings_of(client) == {
+        "page": True,
         "first_tab": "calendar",
         "settings_access": "admin",
         "sidebar_title": "",
@@ -333,6 +334,7 @@ async def test_an_administrator_saves_both(
     response = await _save(hass, client, first_tab="today", settings_access="everyone")
     assert response["success"], response
     assert response["result"] == {
+        "page": True,
         "first_tab": "today",
         "settings_access": "everyone",
         "sidebar_title": "",
