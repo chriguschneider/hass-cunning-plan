@@ -146,11 +146,15 @@ Seite der Integration an und allen anderen den Kalender.
 
 Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 ändern dürfen (siehe unten), und hat eine eigene Adresse,
-`/cunning_plan/setup`. Auf einem breiten Bildschirm zeigt er Kästen; auf dem
-Telefon eine Liste der Bereiche, jeder mit Symbol, Name, einer grauen Zeile
-über das Eingestellte und einem Pfeil. Ein Tipp öffnet den Bereich auf der
-ganzen Seite, unter dem Kopf, mit einem Pfeil zurück und dem Namen des
-Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es fünf Bereiche:
+`/cunning_plan/setup`. Er beginnt in jeder Breite mit einer **Übersicht**:
+dem Kasten **Bereiche**, eine Zeile pro Bereich mit Symbol, Name, einer grauen
+Zeile über das Eingestellte und einem Pfeil, und dem Kasten **Diese Seite** mit
+einer Zeile pro Einstellung. Ein Tipp öffnet den Bereich als eigene Seite unter
+dem Kopf, mit einem Pfeil zurück und dem Namen des Bereichs; „Zurück“ des
+Browsers führt zur Übersicht. Die Adressen sind `/setup` und `/setup/overview`
+für die Übersicht und `/setup/types`, `/setup/calendars`, `/setup/links`,
+`/setup/routine` und `/setup/name` für die Seiten (das alte `/setup/page` zeigt
+die Übersicht). Die Bereiche:
 
 - **Terminarten**: die Überschrift, „Art hinzufügen“ (mit Rand und Plus) und
   eine Zeile pro Art: ihr Symbol in Weiss auf einem runden Abzeichen in ihrer
@@ -200,8 +204,9 @@ Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es fünf Bereich
   und „Zeigen“ mit `cunning_plan/settings/calendars`. Einen Kalender, den du
   nicht steuern darfst, siehst du, kannst ihn aber nicht bearbeiten. Das
   Löschen eines Kalenders bleibt auf der Seite der Integration.
-- **Mit anderen Kalendern verknüpft**: liest die nächsten 30 Tage aller
-  Kalender, wenn der Bereich geöffnet wird (nicht früher), und zeigt zweierlei.
+- **Verknüpfte Termine**: liest die nächsten 30 Tage aller Kalender, wenn die
+  Übersicht oder diese Seite gezeigt wird (einmal für beide, nicht für die
+  anderen Seiten), und zeigt zweierlei.
   Oben, wenn es etwas zu fragen gibt, ein Kasten in der Farbe für Hinweise
   (Orange zu 20 %) mit einem Ausrufezeichen neben der Überschrift **Derselbe
   Termin?** und immer einer Frage, bei mehreren „1 von 3“: ein Termin von uns
@@ -227,16 +232,41 @@ Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es fünf Bereich
   in einer Zeile zusammen.“ Eine Zeile pro Typ mit seinem Symbol auf einem
   runden Abzeichen in seiner Farbe, seinem Namen und einem Schalter. Ein
   Schalter bewegt sich sofort und springt mit der Meldung des Servers zurück,
-  wenn dieser ablehnt. Nach einer Änderung lädt die Integration neu; der
+  wenn dieser ablehnt; danach steht „Gespeichert“. Nach einer Änderung lädt die Integration neu; der
   Reiter behält seinen Inhalt und wartet, bis die Kalender zurück sind.
-- **Seite**: „Öffnet mit“ Kalender oder Heute; „Wer die Einstellungen ändern
-  darf“: nur Administratoren oder Alle (alle, die Termine ändern dürfen), was
-  nur ein Administrator ändern kann (für andere wird die Wahl gezeigt, ist
-  aber ausgegraut); „Name in der Seitenleiste“, leer heisst „Kalender“,
-  gespeichert beim Verlassen des Feldes oder mit Enter; die Seitenleiste
-  ändert sich sofort und die Seite kommt an derselben Stelle zurück.
-  Administratoren haben ausserdem einen Link zur Seite der Integration für
-  das, was nur dort geht: Seitenleiste, Löschen, Import.
+
+Die Zeilen der Übersicht: „6 Arten, davon 2 Alltag“; „7 Kalender für 4
+Personen, 1 nicht angezeigt“ (Teile mit 0 entfallen); „2 verknüpft, 2 Fragen
+offen“ oder „Keine verknüpften Termine“ (bis die Termine gelesen sind: „Gleiche
+Termine in mehreren Kalendern“); und die Namen der Arten mit Alltag, „Schule
+und Schlafen“, oder „Keine“.
+
+**Diese Seite** hat diese Zeilen, in dieser Reihenfolge; jede wirkt sofort und
+wird von „Gespeichert“ unter dem Kasten gefolgt, eine Ablehnung von ihrem
+Grund:
+
+- **In der Seitenleiste zeigen** (Schalter; ist er aus, sagt ein Hinweis, dass
+  die Seite unter `/cunning_plan` bleibt und dass es den Schalter auch in Home
+  Assistant gibt).
+- **Name in der Seitenleiste**: der Name oder „Kalender“ und ein Pfeil zu einem
+  eigenen Formular. Vor **Speichern** wird nichts gespeichert; Speichern geht
+  zurück zur Übersicht und speichert dann; leer heisst „Kalender“ in der
+  Sprache jedes Benutzers. Abbrechen und der Pfeil zurück fragen, bevor sie
+  einen geänderten Namen verwerfen.
+- **Den Standardkalender ersetzen** (Schalter, nur mit eingeschalteter
+  Seitenleiste). Die Seite öffnet sich unter `/calendar`; der bisherige bleibt
+  unter `/cunning-plan-standard`. Wird dies oder die Seitenleiste
+  ausgeschaltet, während die Seite unter `/calendar` offen ist, geht sie zuerst
+  nach `/cunning_plan/setup`.
+- **Öffnet mit** Kalender oder Heute.
+- **Wer die Einstellungen ändern darf**: Admins oder Alle (alle, die Termine
+  ändern dürfen).
+- **Mehr in Home Assistant** (nur Administratoren): die Seite der Integration,
+  zum Löschen und Importieren.
+- **Ich verstehe keinen Humor**, immer zuletzt.
+
+Seitenleiste, Ersetzen und „Wer“ kann nur ein Administrator ändern; für andere
+werden sie gezeigt, sind aber ausgegraut.
 
 Der Server entscheidet über die Rechte; wird dir das Recht entzogen, während
 der Reiter offen ist, sagt das der nächste Speichervorgang und der Reiter
