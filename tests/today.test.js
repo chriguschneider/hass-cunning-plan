@@ -550,7 +550,11 @@ describe('element', () => {
 // --- Needs you (issue #113) ------------------------------------------------
 
 const CONTROLLED = Object.fromEntries(Object.entries(CALENDARS).map(([id, value]) => [id, { ...value, control: true }]));
-const NEEDS_TYPES = { ...TYPES, sleep: { key: 'sleep', name: 'Sleep', icon: 'mdi:sleep', auto_done: true } };
+const NEEDS_TYPES = {
+  ...TYPES,
+  sleep: { key: 'sleep', name: 'Sleep', icon: 'mdi:sleep', auto_done: true },
+  school: { key: 'school', name: 'School', icon: 'mdi:school', daily_routine: true },
+};
 
 function needs(events, { calendars = CONTROLLED, ...options } = {}) {
   return todayModel({
@@ -599,6 +603,15 @@ describe('Needs you', () => {
     const some = { ...CONTROLLED, 'calendar.mia': { ...CALENDARS['calendar.mia'], control: false } };
     expect(needs(overdue(), { calendars: some }).needs.map((row) => row.title)).toEqual(['Library']);
     expect(needs(overdue(), { calendars: CALENDARS }).needs).toEqual([]);
+  });
+
+  it('leaves daily routine out of the list and the number', () => {
+    const events = [
+      ...overdue(),
+      timed('calendar.sam', 'School', '2027-01-12T08:00', '2027-01-12T12:00', { event_type: 'school' }),
+    ];
+    const m = needs(events);
+    expect(m.needs.map((row) => row.title)).toEqual(['Football', 'Library']);
   });
 
   it('does not change what the rest of the tab shows', () => {
@@ -683,6 +696,45 @@ describe('Needs you, drawn', () => {
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ entity: 'calendar.sam', day: '2027-01-12' }));
     byClass(byClass(out, 'answers')[1], 'button')[1].fire('click');
     expect(answer).toHaveBeenCalledWith(expect.objectContaining({ title: 'Library' }), 'skip');
+  });
+
+  function many(count) {
+    return Array.from({ length: count }, (_, i) =>
+      timed('calendar.sam', `Lesson ${i}`, `2027-01-12T${String(8 + i).padStart(2, '0')}:00`, `2027-01-12T${String(8 + i).padStart(2, '0')}:30`, {
+        event_type: 'library',
+      }),
+    );
+  }
+
+  it('shows the newest five and a button with six or more, all after a tap, none with five', () => {
+    const six = needs(many(6));
+    const out = render(six);
+    expect(byClass(out, 'need')).toHaveLength(5);
+    expect(byClass(out, 'count')[0].textContent).toBe('6');
+    const more = byClass(out, 'more');
+    expect(more).toHaveLength(1);
+    expect(more[0].textContent).toBe('Show all 6');
+    expect(byClass(out, 'need')[0].textContent).toContain('Lesson 5');
+    const toggle = vi.fn();
+    byClass(render(six, { toggle }), 'more')[0].fire('click');
+    expect(toggle).toHaveBeenCalled();
+    const open = render(six, { expanded: true });
+    expect(byClass(open, 'need')).toHaveLength(6);
+    expect(byClass(open, 'more')[0].textContent).toBe('Show less');
+    expect(byClass(render(needs(many(5))), 'more')).toHaveLength(0);
+    expect(todayText('de', 'needs_all').replace('{count}', '12')).toBe('Alle 12 anzeigen');
+    expect(todayText('de', 'needs_less')).toBe('Weniger anzeigen');
+  });
+
+  it('puts symbol and title in one line and heading and number in one element', () => {
+    const out = render(needs(overdue()));
+    const line = byClass(out, 'title-line')[0];
+    expect(line.children[0].tagName).toBe('ha-icon');
+    expect(line.children[1].className).toContain('cut');
+    const head = byClass(out, 'top')[0];
+    const first = head.children[0];
+    expect(first.children.map((node) => node.tagName)).toEqual(['h2', 'span']);
+    expect(first.children[1].className).toBe('count');
   });
 
   it('shows the message of a failed call on its row', () => {
