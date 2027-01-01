@@ -156,13 +156,18 @@ async def test_switched_off_and_on_again(
 ) -> None:
     await _setup(hass, config_entry)
     data = config_entry.runtime_data
+    seen = _watch_panels(hass)
     with patch.object(hass.config_entries, "async_reload") as reload:
         await _set_options(hass, config_entry, sidebar=False, sidebar_title="")
-        assert _panel(hass) is None
+        # Off, the page stays at its address, only out of the sidebar (#194).
+        assert _panel(hass).show_in_sidebar is False
+        assert _panel(hass).config == panel_config(hass)
         await _set_options(hass, config_entry, sidebar=True, sidebar_title="")
-        assert _panel(hass) is not None
+        assert _panel(hass).show_in_sidebar is True
     reload.assert_not_called()
     assert config_entry.runtime_data is data
+    # Updated in place, never removed and added: an open page stays open.
+    assert seen and all(seen)
 
 
 async def test_switched_off_stays_off_after_a_reload(
@@ -170,9 +175,45 @@ async def test_switched_off_stays_off_after_a_reload(
 ) -> None:
     await _setup(hass, config_entry)
     await _set_options(hass, config_entry, sidebar=False)
+    panel = _panel(hass)
+    seen = _watch_panels(hass)
     assert await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
+    assert _panel(hass) is panel
+    assert panel.show_in_sidebar is False
+    assert seen == []
+
+
+async def test_switched_off_from_the_start(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Cunning Plan", data={}, options={"sidebar": False}
+    )
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+    assert _panel(hass).show_in_sidebar is False
+    assert _panel(hass).config == panel_config(hass)
+
+
+async def test_switched_off_gone_after_disabling_and_removing(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=False)
+    assert await hass.config_entries.async_set_disabled_by(
+        config_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
     assert _panel(hass) is None
+    assert icons_url(hass) not in _our_modules(hass)
+
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
+    await hass.async_block_till_done()
+    assert _panel(hass).show_in_sidebar is False
+
+    await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _panel(hass) is None
+    assert _our_modules(hass) == []
 
 
 async def test_gone_after_disabling(
@@ -263,14 +304,15 @@ async def test_icon_set_gone_after_disabling_and_removing(
     assert _our_modules(hass) == []
 
 
-async def test_icon_set_follows_the_sidebar_option(
+async def test_icon_set_stays_with_the_panel_while_off(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:
     await _setup(hass, config_entry)
+    # The panel stays with the sidebar off, and so does its symbol.
     await _set_options(hass, config_entry, sidebar=False, sidebar_title="")
-    assert icons_url(hass) not in _our_modules(hass)
+    assert _our_modules(hass).count(icons_url(hass)) == 1
     await _set_options(hass, config_entry, sidebar=True, sidebar_title="")
-    assert icons_url(hass) in _our_modules(hass)
+    assert _our_modules(hass).count(icons_url(hass)) == 1
 
     # A new name keeps the symbol.
     await _set_options(hass, config_entry, sidebar=True, sidebar_title=CUSTOM_NAME)
@@ -560,11 +602,62 @@ async def test_sidebar_off_puts_the_standard_back(
     _, original = await _standard(hass)
     await _setup(hass, config_entry)
     await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    data = config_entry.runtime_data
+    seen = _watch_panels(hass)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        await _set_options(hass, config_entry, sidebar=False, replace_calendar=True)
+        _assert_standard(hass, original)
+        # The page stays at its address, out of the sidebar.
+        assert _panel(hass).show_in_sidebar is False
+        # The stored switch comes back into effect with the sidebar.
+        await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+        _assert_replaced(hass, original)
+    reload.assert_not_called()
+    assert config_entry.runtime_data is data
+    assert seen and all(seen)
+
+    # The switch has no effect while the page is off, also over a reload.
     await _set_options(hass, config_entry, sidebar=False, replace_calendar=True)
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    _assert_standard(hass, original)
+    assert _panel(hass).show_in_sidebar is False
+    assert config_entry.options["replace_calendar"] is True
+
+
+async def test_sidebar_off_and_replace_from_the_start(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Cunning Plan",
+        data={},
+        options={"sidebar": False, "replace_calendar": True},
+    )
+    entry.add_to_hass(hass)
+    _, original = await _standard(hass)
+    await _setup(hass, entry)
+    _assert_standard(hass, original)
+    assert _panel(hass).show_in_sidebar is False
+    # Switched on at runtime, the stored replacement takes effect.
+    await _set_options(hass, entry, sidebar=True, replace_calendar=True)
+    _assert_replaced(hass, original)
+
+
+async def test_sidebar_off_then_disabled_and_removed(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    await _set_options(hass, config_entry, sidebar=False, replace_calendar=True)
+    assert await hass.config_entries.async_set_disabled_by(
+        config_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
     _assert_standard(hass, original)
     assert _panel(hass) is None
-    # The switch has no effect while the page is off.
-    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
+    await hass.async_block_till_done()
+    await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
     _assert_standard(hass, original)
     assert _panel(hass) is None

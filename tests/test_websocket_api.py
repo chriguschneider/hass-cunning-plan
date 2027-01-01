@@ -279,6 +279,8 @@ async def test_settings_default(
         "settings_access": "admin",
         "sidebar_title": "",
         "no_humor": False,
+        "sidebar": True,
+        "replace_calendar": False,
         "can_edit": True,
         "can_edit_access": True,
     }
@@ -334,6 +336,8 @@ async def test_an_administrator_saves_both(
         "settings_access": "everyone",
         "sidebar_title": "",
         "no_humor": False,
+        "sidebar": True,
+        "replace_calendar": False,
         "can_edit": True,
         "can_edit_access": True,
     }
@@ -525,7 +529,77 @@ async def test_saving_does_not_reload_and_keeps_sidebar(
     reload.assert_not_called()
     assert config_entry.runtime_data is data
     assert config_entry.options["sidebar"] is False
-    assert "cunning_plan" not in hass.data.get("frontend_panels", {})
+    # Off, the page stays at its address, out of the sidebar (#194).
+    assert hass.data["frontend_panels"]["cunning_plan"].show_in_sidebar is False
+
+
+async def test_an_administrator_saves_sidebar_and_replace(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    await _loaded(hass, config_entry)
+    data = config_entry.runtime_data
+    panels = hass.data["frontend_panels"]
+    client = await _client(hass, hass_ws_client)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        response = await _save(hass, client, sidebar=False, replace_calendar=True)
+        assert response["success"], response
+        assert response["result"]["sidebar"] is False
+        assert response["result"]["replace_calendar"] is True
+        assert panels["cunning_plan"].show_in_sidebar is False
+        assert panels["calendar"].component_name == "calendar"
+
+        response = await _save(hass, client, sidebar=True)
+        assert response["success"], response
+        # The stored replacement takes effect with the sidebar.
+        assert panels["calendar"].component_name == "custom"
+        assert panels["cunning_plan"].show_in_sidebar is False
+    reload.assert_not_called()
+    assert config_entry.runtime_data is data
+    assert config_entry.options["sidebar"] is True
+    assert config_entry.options["replace_calendar"] is True
+    settings = await _settings_of(client)
+    assert settings["sidebar"] is True
+    assert settings["replace_calendar"] is True
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"sidebar": False},
+        {"replace_calendar": True},
+        {"first_tab": "today", "sidebar": True},
+        {"first_tab": "today", "replace_calendar": False},
+    ],
+)
+async def test_sidebar_and_replace_are_for_administrators_only(
+    hass: HomeAssistant,
+    hass_ws_client,
+    user_who_controls: MockUser,
+    config_entry: MockConfigEntry,
+    values: dict[str, Any],
+) -> None:
+    hass.config_entries.async_update_entry(
+        config_entry, options={"settings_access": "everyone"}
+    )
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client, user_who_controls)
+    # Even the values they have already, and the rest of the message with it.
+    _refused(await _save(hass, client, **values))
+    assert dict(config_entry.options) == {"settings_access": "everyone"}
+    settings = await _settings_of(client)
+    assert settings["sidebar"] is True
+    assert settings["replace_calendar"] is False
+
+
+@pytest.mark.parametrize("key", ["sidebar", "replace_calendar"])
+async def test_sidebar_and_replace_must_be_booleans(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry, key: str
+) -> None:
+    await _loaded(hass, config_entry)
+    response = await _save(hass, await _client(hass, hass_ws_client), **{key: "yes"})
+    assert not response["success"]
+    assert response["error"]["code"] == "invalid_format"
+    assert dict(config_entry.options) == {}
 
 
 async def test_the_options_dialog_keeps_the_page_settings(

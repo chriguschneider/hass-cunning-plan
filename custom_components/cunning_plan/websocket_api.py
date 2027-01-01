@@ -39,11 +39,15 @@ from .const import (
     CONF_OPTIONS,
     CONF_PERSON,
     CONF_PRESENCE,
+    CONF_REPLACE_CALENDAR,
     CONF_SETTINGS_ACCESS,
     CONF_SHOWN,
+    CONF_SIDEBAR,
     CONF_SIDEBAR_TITLE,
     CONF_TYPES,
     DATA_ENTITIES,
+    DEFAULT_REPLACE_CALENDAR,
+    DEFAULT_SIDEBAR,
     DOMAIN,
     FIELD_KINDS,
     FIRST_TABS,
@@ -75,6 +79,10 @@ ERR_UNKNOWN_PERSON = "unknown_person"
 _COLOR = vol.All(str, vol.Match(r"^#[0-9a-fA-F]{6}$"))
 
 _LOOKS = (CONF_PERSON, CONF_COLOR, CONF_ICON, CONF_NAME)
+
+# Settings only an administrator may send, whatever settings_access says:
+# who may change settings, and the sidebar and /calendar of every user (#194).
+_ADMIN_ONLY_SETTINGS = (CONF_SETTINGS_ACCESS, CONF_SIDEBAR, CONF_REPLACE_CALENDAR)
 
 
 @callback
@@ -130,7 +138,11 @@ def _settings(hass: HomeAssistant, entry: ConfigEntry, user: User) -> dict[str, 
         CONF_SETTINGS_ACCESS: _choice(options, CONF_SETTINGS_ACCESS, SETTINGS_ACCESS),
         CONF_SIDEBAR_TITLE: _sidebar_title(options),
         CONF_NO_HUMOR: options.get(CONF_NO_HUMOR) is True,
-        "can_edit": may_edit_settings(hass, entry, user),
+        CONF_SIDEBAR: bool(options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)),
+        CONF_REPLACE_CALENDAR: bool(
+            options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR)
+        ),
+        "can_edit":may_edit_settings(hass, entry, user),
         # Who may change settings is itself for administrators only.
         "can_edit_access": user.is_admin,
     }
@@ -410,6 +422,8 @@ def ws_settings_calendars(
         vol.Optional(CONF_SETTINGS_ACCESS): vol.In(SETTINGS_ACCESS),
         vol.Optional(CONF_SIDEBAR_TITLE): str,
         vol.Optional(CONF_NO_HUMOR): bool,
+        vol.Optional(CONF_SIDEBAR): bool,
+        vol.Optional(CONF_REPLACE_CALENDAR): bool,
     }
 )
 @callback
@@ -431,14 +445,20 @@ def ws_settings_save(
         return
     user = connection.user
     if not may_edit_settings(hass, entry, user) or (
-        CONF_SETTINGS_ACCESS in msg and not user.is_admin
+        not user.is_admin and any(key in msg for key in _ADMIN_ONLY_SETTINGS)
     ):
         connection.send_error(
             msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
         )
         return
     options = dict(entry.options)
-    for key in (CONF_FIRST_TAB, CONF_SETTINGS_ACCESS, CONF_NO_HUMOR):
+    for key in (
+        CONF_FIRST_TAB,
+        CONF_SETTINGS_ACCESS,
+        CONF_NO_HUMOR,
+        CONF_SIDEBAR,
+        CONF_REPLACE_CALENDAR,
+    ):
         if key in msg:
             options[key] = msg[key]
     if CONF_SIDEBAR_TITLE in msg:

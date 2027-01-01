@@ -21,7 +21,7 @@
           "replace_calendar": "Replace the standard calendar"
         },
         "data_description": {
-          "sidebar": "Adds the calendar page to the sidebar for every user.",
+          "sidebar": "Shows the calendar page in the sidebar of every user. Off, the page stays at /cunning_plan.",
           "sidebar_title": "Leave empty for \"Calendar\" in each user's language.",
           "replace_calendar": "The page takes the place of Calendar in the sidebar and opens at /calendar. The standard calendar stays at /cunning-plan-standard. Has no effect while \"Show in the sidebar\" is off."
         }
