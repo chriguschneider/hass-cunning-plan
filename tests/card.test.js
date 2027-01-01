@@ -5,10 +5,14 @@ import {
   addButtons,
   cardHeader,
   pageClasses,
+  pageLoadErrors,
   pageMode,
+  PAGE_CHANGED_EVENT,
   PAGE_STORAGE_KEY,
   pageHiddenCalendars,
   readPageState,
+  rememberedCalendars,
+  renderLoadErrors,
   writePageState,
   axisHourText,
   CARD_DEFAULTS,
@@ -5539,6 +5543,31 @@ describe('page mode (issue #107)', () => {
       expect(readOnly.card.canAdd).toBe(false);
     });
 
+    it('tells the page when it is covered or may add, and a dashboard never (#111)', async () => {
+      const { card, release } = pageCard();
+      await release();
+      const sent = [];
+      card.dispatchEvent = (ev) => sent.push(ev.type);
+      card._tellPage();
+      expect(sent).toEqual([PAGE_CHANGED_EVENT]);
+      expect(PAGE_CHANGED_EVENT).toBe('cunning-plan-page-changed');
+      // Nothing changed: nothing sent.
+      card._tellPage();
+      expect(sent).toHaveLength(1);
+      card._opened = { index: 0 };
+      expect(card.covering).toBe(true);
+      card._tellPage();
+      expect(sent).toHaveLength(2);
+      card._opened = null;
+      card._quick = {};
+      card._tellPage();
+      expect(sent).toHaveLength(2);
+      card._quick = null;
+      card.page = null;
+      card._tellPage();
+      expect(sent).toHaveLength(2);
+    });
+
     it('openNew waits until the events are loaded', async () => {
       const { card, release } = pageCard();
       const done = card.openNew();
@@ -5609,6 +5638,140 @@ describe('page mode (issue #107)', () => {
   });
 });
 
+describe('calendars a page cannot load (issue #111)', () => {
+  const SAM = 'calendar.sam';
+  const MINUTE = 60000;
+  const ctx = { lang: 'en', locale: 'en', timeZone: TZ, hour12: false, now: new Date('2027-01-12T10:00:00Z') };
+  const names = { [ALEX]: { name: 'Alex' }, [SAM]: { name: 'Sam' } };
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const texts = (node) => node.children.map((child) => child.textContent);
+
+  it('says nothing about a short outage while the events are still shown', () => {
+    const failed = new Map([[ALEX, 1000]]);
+    const loaded = new Map([[ALEX, 500]]);
+    expect(pageLoadErrors(failed, loaded, 1000 + MINUTE - 1)).toBeNull();
+    expect(pageLoadErrors(failed, loaded, 1000 + MINUTE)).toEqual({ entities: [ALEX], asOf: 500 });
+    // Nothing to show: said at once.
+    expect(pageLoadErrors(failed, new Map(), 1000)).toEqual({ entities: [ALEX], asOf: null });
+  });
+
+  it('is one line however many there are, in English and German', () => {
+    const at = { ...ctx, calendars: names };
+    const line = renderLoadErrors(fakeDocument(), { entities: [ALEX, SAM], asOf: null }, at);
+    expect(texts(line)).toEqual(['Could not load 2 calendars: Alex, Sam']);
+    expect(line.attributes.title).toBe('Could not load 2 calendars: Alex, Sam');
+    const asOf = +new Date('2027-01-12T09:30:00Z');
+    const one = renderLoadErrors(fakeDocument(), { entities: [ALEX], asOf }, { ...at, lang: 'de', locale: 'de' });
+    expect(texts(one)[0]).toBe('Alex konnte nicht geladen werden.');
+    expect(texts(one)[1]).toMatch(/^Stand \d\d:30$/);
+    const yesterday = renderLoadErrors(fakeDocument(), { entities: [ALEX], asOf: asOf - 24 * 60 * MINUTE }, at);
+    expect(texts(yesterday)[1]).toMatch(/^As of Mon/);
+    expect(STYLES).toMatch(/\.load-errors \{[^}]*white-space: nowrap;/);
+    expect(STYLES).toMatch(/\.load-errors-text \{[^}]*text-overflow: ellipsis;/);
+  });
+
+  describe('in the card', () => {
+    const event = (entity) => ({
+      summary: `Event of ${entity}`,
+      uid: entity,
+      start: { dateTime: '2027-01-12T10:00:00Z' },
+      end: { dateTime: '2027-01-12T11:00:00Z' },
+    });
+    const setup = async ({ page = { narrow: false } } = {}) => {
+      const server = { down: new Set(), early: false };
+      const card = new CunningPlanCard();
+      card._render = vi.fn();
+      card.page = page;
+      card.setConfig({ entities: [ALEX, SAM], default_view: 'week' });
+      card.hass = {
+        config: { time_zone: TZ },
+        locale: { language: 'en', time_zone: 'server' },
+        states: {},
+        callWS: async () =>
+          server.early
+            ? { types: {}, calendars: {} }
+            : { types: TYPES, calendars: { [ALEX]: { control: true } }, entry_id: 'one', settings: { can_edit: true } },
+        callApi: async (method, path) => {
+          const entity = [ALEX, SAM].find((id) => path.includes(id));
+          if (server.down.has(entity)) throw new Error('down');
+          return [event(entity)];
+        },
+      };
+      await flush();
+      return { card, server };
+    };
+    const shown = (card) => card._events.map((e) => e.entity);
+
+    it('keeps the events of a calendar that fails, also several times', async () => {
+      const { card, server } = await setup();
+      server.down.add(ALEX);
+      await card._load();
+      await card._load();
+      expect(shown(card)).toEqual([ALEX, SAM]);
+      expect(card._events.map((e) => e.index)).toEqual([0, 1]);
+      expect(pageLoadErrors(card._failed, card._loadedAt)).toBeNull();
+      // Another period has nothing to keep.
+      card._navigate('week', '2026-06-01');
+      await flush();
+      expect(shown(card)).toEqual([SAM]);
+      expect(pageLoadErrors(card._failed, card._loadedAt)).toEqual({ entities: [ALEX], asOf: null });
+      server.down.clear();
+      await card._load();
+      expect(card._failed.size).toBe(0);
+    });
+
+    it('asks again with each tick as long as one fails', async () => {
+      const { card, server } = await setup();
+      card._load = vi.fn();
+      card._tick();
+      expect(card._load).not.toHaveBeenCalled();
+      card._failed.set(ALEX, Date.now());
+      card._tick();
+      expect(card._load).toHaveBeenCalledTimes(1);
+      expect(server.down.size).toBe(0);
+    });
+
+    it('keeps types, calendars and the rights to add and to create a type while the integration reloads', async () => {
+      const { card, server } = await setup();
+      server.early = true;
+      await card._load();
+      expect(card._types).toBe(TYPES);
+      expect(card.canAdd).toBe(true);
+      expect(card._quickContext().canEdit).toBe(true);
+      expect(card._notReady).toBe(true);
+      server.early = false;
+      await card._load();
+      expect(card._notReady).toBe(false);
+    });
+
+    it('keeps the other events when a calendar leaves or comes back', async () => {
+      const { card } = await setup();
+      card._load = vi.fn();
+      card._scrolled = true;
+      card.setConfig({ entities: [SAM], default_view: 'week' });
+      expect(shown(card)).toEqual([SAM]);
+      expect(card._events[0].index).toBe(0);
+      expect(card._scrolled).toBe(true);
+      expect(card._loadedAt.has(ALEX)).toBe(false);
+      expect(card._load).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a card on a dashboard as it was', async () => {
+      const { card, server } = await setup({ page: null });
+      server.down.add(ALEX);
+      server.early = true;
+      await card._load();
+      expect(shown(card)).toEqual([SAM]);
+      expect(card._errors).toEqual([ALEX]);
+      expect(card.canAdd).toBe(false);
+      card.setConfig({ entities: [SAM] });
+      expect(card._events).toBeNull();
+    });
+  });
+});
+
 describe('what a page remembers on the device (issue #108)', () => {
   const memory = (initial = null) => {
     const data = new Map(initial === null ? [] : [[PAGE_STORAGE_KEY, initial]]);
@@ -5661,6 +5824,12 @@ describe('what a page remembers on the device (issue #108)', () => {
     expect(readPageState(null)).toEqual({ view: null, hidden: [] });
     expect(writePageState({ view: 'day', hidden: new Set() }, [ALEX], null)).toBe(false);
     expect(pageHiddenCalendars(broken)).toEqual(new Set());
+  });
+
+  it('remembers a switched-off calendar the page leaves out only for now', () => {
+    const hass = { states: { [BOB]: { state: 'unavailable' } }, entities: { 'calendar.archive': {} } };
+    const hidden = new Set([BOB, 'calendar.archive', 'calendar.deleted']);
+    expect(rememberedCalendars([ALEX], hidden, hass)).toEqual([ALEX, BOB, 'calendar.archive']);
   });
 
   it('drops a calendar that no longer exists the next time it stores', () => {

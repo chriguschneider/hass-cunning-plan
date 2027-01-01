@@ -249,7 +249,9 @@ def _our_panel(hass: HomeAssistant) -> frontend.Panel | None:
 async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Show, rename or remove the page in the sidebar as the options say.
 
-    A new name never removes and adds the panel: an open page would be lost.
+    A new name never removes and adds the panel: an open page would go to the
+    default dashboard. With the update it keeps its address, but the frontend
+    builds it anew (docs/upstream.md).
     A name an administrator set with ``frontend/update_panel`` is kept apart
     by the frontend and keeps winning.
     """
@@ -261,7 +263,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Kept over a reload with the panel; only added when it is missing.
         _async_add_icons(hass)
         if panel.sidebar_title != title:
-            # panel_custom has no update; the same config keeps the page open.
+            # panel_custom has no update.
             frontend.async_register_built_in_panel(
                 hass,
                 component_name="custom",

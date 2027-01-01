@@ -351,7 +351,7 @@ async def test_a_new_name_updates_the_same_panel_without_a_gap(
     assert config_entry.runtime_data is data
     panel = _panel(hass)
     assert panel.sidebar_title == CUSTOM_NAME
-    # The same config keeps an open page (docs/upstream.md).
+    # Only the name changes (docs/upstream.md).
     assert panel.config == config
     assert seen and all(seen)
 

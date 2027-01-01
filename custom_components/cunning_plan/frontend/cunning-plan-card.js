@@ -76,6 +76,8 @@ export const TEXTS = {
     nothing: 'Nothing planned',
     no_entities: 'Choose one or more Cunning Plan calendars in the card editor.',
     load_error: 'Could not load {entity}.',
+    load_errors: 'Could not load {count} calendars: {names}',
+    as_of: 'As of {time}',
     loading: 'Loading…',
     form_unavailable: 'The form could not be loaded. Reload the page or try again.',
     try_again: 'Try again',
@@ -222,6 +224,8 @@ export const TEXTS = {
     nothing: 'Nichts geplant',
     no_entities: 'Wähle im Karteneditor einen oder mehrere Cunning-Plan-Kalender.',
     load_error: '{entity} konnte nicht geladen werden.',
+    load_errors: '{count} Kalender konnten nicht geladen werden: {names}',
+    as_of: 'Stand {time}',
     loading: 'Lädt…',
     form_unavailable: 'Das Formular konnte nicht geladen werden. Lade die Seite neu oder versuche es noch einmal.',
     try_again: 'Erneut versuchen',
@@ -3654,6 +3658,9 @@ export function fabState({ layout, canAdd, open }) {
 // The page in the sidebar sets `card.page`; a dashboard never does, so a
 // card on a dashboard stays as it was.
 
+/** Sent on a page when the card's `covering` or `canAdd` changed (#111). */
+export const PAGE_CHANGED_EVENT = 'cunning-plan-page-changed';
+
 /** `card.page` as the card keeps it: null (a dashboard) or `{ narrow }`. */
 export function pageMode(value) {
   if (!value || typeof value !== 'object') return null;
@@ -3716,6 +3723,60 @@ export function writePageState({ view, hidden }, known, storage = browserStorage
 /** The calendars switched off on this device, for the Today tab. */
 export function pageHiddenCalendars(storage = browserStorage()) {
   return new Set(readPageState(storage).hidden);
+}
+
+/**
+ * The calendars a page stores switched-off ones for: those it shows, and those
+ * it leaves out only for now, because they are unavailable or hidden. Only a
+ * calendar that is really gone is forgotten.
+ */
+export function rememberedCalendars(entities, hidden, hass) {
+  const exists = (id) => Boolean(hass?.states?.[id] || hass?.entities?.[id]);
+  return [...new Set([...entities, ...[...(hidden ?? [])].filter(exists)])];
+}
+
+// How long a page says nothing about a calendar whose events it still shows:
+// reloading an integration or restarting Home Assistant is over by then.
+export const LOAD_ERROR_DELAY_MS = MINUTE_MS;
+// A page asks again this long after an answer that came while our integration
+// was still loading.
+const NOT_READY_RETRY_MS = 3000;
+
+/**
+ * What a page says about calendars that could not be loaded, or null:
+ * `entities`, and `asOf` when the events of all of them are still shown, the
+ * oldest time they were loaded. `failed` maps a calendar to its first failure,
+ * `loadedAt` to when its shown events were loaded. A calendar without events
+ * to show is named at once.
+ */
+export function pageLoadErrors(failed, loadedAt, now = Date.now()) {
+  const entities = [...failed]
+    .filter(([entity, since]) => !loadedAt.has(entity) || now - since >= LOAD_ERROR_DELAY_MS)
+    .map(([entity]) => entity);
+  if (!entities.length) return null;
+  const kept = entities.every((entity) => loadedAt.has(entity));
+  return { entities, asOf: kept ? Math.min(...entities.map((entity) => loadedAt.get(entity))) : null };
+}
+
+/** The one line of a page for `errors` (pageLoadErrors), however many there are. */
+export function renderLoadErrors(doc, errors, ctx) {
+  const names = errors.entities.map((entity) => calendarName(entity, ctx));
+  const text =
+    names.length === 1
+      ? t(ctx.lang, 'load_error', { entity: names[0] })
+      : t(ctx.lang, 'load_errors', { count: names.length, names: names.join(', ') });
+  const line = el(doc, 'div', 'error load-errors');
+  line.setAttribute('role', 'status');
+  // Cut off when it does not fit; the whole text on hover.
+  line.setAttribute('title', text);
+  line.appendChild(el(doc, 'span', 'load-errors-text', text));
+  if (errors.asOf != null) {
+    const date = new Date(errors.asOf);
+    const today = dayKey(date, ctx.timeZone) === dayKey(ctx.now, ctx.timeZone);
+    const format = timeFormat(ctx, { ...(today ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit' });
+    line.appendChild(el(doc, 'span', 'load-errors-time', t(ctx.lang, 'as_of', { time: format.format(date) })));
+  }
+  return line;
 }
 
 /** The card's own title; the head of the page has one instead (#111). */
@@ -5339,6 +5400,9 @@ export const STYLES = `
   }
   .empty, .message { color: var(--secondary-text-color); padding: 8px 0; }
   .error { color: var(--error-color); padding: 4px 0; white-space: pre-line; }
+  .load-errors { display: flex; gap: 8px; font-size: 13px; line-height: 20px; white-space: nowrap; }
+  .load-errors-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .load-errors-time { flex: none; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   [data-progress="running"] .state { color: var(--primary-color); }
   [data-progress="overrun"] .state { color: var(--warning-color); font-weight: 500; }
   [data-progress="done"] .state { color: var(--success-color); }
@@ -5416,7 +5480,7 @@ export const STYLES = `
   .hour { position: absolute; right: 4px; transform: translateY(-50%); font-size: 0.9em; }
   .col { position: relative; min-width: 0; border-left: 1px solid var(--divider-color);
     background-image: repeating-linear-gradient(to bottom, var(--divider-color) 0 1px, transparent 1px calc(100% / 8)); }
-  .col.today { background-color: rgba(var(--rgb-primary-color, 3, 169, 244), 0.06); }
+  .col.today { background-color: color-mix(in srgb, var(--primary-color) 6%, transparent); }
   .block, .chip { display: flex; align-items: flex-start; gap: 2px; overflow: hidden; min-width: 0;
     border-radius: 4px; padding: 1px 2px; box-sizing: border-box; line-height: 1.3; }
   .block { position: absolute; margin-left: 1px; }
@@ -5592,7 +5656,7 @@ export const STYLES = `
   .mini-weekday { text-align: center; color: var(--secondary-text-color); font-size: 0.875em; }
   .panel .mini-day { height: 28px; text-align: center; border-radius: 0; }
   .panel .mini-day.other { color: var(--secondary-text-color); }
-  .panel .mini-day.in-period { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15); }
+  .panel .mini-day.in-period { background: color-mix(in srgb, var(--primary-color) 15%, transparent); }
   .panel .mini-day.today { background: var(--primary-color); color: var(--text-primary-color, #fff);
     border-radius: 14px; font-weight: 500; }
   .calendar-switches { display: flex; flex-direction: column; gap: 4px; padding-top: 8px;
@@ -5734,6 +5798,9 @@ export const STYLES = `
   :host(.page) .calendar-view > .grid.scroll { height: 100%; display: flex; flex-direction: column; }
   :host(.page) .grid.scroll > * { flex: none; }
   :host(.page) .grid.scroll > .grid-scroll { flex: 1 1 auto; min-height: 0; }
+  /* Room the page keeps free under its floating button (issue #111). */
+  :host(.page) .calendar-main > .timeline, :host(.page) .calendar-main > .calendar-view:not(:has(> .grid.scroll)),
+  :host(.page) .grid.scroll > .grid-scroll { padding-bottom: var(--cunning-plan-fab-space, 0px); }
   /* Wide: a thin border and rounded corners; narrow: the full width, no frame. */
   :host(.page:not(.page-narrow)) ha-card { border: 1px solid var(--divider-color);
     border-radius: var(--ha-card-border-radius, 12px); }
@@ -5836,12 +5903,37 @@ export class CunningPlanCard extends Base {
     if (!this._hidden) this._hidden = new Set();
     // So do the days whose daily routine is open in the list.
     if (!this._routinesOpen) this._routinesOpen = new Set();
-    this._events = null;
-    this._upcoming = null;
+    if (!this._keepEvents()) {
+      this._events = null;
+      this._upcoming = null;
+      this._scrolled = false;
+    }
     this._errors = [];
-    this._scrolled = false;
     this._restorePage();
     this._load();
+  }
+
+  /**
+   * On a page, a new config only means that calendars came or went: the events
+   * of the others stay, so nothing flickers and an opened event stays open.
+   */
+  _keepEvents() {
+    if (!this._page || !this._events) return false;
+    const still = new Set(this._config.entities);
+    const keep = (events) => events?.filter((event) => still.has(event.entity)) ?? null;
+    this._setEvents(keep(this._events));
+    this._upcoming = keep(this._upcoming);
+    for (const map of [this._failed, this._loadedAt]) {
+      for (const entity of [...(map?.keys() ?? [])]) if (!still.has(entity)) map.delete(entity);
+    }
+    return true;
+  }
+
+  _setEvents(events) {
+    this._events = events;
+    events.forEach((event, index) => {
+      event.index = index;
+    });
   }
 
   /** On a page, take the stored view and switched-off calendars once. */
@@ -5865,7 +5957,8 @@ export class CunningPlanCard extends Base {
   /** On a page, store the view and the switched-off calendars. */
   _storePage() {
     if (!this._page) return;
-    const known = (this._entries ?? []).map((entry) => entry.entity);
+    const shown = (this._entries ?? []).map((entry) => entry.entity);
+    const known = rememberedCalendars(shown, this._hidden, this._hass);
     writePageState({ view: this._view, hidden: this._hidden }, known);
   }
 
@@ -5896,6 +5989,7 @@ export class CunningPlanCard extends Base {
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    clearTimeout(this._retry);
     this._resizeObserver?.disconnect();
     this._unwatchConnection();
     this._stale = true;
@@ -5921,6 +6015,23 @@ export class CunningPlanCard extends Base {
   /** Whether the user may add events; the page shows its own button by it. */
   get canAdd() {
     return this._controllable().length > 0;
+  }
+
+  /** Whether a new or opened event, or a dialog, covers the card (issue #111). */
+  get covering() {
+    return Boolean(this._quick || this._opened || this._edit);
+  }
+
+  /**
+   * On a page, tell it when `covering` or `canAdd` changed: it hides its
+   * floating button and shows "New event" by them (issue #111).
+   */
+  _tellPage() {
+    if (!this._page) return;
+    const key = `${this.covering}|${this.canAdd}`;
+    if (key === this._pageToldKey) return;
+    this._pageToldKey = key;
+    this.dispatchEvent?.(new CustomEvent(PAGE_CHANGED_EVENT));
   }
 
   /** Open a new event, once the events are loaded. */
@@ -5982,6 +6093,9 @@ export class CunningPlanCard extends Base {
     if (this._window && this._today() !== this._window.today) {
       // Today moves; a period the user navigated to (`_anchor`) stays.
       this._scrolled = false;
+      this._load();
+    } else if (this._page && (this._failed?.size || this._notReady)) {
+      // Nothing may change in Home Assistant when a calendar works again.
       this._load();
     } else {
       this._render();
@@ -6100,32 +6214,77 @@ export class CunningPlanCard extends Base {
               hass.callApi('GET', `calendars/${entity}?${queryOf(ahead)}`).then(
                 (events) => ({ entity, events }),
                 // A calendar that cannot be read has no next event.
-                () => ({ entity, events: [] }),
+                () => ({ entity, events: [], error: true }),
               ),
             ),
           )
         : null,
     ]);
     if (seq !== this._seq) return;
-    this._types = setup.types ?? {};
-    this._calendars = setup.calendars ?? {};
-    this._canEdit = setup.settings?.can_edit === true;
-    this._entryId = setup.entry_id ?? null;
+    // While our integration reloads, the answer has no settings and lacks
+    // types and calendars: a page keeps what it has, also the right to create
+    // a type, and asks again.
+    const notReady = Boolean(this._page && !setup.settings);
+    if (!notReady || !Object.keys(this._calendars ?? {}).length) {
+      this._types = setup.types ?? {};
+      this._calendars = setup.calendars ?? {};
+      this._canEdit = setup.settings?.can_edit === true;
+      this._entryId = setup.entry_id ?? null;
+    }
+    this._retryWhenReady(notReady);
+    const kept = this._page ? this._keptCalendars(results, span) : new Set();
+    const before = { events: this._events, upcoming: this._upcoming };
     this._window = span;
     this._errors = results.filter((r) => r.error).map((r) => r.entity);
     const wanted = new Set(config.types);
-    const normalize = (list) =>
+    const normalize = (list, old) =>
       list
-        .flatMap((r) => (r.events ?? []).map((raw) => normalizeEvent(raw, r.entity, timeZone)))
+        .flatMap((r) =>
+          r.error && kept.has(r.entity)
+            ? (old ?? []).filter((event) => event.entity === r.entity)
+            : (r.events ?? []).map((raw) => normalizeEvent(raw, r.entity, timeZone)),
+        )
         .filter((event) => event && (!wanted.size || wanted.has(event.type)));
-    this._upcoming = upcoming ? normalize(upcoming) : null;
-    this._events = normalize(results);
-    this._events.forEach((event, index) => {
-      event.index = index;
-    });
+    this._upcoming = upcoming ? normalize(upcoming, before.upcoming) : null;
+    this._setEvents(normalize(results, before.events));
     this._loading = false;
     this._render();
     this._settle();
+  }
+
+  /**
+   * On a page, note which calendars failed since when. Returns those whose
+   * events of the same period are still there: they stay until the calendar
+   * can be read again, so a short outage changes nothing on the page.
+   */
+  _keptCalendars(results, span) {
+    const same = this._window?.firstDay === span.firstDay && this._window?.lastDay === span.lastDay;
+    this._failed ??= new Map();
+    this._loadedAt ??= new Map();
+    const now = Date.now();
+    for (const { entity, error } of results) {
+      if (!error) {
+        this._failed.delete(entity);
+        this._loadedAt.set(entity, now);
+      } else {
+        if (!this._failed.has(entity)) this._failed.set(entity, now);
+        if (!same) this._loadedAt.delete(entity);
+      }
+    }
+    return new Set(this._loadedAt.keys());
+  }
+
+  /** Once soon after an answer that came too early, then with each tick. */
+  _retryWhenReady(notReady) {
+    clearTimeout(this._retry);
+    this._notReady = notReady;
+    if (!notReady) this._retried = false;
+    else if (!this._retried && this.isConnected) {
+      this._retry = setTimeout(() => {
+        this._retried = true;
+        this._load();
+      }, NOT_READY_RETRY_MS);
+    }
   }
 
   /** The shown calendars the user may change. */
@@ -7263,13 +7422,16 @@ export class CunningPlanCard extends Base {
     this._fabBox.hidden = !fab.visible;
     // Room at the end, so that the last event can be scrolled out from under it.
     this.classList?.toggle('has-fab', fab.available);
+    this._tellPage();
     const messages = [];
     if (!this._config.entities.length) {
       messages.push(el(document, 'div', 'message', t(ctx.lang, 'no_entities')));
     } else if (!this._events) {
       messages.push(el(document, 'div', 'message', t(ctx.lang, 'loading')));
     }
-    for (const entity of this._errors ?? []) {
+    const loadErrors = page && this._failed?.size ? pageLoadErrors(this._failed, this._loadedAt) : null;
+    if (loadErrors) messages.push(renderLoadErrors(document, loadErrors, ctx));
+    for (const entity of page ? [] : (this._errors ?? [])) {
       messages.push(el(document, 'div', 'error', t(ctx.lang, 'load_error', { entity })));
     }
     // A new event whose link failed (#66) stays; the card says so until closed.

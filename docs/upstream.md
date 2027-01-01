@@ -104,6 +104,12 @@ There is no external service. The upstreams are Home Assistant core and the
   while our files under `/cunning_plan/frontend` are still served. The page
   gets `route` as `{"prefix": "/cunning_plan", "path": "/today"}`; a change of
   the path sets `route` again on the same element.
+- **Changing the address from the page** (*read:* `src/common/navigate.ts`
+  of the frontend): Home Assistant's own links call `history.pushState`
+  (`replaceState` with `replace`) and then fire `location-changed` on
+  `window` with `{ replace }`; the app answers by setting `route` again. The
+  page's tabs do the same (#111). `hass.themes.darkMode` says whether the
+  dark theme is shown (*read:* `src/types.ts`, `Themes`).
 - **Registering at run time** shows the menu item in open browsers at once.
   Registering an address twice raises `ValueError` ("Overwriting panel"),
   unless `update=True`. `panel_custom.async_register_panel` has no `update`.
@@ -111,11 +117,22 @@ There is no external service. The upstreams are Home Assistant core and the
 
   | On the server | Open page |
   |---|---|
-  | removed and added again in one go, no `await` between them, same config | stays, same element, `panel` is set again |
-  | `update=True` with the same config | stays, same element |
-  | `update=True` with another `config` or module URL | built anew, what was typed is lost |
+  | removed and added again in one go, no `await` between them, nothing changed | stays, same element, `panel` is set again |
+  | `update=True`, nothing changed | stays, same element |
+  | `update=True` with another title, `config` or module URL | same address, but built anew, what was typed is lost |
   | removed, added again a moment later (two commands in a row, or 300 ms) | goes to the user's default dashboard at once and **does not come back** |
   | removed | goes to the default dashboard, menu item gone |
+
+  The frontend compares the whole panel, title and icon included, and builds
+  the page anew on any difference (*read:* `partial-panel-resolver.ts`,
+  `_updateRoutes`, frontend 20261125.7; *measured* with a new title on
+  2027-01-01, Home Assistant 2026.12.4: a new element four times out of four).
+- **Colors inside a page:** the frontend works out `--rgb-primary-color`,
+  `--mdc-theme-primary`, `--ha-color-*-primary-*` and `--wa-color-brand-*` on
+  the document. An own `--primary-color` on the page does not reach them, and
+  `ha-button` takes its colors only from them, so the page sets them itself
+  (*read:* `ha-button.ts`, `semantic.globals.ts`; *measured* 2027-01-01,
+  frontend 20261125.7).
 
 - **Config entry:** in `async_unload_entry`, `entry.disabled_by` is already set
   when the entry is being disabled and `None` for a reload or a removal. On a

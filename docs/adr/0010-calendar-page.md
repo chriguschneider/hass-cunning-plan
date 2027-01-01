@@ -29,9 +29,10 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
 - **The name of the menu item is "Calendar"**, in the language of the user
   (the frontend's own panel name `calendar`). It can be renamed in the
   options of the integration (`sidebar_title`; empty means "Calendar"), and a
-  new name updates the registered panel in place with the same config. It is
-  told apart from the standard calendar by its own symbol (#139). The head of
-  the page keeps "Cunning Plan". Decided by: owner (#110).
+  new name updates the registered panel in place, without removing it. An open
+  page keeps its address, but the frontend builds it anew. It is told apart
+  from the standard calendar by its own symbol (#139). The head of the page
+  keeps "Cunning Plan". Decided by: owner (#110).
 - **The panel stays registered while the entry reloads.** Any moment without
   it throws an open page back to the user's default dashboard. It is removed
   only when switched off, disabled or removed. Nothing that changes in use
