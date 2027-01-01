@@ -1345,6 +1345,24 @@ function timeFormat(ctx, options) {
   return new Intl.DateTimeFormat(ctx.locale, { timeZone: ctx.timeZone, ...cycle, ...options });
 }
 
+/**
+ * The label of an hour on the axis, as a function of the hour 0 … 23. A 12
+ * hour format stays as the locale writes it ("3 AM"); a 24 hour format gives
+ * the two digits only, as some locales add a word ("03 Uhr" breaks in two
+ * lines on the narrow axis).
+ */
+export function axisHourText(ctx) {
+  const format = timeFormat({ ...ctx, timeZone: 'UTC' }, { hour: 'numeric' });
+  const cycle = format.resolvedOptions().hourCycle;
+  const twelve = cycle === 'h11' || cycle === 'h12';
+  return (hour) => {
+    const date = new Date(Date.UTC(2027, 0, 4, hour));
+    if (twelve) return format.format(date);
+    const part = format.formatToParts(date).find((p) => p.type === 'hour');
+    return part ? part.value.padStart(2, '0') : format.format(date);
+  };
+}
+
 /** "21:25 – 06:50", with the date at the end for events of a day or more. */
 export function formatRange(start, end, ctx) {
   const time = timeFormat(ctx, { hour: '2-digit', minute: '2-digit' });
@@ -1411,6 +1429,9 @@ export function isFilled(event, now, typeDef) {
   return state ? FILLED_STATES.has(state) : event.end <= now;
 }
 
+// States whose icon repeats what the round icon's outline or fill says.
+const ROUND_ICON_STATES = new Set(['planned', 'running', 'done']);
+
 /** Everything one row shows, as plain data. */
 export function eventView(event, ctx) {
   const members = membersOf(event);
@@ -1439,7 +1460,13 @@ export function eventView(event, ctx) {
     .filter((look, i, all) => look && all.indexOf(look) === i);
   const people = ctx.showCalendar
     ? looks.map((look) => {
-        const person = { name: look.name, picture: look.picture, initial: look.initial, icon: look.icon };
+        const person = {
+          name: look.name,
+          picture: look.picture,
+          initial: look.initial,
+          icon: look.icon,
+          color: look.color,
+        };
         // One skipped member of a merged event shows as a faded picture.
         if (skippedAmong && memberInfo.filter((i) => ctx.looks?.[i.member.entity] === look).every((i) => i.state === 'skipped')) {
           person.skipped = true;
@@ -1503,7 +1530,7 @@ function el(doc, tag, className, text) {
  * with a differing plan beside it, place or first field, the state and the
  * pictures. `aria-label` names everything, also what a narrow card hides.
  */
-export function renderEvent(doc, view) {
+export function renderEvent(doc, view, options = {}) {
   const row = el(doc, 'div', 'event');
   if (view.state) row.setAttribute('data-progress', view.state);
   if (view.openable) {
@@ -1534,9 +1561,13 @@ export function renderEvent(doc, view) {
 
   if (view.state) {
     const state = el(doc, 'span', 'state');
-    const stateIcon = el(doc, 'ha-icon', 'state-icon');
-    stateIcon.setAttribute('icon', view.stateIcon);
-    state.appendChild(stateIcon);
+    // `plainState` (the chosen day): the round icon already shows planned or
+    // happened, so the icon goes and the title keeps the room (issue #98).
+    if (!(options.plainState && ROUND_ICON_STATES.has(view.state))) {
+      const stateIcon = el(doc, 'ha-icon', 'state-icon');
+      stateIcon.setAttribute('icon', view.stateIcon);
+      state.appendChild(stateIcon);
+    }
     state.appendChild(el(doc, 'span', 'state-text', view.stateText));
     row.appendChild(state);
   }
@@ -1692,7 +1723,14 @@ function avatar(doc, person) {
   } else {
     node = el(doc, 'ha-icon', 'avatar calendar-icon');
     node.setAttribute('icon', person.icon);
+    // Without a person the calendar is a filled circle in its color (issue #98).
+    if (person.color) {
+      node.style.backgroundColor = person.color;
+      node.style.color = textColorOn(person.color) || '#ffffff';
+    }
   }
+  // The ring in the calendar's color; the panel's own rule makes it thicker.
+  if (person.color) node.style.setProperty?.('--calendar-color', person.color);
   return node;
 }
 
@@ -1885,10 +1923,10 @@ export function renderTimeGrid(doc, period, events, ctx) {
   body.style.gridTemplateColumns = columns;
   const axis = el(doc, 'div', 'axis');
   // The axis is wall-clock time: any day formatted in UTC gives its labels.
-  const hourFormat = timeFormat({ ...ctx, timeZone: 'UTC' }, { hour: 'numeric' });
+  const hourText = axisHourText(ctx);
   const every = scale ? GRID_LABEL_HOURS.scroll : GRID_LABEL_HOURS.fixed;
   for (let hour = every; hour < 24; hour += every) {
-    const label = el(doc, 'span', 'hour', hourFormat.format(new Date(Date.UTC(2027, 0, 4, hour))));
+    const label = el(doc, 'span', 'hour', hourText(hour));
     label.style.top = percent(hour * 60);
     axis.appendChild(label);
   }
@@ -2152,7 +2190,7 @@ export function renderDayPanel(doc, model, ctx) {
   panel.appendChild(head);
   const list = el(doc, 'div', 'day-panel-events');
   for (const event of group.events) {
-    const row = renderEvent(doc, eventView(event, ctx));
+    const row = renderEvent(doc, eventView(event, ctx), { plainState: true });
     if (event.index != null) row.setAttribute('data-focus', `event:${event.index}`);
     list.appendChild(row);
   }
@@ -2232,6 +2270,15 @@ export function panelCalendars(looks, hidden = new Set()) {
     }));
 }
 
+// Of two events under way at once, one that was reported goes first.
+function nextBefore(a, b, now) {
+  if (a.start <= now && b.start <= now) {
+    const reported = (event) => event.progress === 'running';
+    if (reported(a) !== reported(b)) return reported(a);
+  }
+  return compareEvents(a, b) < 0;
+}
+
 /**
  * The event running now or starting next within `days` days, or null. All-day
  * events, skipped and done ones do not count. `running` tells which of the two.
@@ -2242,7 +2289,7 @@ export function nextEvent(events, now, days = NEXT_DAYS) {
   for (const event of events) {
     if (event.allDay || event.progress === 'skipped' || event.progress === 'done') continue;
     if (event.end <= now || event.start.getTime() >= until) continue;
-    if (!best || compareEvents(event, best) < 0) best = event;
+    if (!best || nextBefore(event, best, now)) best = event;
   }
   return best && { event: best, running: best.start <= now };
 }
@@ -2399,8 +2446,8 @@ function renderNext(doc, next, ctx, compact) {
   if (!next) return box;
   const view = eventView(next.event, ctx);
   if (view.color) box.style.setProperty?.('--next-color', view.color);
-  // An outline until it runs.
-  if (next.running && !compact) {
+  // An outline until it is reported (the same rule as everywhere: isFilled).
+  if (next.running && view.filled && !compact) {
     box.setAttribute('data-running', '');
     box.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
   }
@@ -3003,7 +3050,10 @@ export function renderDetails(doc, model, ctx) {
   block.appendChild(icon);
   const heading = el(doc, 'div', 'details-heading');
   heading.appendChild(el(doc, 'span', 'details-name', model.title));
-  heading.appendChild(el(doc, 'span', 'details-when', `${model.date} · ${model.time}`));
+  // The range is one piece: it never breaks inside, it moves to the next line whole.
+  const when = el(doc, 'span', 'details-when', `${model.date} · `);
+  when.appendChild(el(doc, 'span', 'details-range', model.time));
+  heading.appendChild(when);
   if (model.calendar) heading.appendChild(el(doc, 'span', 'details-calendar', model.calendar));
   block.appendChild(heading);
   box.appendChild(block);
@@ -5047,14 +5097,15 @@ export const STYLES = `
   .people { display: inline-flex; gap: 1px; flex: none; overflow: hidden; }
   .avatar { width: 16px; height: 16px; border-radius: 50%; flex: none; object-fit: cover;
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-    font-size: 10px; line-height: 1; --mdc-icon-size: 12px;
+    font-size: 10px; line-height: 1; --mdc-icon-size: 10px;
+    border: 1.5px solid var(--calendar-color, transparent);
     background: var(--card-background-color, #fff); color: var(--primary-text-color); text-shadow: none; }
   .event > .people { align-self: center; }
   .event .avatar { width: 24px; height: 24px; font-size: 12px; --mdc-icon-size: 16px; }
   .block[data-people] .people { position: absolute; right: 1px; bottom: 1px; max-width: calc(100% - 2px); }
   .block[data-compact][data-people] { align-items: center; }
   .block[data-compact][data-people] .people { position: static; flex: 0 1 auto; min-width: 0; }
-  .block[data-compact][data-people] .avatar { width: 12px; height: 12px; font-size: 8px; }
+  .block[data-compact][data-people] .avatar { width: 12px; height: 12px; font-size: 8px; --mdc-icon-size: 8px; }
   .chip { min-height: 18px; align-items: center; }
   .block-icon, .block-state { --mdc-icon-size: 12px; flex: none; }
   .block-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5232,6 +5283,7 @@ export const STYLES = `
   .details-heading { display: flex; flex-direction: column; min-width: 0; }
   .details-name { font-size: 1.25em; font-weight: 500; }
   .details-when, .details-calendar { font-size: 0.875em; }
+  .details-range { white-space: nowrap; }
   .details-entry .value { white-space: pre-line; }
   .details-skipped { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .chip-skipped { flex: none; border-radius: 10px; padding: 0 8px; font-size: 0.875em;
@@ -5253,7 +5305,7 @@ export const STYLES = `
   .details a.link { color: var(--primary-color); }
   .details-people { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--divider-color);
     padding-top: 8px; }
-  .details .person-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px;
+  .details .person-toggle { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px;
     text-align: start; --mdc-icon-size: 20px; }
   .details .avatar { width: 32px; height: 32px; font-size: 14px; --mdc-icon-size: 20px;
     border: 2px solid var(--calendar-color, var(--divider-color)); }
@@ -5370,7 +5422,10 @@ export const STYLES = `
   :host(.look-bubble) .panel .calendar-switch { padding: 0 12px; border-radius: var(--cp-pill-radius);
     background: var(--cp-pill); }
   :host(.look-bubble) .panel .mini-day.in-period { background: var(--cp-pill); }
-  :host(.look-bubble) .panel .mini-day.today { border-radius: var(--cp-pill-radius); }
+  /* Today stays the primary color inside the shown period too (issue #98): it has to be at least as
+     specific as the in-period rule above, and come after it. */
+  :host(.look-bubble) .panel .mini-day.today, :host(.look-bubble) .panel .mini-day.in-period.today {
+    background: var(--primary-color); color: var(--text-primary-color, #fff); border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .details .details-action, :host(.look-bubble) .quick .quick-chip,
   :host(.look-bubble) .quick .quick-save, :host(.look-bubble) .quick .quick-more {
     border: none; border-radius: var(--cp-pill-radius); background: var(--cp-pill); }
@@ -5384,6 +5439,9 @@ export const STYLES = `
   :host(.look-bubble) .details-people { border-top: none; }
   :host(.look-bubble) .quick .quick-tile, :host(.look-bubble) .quick .quick-offer { border: none;
     border-radius: var(--cp-block-radius); background: var(--cp-pill); }
+  /* A chosen tile or offer keeps the primary color (issue #98); it comes after the rule above. */
+  :host(.look-bubble) .quick .quick-tile[aria-pressed="true"], :host(.look-bubble) .quick .quick-offer[aria-pressed="true"] {
+    background: var(--primary-color); color: var(--text-primary-color); }
   :host(.look-bubble) .quick-input { border: none; border-radius: var(--cp-block-radius); background: var(--cp-pill); }
   :host(.look-bubble) .chip-skipped { border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .sheet { border-radius: var(--cp-radius) var(--cp-radius) 0 0; background: var(--cp-background);
