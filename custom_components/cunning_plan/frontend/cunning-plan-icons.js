@@ -1,7 +1,7 @@
 // The symbol of Cunning Plan in Home Assistant's sidebar (ADR-0010, #139): an
 // icon set of its own, cunning_plan:cunning_plan. Loaded on every page of the
-// frontend, before the sidebar draws, so it only defines the set and imports
-// nothing.
+// frontend, before the sidebar draws, so it imports nothing. Besides the set
+// it sends the browser's hidden pages to the server once (#204).
 
 export const ICON_SET = 'cunning_plan';
 // repo-standard docs/icons/sidebar/cunning-plan.svg (tests/fixtures).
@@ -39,4 +39,46 @@ export function install(win) {
   return redrawEntry(win.document);
 }
 
+// Who sees the page (#204): while the server keeps no list of hidden pages
+// for this user, the sidebar uses the browser's own one. The server needs it
+// to take our entry out without bringing the others back.
+export const ENTRY_MESSAGE = 'cunning_plan/entry';
+export const SEND_TRIES = 20;
+export const SEND_WAIT_MS = 500;
+
+/** The browser's own hidden pages, `[]` when missing or not valid. */
+export function knownHidden(storage) {
+  try {
+    const value = JSON.parse(storage?.getItem?.('sidebarHiddenPanels') ?? '[]');
+    return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Send the browser's list once, as soon as the frontend has its connection;
+ * after `tries` attempts give up quietly. True once sent.
+ */
+export async function sendKnown(win, { tries = SEND_TRIES, wait = SEND_WAIT_MS, sleep = pause } = {}) {
+  const doc = win?.document;
+  if (!doc) return false;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const app = doc.querySelector?.('home-assistant')?.hass;
+    if (typeof app?.callWS === 'function') {
+      try {
+        await app.callWS({ type: ENTRY_MESSAGE, known: knownHidden(win.localStorage) });
+      } catch {
+        // An older server or none loaded: nothing to do.
+      }
+      return true;
+    }
+    if (attempt + 1 < tries) await sleep(wait);
+  }
+  return false;
+}
+
 install(globalThis);
+sendKnown(globalThis);

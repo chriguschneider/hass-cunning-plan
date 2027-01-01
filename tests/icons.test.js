@@ -6,7 +6,9 @@ import {
   ICON_SET,
   getIcon,
   install,
+  knownHidden,
   redrawEntry,
+  sendKnown,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-icons.js';
 
 const MODULE = 'custom_components/cunning_plan/frontend/cunning-plan-icons.js';
@@ -84,7 +86,8 @@ describe('the icon set', () => {
     expect(source).not.toMatch(/^\s*import\b/m);
     expect(source).not.toMatch(/\bimport\s*\(/);
     // Always the same symbol: no state, no badge, no change of the sidebar.
-    expect(source).not.toMatch(/hass\b|badge|appendChild|insertBefore|innerHTML/);
+    // (`hass` is read only to send the hidden pages, #204.)
+    expect(source).not.toMatch(/badge|appendChild|insertBefore|innerHTML|states\b/);
   });
 });
 
@@ -132,10 +135,60 @@ describe('an entry that is drawn already', () => {
 
   it('uses no timer and no observer', () => {
     const source = read(MODULE);
-    expect(source).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|Observer/);
+    // The only timer is the wait of sendKnown (#204).
+    expect(source.match(/setTimeout/g)).toHaveLength(1);
+    expect(source).not.toMatch(/setInterval|requestAnimationFrame|Observer/);
     const spy = vi.spyOn(globalThis, 'setTimeout');
     redrawEntry(sidebarIcon(haIcon().icon));
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+// The browser's own hidden pages for the server (#204).
+const storage = (value) => ({ getItem: (key) => (key === 'sidebarHiddenPanels' ? value : null) });
+const appWith = (hass) => ({ querySelector: (s) => (s === 'home-assistant' ? { hass } : null) });
+
+describe('the hidden pages of this browser', () => {
+  it('are read from localStorage, [] when missing or not valid', () => {
+    expect(knownHidden(storage('["energy","logbook"]'))).toEqual(['energy', 'logbook']);
+    expect(knownHidden(storage(null))).toEqual([]);
+    expect(knownHidden(storage('not json'))).toEqual([]);
+    expect(knownHidden(storage('{"a":1}'))).toEqual([]);
+    expect(knownHidden(storage('["energy",3]'))).toEqual(['energy']);
+    expect(knownHidden(undefined)).toEqual([]);
+    expect(knownHidden({ getItem: () => { throw new Error('denied'); } })).toEqual([]);
+  });
+
+  it('are sent once, as soon as the frontend is there', async () => {
+    const sent = [];
+    const hass = { callWS: async (msg) => sent.push(msg) };
+    let calls = 0;
+    const doc = { querySelector: (s) => (s === 'home-assistant' && ++calls > 2 ? { hass } : null) };
+    const sleep = vi.fn(async () => {});
+    const win = { document: doc, localStorage: storage('["energy"]') };
+    expect(await sendKnown(win, { sleep })).toBe(true);
+    expect(sent).toEqual([{ type: 'cunning_plan/entry', known: ['energy'] }]);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('send [] without a list, and ignore an error of the server', async () => {
+    const sent = [];
+    const hass = { callWS: async (msg) => { sent.push(msg); throw new Error('unknown_command'); } };
+    expect(await sendKnown({ document: appWith(hass) }, { sleep: async () => {} })).toBe(true);
+    expect(sent).toEqual([{ type: 'cunning_plan/entry', known: [] }]);
+  });
+
+  it('give up quietly after a few tries', async () => {
+    const sleep = vi.fn(async () => {});
+    expect(await sendKnown({ document: appWith(undefined) }, { tries: 3, sleep })).toBe(false);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('do nothing without a document, as in Node', async () => {
+    const sleep = vi.fn(async () => {});
+    expect(await sendKnown({}, { sleep })).toBe(false);
+    expect(await sendKnown(undefined, { sleep })).toBe(false);
+    expect(sleep).not.toHaveBeenCalled();
   });
 });
