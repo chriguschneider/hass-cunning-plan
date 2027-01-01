@@ -1481,6 +1481,88 @@ describe('form', () => {
     expect(formLabel({ name: 'repeat' }, EDIT, form)).toBe('Repeat');
   });
 
+  describe('presence (#85)', () => {
+    // sleep says home, nap says away, school says nothing.
+    const says = { sleep: 'home', nap: 'away', school: null };
+    const PTYPES = Object.fromEntries(
+      Object.entries(EDIT_TYPES).map(([key, def]) => [key, { ...def, presence: says[key] ?? null }]),
+    );
+    const PEDIT = { ...EDIT, types: PTYPES };
+    const item = (form, ctx = PEDIT) => formSchema(form, ctx).find((i) => i.name === 'presence');
+    const labels = (form, ctx = PEDIT) => item(form, ctx).selector.select.options.map((o) => o.label);
+    const pseries = event({ uid: 'u1', recurrence_id: '20270112T090000', rrule: 'FREQ=DAILY', presence: 'home' });
+
+    it('stands below the fields of the type, with four values and a label', () => {
+      const form = newForm(ALEX, PEDIT, NOW);
+      const names = formSchema(form, PEDIT).map((i) => i.name);
+      expect(names.indexOf('presence')).toBe(names.indexOf('field_quality') + 1);
+      expect(item(form).selector.select.options.map((o) => o.value)).toEqual(['inherit', 'away', 'home', 'none']);
+      expect(formLabel({ name: 'presence' }, PEDIT, form)).toBe('Presence');
+      expect(formLabel({ name: 'presence' }, { ...PEDIT, lang: 'de' }, form)).toBe('Anwesenheit');
+      expect(form.presence).toBe('inherit');
+    });
+
+    it('names what the type says in the first value', () => {
+      expect(labels({ ...newForm(ALEX, PEDIT, NOW), type: 'sleep' })).toEqual([
+        'As the type: At home',
+        'Away',
+        'At home',
+        'Nothing',
+      ]);
+      expect(labels({ type: 'nap' })[0]).toBe('As the type: Away');
+      expect(labels({ type: 'school' })[0]).toBe('As the type: nothing');
+      expect(labels({ type: 'sleep' }, { ...PEDIT, lang: 'de' })[0]).toBe('Wie die Terminart: Zu Hause');
+    });
+
+    it('changes the first value with the type and leaves an own choice alone', () => {
+      const before = newForm(ALEX, PEDIT, NOW);
+      const inherit = applyFormChange(before, { ...before, type: 'nap' }, PEDIT);
+      expect(inherit.presence).toBe('inherit');
+      expect(labels(inherit)[0]).toBe('As the type: Away');
+      const own = { ...before, presence: 'none' };
+      expect(applyFormChange(own, { ...own, type: 'nap' }, PEDIT).presence).toBe('none');
+    });
+
+    it('is left out for an integration without presence and for an untyped event', () => {
+      expect(formSchema(newForm(ALEX, EDIT, NOW), EDIT).map((i) => i.name)).not.toContain('presence');
+      expect(formSchema(newForm('calendar.sam', PEDIT, NOW), PEDIT).map((i) => i.name)).not.toContain('presence');
+      const form = { ...newForm(ALEX, EDIT, NOW), presence: 'away' };
+      expect(createData(form, EDIT)).not.toHaveProperty('presence');
+    });
+
+    it('sends presence for a new event only when chosen', () => {
+      const form = newForm(ALEX, PEDIT, NOW);
+      expect(createData(form, PEDIT)).not.toHaveProperty('presence');
+      expect(createData({ ...form, presence: 'away' }, PEDIT).presence).toBe('away');
+      expect(createData({ ...form, presence: 'none' }, PEDIT).presence).toBe('none');
+    });
+
+    it('starts an edit from the own value and sends presence only when changed', () => {
+      const plain = event({ uid: 'u1', presence: 'home' });
+      expect(formFromEvent(plain, PEDIT).presence).toBe('inherit');
+      const own = event({ uid: 'u1', presence: 'away', presence_override: 'away' });
+      expect(formFromEvent(own, PEDIT).presence).toBe('away');
+
+      const initial = formFromEvent(plain, PEDIT);
+      expect(updateChanges(initial, { ...initial }, plain, PEDIT).data).toEqual({});
+      expect(updateChanges(initial, { ...initial, presence: 'none' }, plain, PEDIT).data).toEqual({ presence: 'none' });
+
+      const ownInitial = formFromEvent(own, PEDIT);
+      expect(updateChanges(ownInitial, { ...ownInitial }, own, PEDIT).data).not.toHaveProperty('presence');
+      expect(updateChanges(ownInitial, { ...ownInitial, presence: 'inherit' }, own, PEDIT).data).toEqual({
+        presence: 'inherit',
+      });
+    });
+
+    it('applies to one occurrence of a series', () => {
+      const initial = formFromEvent(pseries, PEDIT);
+      const { data } = updateChanges(initial, { ...initial, presence: 'away' }, pseries, PEDIT);
+      expect(data).toEqual({ presence: 'away' });
+      const [call] = actionCalls('update', [pseries], { data, scope: 'this' });
+      expect(call.data).toEqual({ uid: 'u1', recurrence_id: '20270112T090000', presence: 'away' });
+    });
+  });
+
   it('keeps the values of fields both types have when the type changes', () => {
     const before = { ...newForm(ALEX, EDIT, NOW), field_person: 'person.alex', field_quality: 'good' };
     const after = applyFormChange(before, { ...before, type: 'nap' }, EDIT);
@@ -2632,6 +2714,60 @@ describe('opened event', () => {
     on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Pool', ...foreign, uid: 'g-1', ...raw });
   const night = (raw = {}) =>
     done(ALEX, ['2027-01-11T21:00', '2027-01-12T06:30'], ['2027-01-11T21:25', '2027-01-12T06:50'], raw);
+
+  describe('presence (#85)', () => {
+    const ptypes = {
+      ...TYPES,
+      sleep: { ...TYPES.sleep, presence: 'home' },
+    };
+    const line = (events) => {
+      const { details } = open(events, { types: ptypes });
+      return details;
+    };
+    const presenceOf = (entries) => entries.filter((e) => e.key === 'presence');
+
+    it('says where the person should be, with an icon, as the type says', () => {
+      const [entry] = presenceOf(line([swim(ALEX, { presence: 'home' })]).common);
+      expect(entry).toMatchObject({ value: 'At home', icon: 'mdi:home' });
+      const [away] = presenceOf(line([swim(ALEX, { presence: 'away' })]).common);
+      expect(away).toMatchObject({ value: 'Away', icon: 'mdi:walk' });
+    });
+
+    it('adds "(only this event)" to an own value that differs from the type', () => {
+      const text = (raw) => presenceOf(line([swim(ALEX, raw)]).common)[0]?.value;
+      expect(text({ presence: 'away', presence_override: 'away' })).toBe('Away (only this event)');
+      expect(text({ presence: 'home', presence_override: 'home' })).toBe('At home');
+    });
+
+    it('leaves the line out when nothing is said, also over a type that says something', () => {
+      expect(presenceOf(line([swim(ALEX, { presence: null, presence_override: 'none' })]).common)).toEqual([]);
+      expect(presenceOf(line([swim(ALEX, { presence: null })]).common)).toEqual([]);
+    });
+
+    it('shows nothing for an integration without the keys', () => {
+      expect(presenceOf(line([swim(ALEX)]).common)).toEqual([]);
+    });
+
+    it('stands once on top for several people when it is the same', () => {
+      const details = line([swim(ALEX, { presence: 'away' }), swim(SAM, { presence: 'away' })]);
+      expect(details.common[0]).toMatchObject({ key: 'presence', value: 'Away' });
+      expect(details.rows.map((r) => r.summary)).not.toContain('Away');
+    });
+
+    it('stands in the row of each person when it differs', () => {
+      const details = line([swim(ALEX, { presence: 'away' }), swim(SAM, { presence: 'home' })]);
+      expect(presenceOf(details.common)).toEqual([]);
+      expect(details.rows.map((r) => r.summary)).toEqual(['Away', 'At home']);
+    });
+
+    it('draws the icon', () => {
+      const { details } = open([swim(ALEX, { presence: 'home' })], { types: ptypes });
+      const box = renderDetails(fakeDocument(), { ...details, menuOpen: false }, open([swim(ALEX)]).ctx);
+      const walk = (n) => [n, ...(n.children ?? []).flatMap(walk)];
+      const icons = walk(box).filter((n) => n.className === 'entry-icon');
+      expect(icons.map((n) => n.attributes.icon)).toEqual(['mdi:home']);
+    });
+  });
 
   describe('what it shows', () => {
     it('shows a planned event with its date, time and state, and no plan', () => {

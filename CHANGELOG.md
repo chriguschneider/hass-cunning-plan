@@ -12,6 +12,7 @@ release notes.
 ### Added
 
 - Presence: an event type can say where its person is during such an event, away or at home, and a single event can override it with `presence` in `create_event` and `update_event` (`inherit`, `away`, `home` or `none`). `get_events` and triggers show `presence` (what applies) and `presence_override` (what the event stores), so an automation can compare it with a person without a list of type names. Nothing is compared or acted on by the integration; requires restart.
+- The card shows presence: the form of an event has the choice "Presence" (as the type, away, at home or nothing), and the opened event shows where the person should be, with "(only this event)" for an own value that differs from the type's; frontend only (browser reload).
 - An event type has the switch "Daily routine" for events that repeat nearly every day, such as getting up or school. The card's list sums them up (see below); requires restart.
 - A calendar can have a person, a color and an icon, all optional, in the form to add, import or edit it, and the card shows them; requires restart.
 - Actions `cunning_plan.link_event` and `cunning_plan.unlink_event` link an event with an event of another calendar, such as Google, or of another typed calendar. An event linked to a foreign calendar refuses new times, in the actions and the calendar panel. `get_events`, the calendar API and triggers show `source` and `group`; requires restart.

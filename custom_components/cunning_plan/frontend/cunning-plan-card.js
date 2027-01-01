@@ -83,6 +83,12 @@ export const TEXTS = {
     form_weekdays: 'On these days',
     form_until: 'Repeat until (optional)',
     form_description: 'Description',
+    form_presence: 'Presence',
+    presence_away: 'Away',
+    presence_home: 'At home',
+    presence_none: 'Nothing',
+    presence_as_type: 'As the type: {value}',
+    presence_only_this: '(only this event)',
     repeat_never: 'Never',
     repeat_daily: 'Daily',
     repeat_weekly: 'Weekly',
@@ -192,6 +198,12 @@ export const TEXTS = {
     form_weekdays: 'An diesen Tagen',
     form_until: 'Wiederholen bis (optional)',
     form_description: 'Beschreibung',
+    form_presence: 'Anwesenheit',
+    presence_away: 'Abwesend',
+    presence_home: 'Zu Hause',
+    presence_none: 'Nichts',
+    presence_as_type: 'Wie die Terminart: {value}',
+    presence_only_this: '(nur dieser Termin)',
     repeat_never: 'Nie',
     repeat_daily: 'Täglich',
     repeat_weekly: 'Wöchentlich',
@@ -583,6 +595,10 @@ export function normalizeEvent(raw, entity, timeZone) {
     // events of typed calendars.
     source: raw.source && typeof raw.source === 'object' && raw.source.uid ? raw.source : null,
     group: typeof raw.group === 'string' && raw.group ? raw.group : null,
+    // Where the person should be (#83); absent keys mean an older integration.
+    presence: raw.presence === 'away' || raw.presence === 'home' ? raw.presence : null,
+    presenceOverride: typeof raw.presence_override === 'string' ? raw.presence_override : null,
+    presenceKnown: 'presence' in raw,
   };
 }
 
@@ -2212,11 +2228,25 @@ function repeatText(event, ctx) {
 // Field kinds whose values are free text and may hold addresses.
 const PLAIN_KINDS = new Set(['person', 'area', 'choice']);
 
+const PRESENCE_ICONS = { away: 'mdi:walk', home: 'mdi:home' };
+
+/** The line of an opened event saying where the person should be, or null. */
+function presenceEntry(event, ctx) {
+  if (!event.presenceKnown || !event.presence) return null;
+  let value = t(ctx.lang, `presence_${event.presence}`);
+  const own = event.presenceOverride;
+  const fromType = ctx.types?.[event.type]?.presence ?? null;
+  if (own && own !== 'inherit' && event.presence !== fromType) value += ` ${t(ctx.lang, 'presence_only_this')}`;
+  return { key: 'presence', value, icon: PRESENCE_ICONS[event.presence], typedOnly: true };
+}
+
 /** What one event shows below its title, in order, each with a `key` to compare by. */
 function entriesOf(event, ctx) {
   const lang = ctx.lang;
   const type = typeInfo(event, ctx.types);
   const entries = [];
+  const presence = presenceEntry(event, ctx);
+  if (presence) entries.push(presence);
   const repeat = repeatText(event, ctx);
   if (repeat) entries.push({ key: 'repeat', label: t(lang, 'details_repeat'), value: repeat });
   if (event.location) entries.push({ key: 'location', label: t(lang, 'details_location'), value: event.location, links: true });
@@ -2514,8 +2544,13 @@ function actionButton(doc, action, label, target) {
 function entryList(doc, entries) {
   const list = el(doc, 'div', 'details-entries');
   for (const entry of entries) {
-    const row = el(doc, 'div', 'details-entry');
+    const row = el(doc, 'div', entry.icon ? 'details-entry with-icon' : 'details-entry');
     if (entry.label) row.appendChild(el(doc, 'span', 'label', entry.label));
+    if (entry.icon) {
+      const icon = el(doc, 'ha-icon', 'entry-icon');
+      icon.setAttribute('icon', entry.icon);
+      row.appendChild(icon);
+    }
     row.appendChild(entry.links ? renderLinkedText(doc, entry.value) : el(doc, 'span', 'value', entry.value));
     list.appendChild(row);
   }
@@ -3083,7 +3118,29 @@ export function newForm(calendarId, ctx, now, day = null) {
     repeat: 'never',
     weekdays: [],
     until: '',
+    presence: 'inherit',
   };
+}
+
+/** Whether the integration knows presence (#83): its types carry the key. */
+export function presenceSupported(ctx) {
+  return Object.values(ctx.types ?? {}).some((type) => type && 'presence' in type);
+}
+
+/** The choices of the presence item; the first names what the type says. */
+export function presenceOptions(form, ctx) {
+  const lang = ctx.lang;
+  const own = ctx.types?.[form.type]?.presence;
+  const said = own === 'away' || own === 'home' ? t(lang, `presence_${own}`) : t(lang, 'presence_none').toLowerCase();
+  return [
+    { value: 'inherit', label: t(lang, 'presence_as_type', { value: said }) },
+    ...['away', 'home', 'none'].map((value) => ({ value, label: t(lang, `presence_${value}`) })),
+  ];
+}
+
+function presenceItem(form, ctx) {
+  if (!form.type || !presenceSupported(ctx)) return [];
+  return [{ name: 'presence', selector: { select: { mode: 'dropdown', options: presenceOptions(form, ctx) } } }];
 }
 
 // The last day a timed event touches: one ending at midnight does not touch
@@ -3118,6 +3175,7 @@ export function formFromEvent(event, ctx) {
     all_day: event.allDay,
     ...times,
     ...parseRrule(event.rrule),
+    presence: event.presenceOverride ?? 'inherit',
   };
   for (const [key, value] of Object.entries(event.fields ?? {})) {
     if (value != null) form[FIELD_PREFIX + key] = value;
@@ -3181,6 +3239,7 @@ export function formSchema(
   for (const field of ctx.types?.[form.type]?.fields ?? []) {
     schema.push(fieldSchema(field, form[FIELD_PREFIX + field.key]));
   }
+  schema.push(...presenceItem(form, ctx));
   if (fixedTimes) {
     schema.push({ name: 'description', selector: { text: { multiline: true } } });
     return schema;
@@ -3293,6 +3352,7 @@ export function createData(form, ctx) {
     if (value != null) fields[key] = value;
   }
   if (Object.keys(fields).length) data.fields = fields;
+  if (form.type && form.presence && form.presence !== 'inherit' && presenceSupported(ctx)) data.presence = form.presence;
   return data;
 }
 
@@ -3332,6 +3392,8 @@ export function updateChanges(initial, form, event, ctx) {
     for (const key of Object.keys(event.fields ?? {})) if (!keys.includes(key)) fields[key] = null;
   }
   if (Object.keys(fields).length) data.fields = fields;
+  const presence = form.presence ?? 'inherit';
+  if (form.type && presenceSupported(ctx) && presence !== (initial.presence ?? 'inherit')) data.presence = presence;
   return { data, timesChanged, repeatChanged };
 }
 
@@ -3709,6 +3771,8 @@ export const STYLES = `
   .plan-difference { color: var(--secondary-text-color); }
   .details-entries { display: flex; flex-direction: column; gap: 4px; }
   .details-entry { display: flex; flex-direction: column; }
+  .details-entry.with-icon { flex-direction: row; align-items: center; gap: 6px; }
+  .details-entry .entry-icon { --mdc-icon-size: 18px; color: var(--secondary-text-color); }
   .details-entry .label { font-size: 0.75em; color: var(--secondary-text-color); opacity: 1; }
   .details a.link { color: var(--primary-color); }
   .details-people { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--divider-color);

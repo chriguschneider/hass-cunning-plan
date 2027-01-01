@@ -348,6 +348,15 @@ oder mit einer gelöschten hat `null`, ausser er hat einen eigenen Wert. Die
 Integration nennt die Anwesenheit nur; sie vergleicht sie nie mit einer
 Person.
 
+Die Karte zeigt sie auch. Das Formular eines Termins hat unter den Feldern
+der Terminart die Auswahl **Anwesenheit**: *Wie die Terminart* (mit dem, was
+die Terminart sagt), *Abwesend*, *Zu Hause* oder *Nichts*. Der geöffnete
+Termin hat eine Zeile mit Symbol, «Abwesend» oder «Zu Hause», die entfällt,
+wenn nichts gesagt wird; ein eigener Wert, der von der Terminart abweicht,
+hat «(nur dieser Termin)» dahinter. Bei mehreren Kalendern steht die Zeile
+einmal oben, wenn sie für alle gleich ist, sonst in der Zeile der Person. In
+Monat, Woche, Tag und Liste erscheint sie nicht.
+
 Eine Regel für beide Richtungen, etwa in einer Template-Bedingung über die
 Termine von `get_events`:
 
