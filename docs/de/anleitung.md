@@ -200,32 +200,46 @@ die Übersicht). Die Bereiche:
     Abbrechen, ein anderer Tab oder „Zurück“ des Browsers es verwirft. Ein
     Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Das Löschen
     einer Art bleibt auf der Seite der Integration.
-- **Kalender und Personen**: die Überschrift, „Hinzufügen“ (mit Rand und
-  Plus) und eine Zeile pro Kalender, eigene und fremde (Google, CalDAV) in
-  einer Reihenfolge: das Bild der Person oder das Symbol in einem Ring in der
-  Farbe des Kalenders, der Name, darunter in Grau „Person: Alex“ oder „Keine
-  Person, nur Symbol“; bei einem fremden Kalender zuerst, was er ist und kann
-  („Google-Kalender, anlegen und löschen“, „CalDAV-Kalender, nur lesen“),
-  gelesen aus der Plattform und den unterstützten Funktionen der Entität; rechts
-  ein Punkt in seiner Farbe und ein Pfeil. Kalender, die auf der Seite nicht
-  gezeigt werden, stehen darunter unter „Nicht angezeigt“, blass. Der Editor
-  (neben der Liste, auf dem Telefon eine eigene Seite) hat für alle: **Auf der
-  Seite zeigen**, **Nach oben** und **Nach unten** (kein Ziehen), **Person**
-  (eine Liste der `person`-Entitäten, oder keine), **Farbe** (oder „Keine
-  Farbe“) und **Symbol** (nur ohne Person verwendet). Für eigene Kalender
-  ausserdem den **Namen**, die **Terminarten** (alle, oder nur bestimmte, ein
-  Chip pro Art) und die **Art für Termine aus dem Dialog von Home Assistant**;
-  für fremde Kalender den **Namen auf der Seite**, leer heisst der Name der
-  Entität, mit dem Hinweis, dass der Kalender selbst nicht geändert wird.
-  **Hinzufügen** legt einen leeren eigenen Kalender mit Name, Person, Farbe und
-  Symbol an; Administratoren werden auf die Seite der Integration verwiesen,
-  wo sich ein Local Calendar importieren lässt. Eigene Kalender werden mit
-  `cunning_plan/calendar/save` gespeichert (die Integration lädt neu, der
-  Reiter wartet, bis die neue Entität da ist), die anderen, die Reihenfolge
-  und „Zeigen“ mit `cunning_plan/settings/calendars`. Einen Kalender, den du
-  nicht steuern darfst, siehst du, kannst ihn aber nicht bearbeiten. Das
-  Löschen eines Kalenders bleibt auf der Seite der Integration.
-- **Verknüpfte Termine**: liest die nächsten 30 Tage aller Kalender, wenn die
+- **Kalender und Personen** ist eine Liste, die zu einer Seite pro Kalender
+  führt, bei jeder Breite gleich, jede mit eigener Adresse
+  (`/setup/calendars/<entity_id>`). Die Liste ist ein Kasten: eine Zeile pro
+  gezeigtem Kalender in seiner Reihenfolge (das Bild der Person oder das
+  Symbol in einem Ring in der Farbe des Kalenders, der Name, in Grau „Person:
+  Alex“ oder „Keine Person, nur Symbol“; bei einem fremden Kalender zuerst,
+  was er ist und kann, „Google-Kalender, anlegen und löschen“, gelesen aus der
+  Plattform und den unterstützten Funktionen der Entität; ein Pfeil), dann
+  „Nicht angezeigt“ mit den übrigen, blass, dann **Kalender hinzufügen**.
+  Administratoren finden ausserdem **Lokalen Kalender in Home Assistant
+  importieren**, das die Seite der Integration öffnet.
+  - Die Seite **eines Kalenders** hat **Name, Symbol und Farbe** (bei einem
+    fremden Kalender „Name auf der Seite, Symbol und Farbe“), **Person** (eine
+    Liste der `person`-Entitäten, oder keine), **Auf der Seite zeigen** und
+    **Reihenfolge** (nach oben oder unten, kein Ziehen; nicht an den Enden und
+    nicht, solange der Kalender nicht gezeigt wird). Eigene Kalender haben
+    einen Kasten **Terminarten**: welche erlaubt sind (alle, oder nur
+    bestimmte als Chips; die letzte lässt sich nicht ausschalten) und die Art,
+    die Termine aus dem Dialog von Home Assistant bekommen. Bei einem fremden
+    Kalender sagt ein Hinweis, dass er nicht geändert wird, nur wie diese Seite
+    ihn zeigt. Administratoren finden unter einem eigenen Kalender **Diesen
+    Kalender in Home Assistant löschen**.
+  - Jede Einstellung wirkt sofort: ein Tipp bewegt das Bedienelement, sendet
+    eine Änderung mit nur dem Geänderten und sagt „Gespeichert“; lehnt der
+    Server ab, geht das Bedienelement zurück und die Meldung steht da. Person
+    und Terminarten eines eigenen Kalenders gehen über
+    `cunning_plan/calendar/save` (die Integration lädt neu, die Seite wartet),
+    Zeigen, die Reihenfolge sowie Person und Aussehen eines fremden Kalenders
+    über `cunning_plan/settings/calendars`, ohne Neuladen. Einen Kalender, den
+    du nicht steuern darfst, siehst du mit einem Hinweis und gesperrten
+    Bedienelementen.
+  - **Name, Symbol und Farbe** und **Neuer Kalender** (Name, Person, Symbol,
+    Farbe) sind Formulare, gespeichert erst mit **Speichern**; ein neuer
+    Kalender zeigt danach die Liste. Ein Formular mit ungespeicherten
+    Änderungen fragt, bevor der Pfeil zurück, Abbrechen, ein anderer Tab oder
+    „Zurück“ des Browsers es verwirft. Das Löschen eines Kalenders bleibt auf
+    der Seite der Integration.
+- **Verknüpfte Termine** (eine Seite mit einer kleinen Zeile: „Derselbe Termin
+  in einem eigenen und in einem anderen Kalender, gesucht in den nächsten 30
+  Tagen.“): liest die nächsten 30 Tage aller Kalender, wenn die
   Übersicht oder diese Seite gezeigt wird (einmal für beide, nicht für die
   anderen Seiten), und zeigt zweierlei.
   Oben, wenn es etwas zu fragen gibt, ein Kasten in der Farbe für Hinweise

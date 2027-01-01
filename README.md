@@ -234,29 +234,40 @@ the overview). The areas are:
   - A form with unsaved changes asks before the back arrow, Cancel, another
     tab or Back of the browser drops it. An error of the server stands at its
     field and the input stays. Deleting a type stays on the integration page.
-- **Calendars and people**: the heading, "Add" (outlined, with a plus) and one
-  row per calendar, ours and other ones (Google, CalDAV) in one order: the
-  person's picture or the symbol in a ring in the calendar's color, the name,
-  below it in gray "Person: Alex" or "No person, symbol only"; for another
-  calendar first what it is and can do ("Google calendar, create and delete",
-  "CalDAV calendar, read only"), read from the entity's platform and supported
-  features; at the right a dot in its color and an arrow. Calendars not shown
-  on the page stand below under "Not shown", pale. The editor (beside the list,
-  on a phone a page of its own) has, for all: **Show on the page**, **Move up**
-  and **Move down** (no dragging), **Person** (a list of the `person`
-  entities, or none), **Color** (or "No color") and **Symbol** (only used
-  without a person). For our own calendars also the **name**, the **event
-  types** (all, or only certain ones, a chip per type) and the **type for
-  events from Home Assistant's own dialog**; for other calendars the **name on
-  the page**, empty meaning the name of the entity, with a note that the
-  calendar itself is not changed. **Add** creates an empty calendar of our own
-  with name, person, color and symbol; administrators are pointed to the
-  integration page, where a Local Calendar can be imported. Our own calendars
-  are saved with `cunning_plan/calendar/save` (the integration reloads, the tab
-  waits until the new entity is there), the others, the order and "Show" with
-  `cunning_plan/settings/calendars`. A calendar you may not control is shown
-  but cannot be edited. Deleting a calendar stays on the integration page.
-- **Linked events**: reads the next 30 days of all calendars when the overview
+- **Calendars and people** is a list that leads to one page per calendar, the
+  same at every width, each with its own address
+  (`/setup/calendars/<entity_id>`). The list is one box: one row per shown
+  calendar in its order (the person's picture or the symbol in a ring in the
+  calendar's color, the name, in gray "Person: Alex" or "No person, symbol
+  only"; for another calendar first what it is and can do, "Google calendar,
+  create and delete", read from the entity's platform and supported features;
+  an arrow), then "Not shown" with the others, pale, then **Add calendar**.
+  Administrators also get **Import a local calendar in Home Assistant**, which
+  opens the integration page.
+  - The page of **one calendar** has **Name, symbol and color** (for another
+    calendar "Name on the page, symbol and color"), **Person** (a list of the
+    `person` entities, or none), **Show on the page** and **Order** (move up
+    or down, no dragging; not at the ends and not while the calendar is not
+    shown). Our own calendars have a box **Event types**: which ones are
+    allowed (all, or only certain ones as chips; the last one cannot be
+    switched off) and the type that events from Home Assistant's own dialog
+    get. For another calendar a note says it is not changed, only how this
+    page shows it. Administrators find **Delete this calendar in Home
+    Assistant** under an own calendar.
+  - Each setting works at once: a tap moves the control, sends one change with
+    only what changed and says "Saved"; if the server refuses, the control
+    goes back and the message is shown. Our own calendar's person and types go
+    through `cunning_plan/calendar/save` (the integration reloads, the page
+    waits), showing, the order and a foreign calendar's person and looks
+    through `cunning_plan/settings/calendars`, without a reload. A calendar you
+    may not control is shown with a note and disabled controls.
+  - **Name, symbol and color** and **New calendar** (name, person, symbol,
+    color) are forms saved only with **Save**; a new calendar then shows the
+    list. A form with unsaved changes asks before the back arrow, Cancel,
+    another tab or Back of the browser drops it. Deleting a calendar stays on
+    the integration page.
+- **Linked events** (a page with a small line: "The same event in one of our
+  calendars and in another one, looked for in the next 30 days."): reads the next 30 days of all calendars when the overview
   or this page is shown (once for both, not for the other pages) and shows two
   things. Above, when
   there is something to ask, a box in the notice color (orange at 20 %) with
