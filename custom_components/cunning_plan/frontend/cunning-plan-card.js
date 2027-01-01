@@ -5786,8 +5786,17 @@ export const STYLES = `
     color: var(--text-primary-color, #fff); }
   .details-menu { flex-direction: column; align-items: flex-start; }
   .sheet-backdrop { position: fixed; inset: 0; z-index: 7; background: rgba(0, 0, 0, 0.32); }
-  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; margin: 0 auto; max-width: 560px;
-    max-height: 85vh; overflow-y: auto; box-sizing: border-box; padding: 8px 16px 16px;
+  /* The sheet is fixed to the viewport, so no margin of Home Assistant or the page lies below it: the
+     phone's insets are added here, once, inside the padding, so the background still reaches the edge
+     (issue #163). A side only gets what the centred sheet's own gap to that edge leaves uncovered. */
+  .sheet { --cp-sheet-pad-top: 8px; --cp-sheet-pad-x: 16px; --cp-sheet-pad-bottom: 16px;
+    --cp-sheet-gap: max(0px, (100vw - 560px) / 2);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; margin: 0 auto; max-width: 560px;
+    max-height: 85vh; overflow-y: auto; box-sizing: border-box;
+    padding: var(--cp-sheet-pad-top)
+      calc(var(--cp-sheet-pad-x) + max(0px, var(--safe-area-inset-right, 0px) - var(--cp-sheet-gap)))
+      calc(var(--cp-sheet-pad-bottom) + var(--safe-area-inset-bottom, 0px))
+      calc(var(--cp-sheet-pad-x) + max(0px, var(--safe-area-inset-left, 0px) - var(--cp-sheet-gap)));
     border-radius: 16px 16px 0 0; background: var(--ha-card-background, var(--card-background-color, #fff));
     box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.3); }
 
@@ -5935,7 +5944,7 @@ export const STYLES = `
   :host(.look-bubble) .quick-input { border: none; border-radius: var(--cp-block-radius); background: var(--cp-pill); }
   :host(.look-bubble) .chip-skipped { border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .sheet { border-radius: var(--cp-radius) var(--cp-radius) 0 0; background: var(--cp-background);
-    padding: 12px 20px 20px; }
+    --cp-sheet-pad-top: 12px; --cp-sheet-pad-x: 20px; --cp-sheet-pad-bottom: 20px; }
 
 `;
 

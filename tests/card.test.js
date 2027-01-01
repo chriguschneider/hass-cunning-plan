@@ -3872,6 +3872,33 @@ describe('opened event', () => {
       expect(STYLES).toMatch(/\.sheet \{[^}]*position: fixed/);
       expect(STYLES).toMatch(/\[data-open\] \{[^}]*outline/);
     });
+
+    it('keeps the phone’s insets free inside the sheet, once, 0px without them (#163)', () => {
+      const rules = [...STYLES.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((m) => /\.sheet$/.test(m[1].trim()))
+        .map((m) => m[2]);
+      expect(rules.length).toBe(2);
+      const all = rules.join('\n');
+      for (const side of ['bottom', 'left', 'right']) {
+        const uses = all.match(new RegExp(`--safe-area-inset-${side}\\b[^)]*\\)`, 'g')) || [];
+        expect(uses).toEqual([`--safe-area-inset-${side}, 0px)`]);
+      }
+      expect(all).not.toMatch(/env\(safe-area/);
+      expect(all).not.toContain('--safe-area-inset-top');
+      // The sheet stays fixed to the bottom edge; the inset is padding, so the background reaches the edge.
+      const [base, bubble] = rules;
+      expect(base).toMatch(/bottom: 0;/);
+      expect(base).not.toMatch(/margin-bottom/);
+      expect(base).toContain('calc(var(--cp-sheet-pad-bottom) + var(--safe-area-inset-bottom, 0px))');
+      // Without an inset the padding is what it was: 8/16/16, 12/20/20 in the bubble look.
+      expect(base).toMatch(/--cp-sheet-pad-top: 8px; --cp-sheet-pad-x: 16px; --cp-sheet-pad-bottom: 16px;/);
+      expect(bubble).toMatch(/--cp-sheet-pad-top: 12px; --cp-sheet-pad-x: 20px; --cp-sheet-pad-bottom: 20px;/);
+      expect(bubble).not.toMatch(/padding:/);
+      // A side inset counts only where the centred sheet touches that edge.
+      expect(base).toContain('--cp-sheet-gap: max(0px, (100vw - 560px) / 2);');
+      expect(base).toContain('max-width: 560px;');
+      expect(base).toContain('max(0px, var(--safe-area-inset-left, 0px) - var(--cp-sheet-gap))');
+    });
   });
 
   describe('every detail, header in the event’s color (#96)', () => {
