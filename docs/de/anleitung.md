@@ -95,6 +95,33 @@ Kalender, der nicht verfügbar ist, fehlt, bis er wieder da ist. Sie öffnet die
 Woche, auf dem Telefon die nächsten Tage, und merkt sich auf jedem Gerät die
 Ansicht und die ausgeschalteten Kalender.
 
+Die Seite hat die Reiter **Kalender** und **Heute**. Auf einem breiten
+Bildschirm stehen Kopf und Inhalt von Heute in der Mitte, höchstens 1240 px
+breit; Kalender nutzt die ganze Breite. **Heute** zeigt den Tag des Haushalts
+auf einen Blick, von oben nach unten:
+
+- **Ein Statusfeld**: „Heute noch 3 Termine“ und darunter „Als Nächstes:
+  Fussball um 16:00, Mia“ (ein Termin mehrerer Personen zählt einmal). Kommt
+  nichts mehr, sagt es, was gerade läuft („Jetzt: Klavier, Alex“), oder was
+  morgen ansteht („Morgen: 5 Termine“, „Morgen: nichts geplant“). Kann ein
+  Kalender nicht gelesen werden, ist das Feld rot und nennt ihn.
+- **Eine Kachel pro Person**: Kalender mit derselben Person teilen sich eine;
+  ein Kalender ohne Person bekommt nur an einem Tag mit Termin eine. Sie zeigt
+  den Termin von jetzt in der Farbe des Kalenders, gefüllt, sobald er läuft
+  oder gemeldet ist, sonst als Umriss, mit „Seit 13:35 · noch 15 Min.“ (oder
+  den geplanten Zeiten) und einem Balken für die vergangene Zeit; ein
+  ganztägiger Termin sagt „Bis Freitag“ oder „Ganztägig“. Darunter der nächste
+  Termin von heute. Übersprungene Termine sind nie jetzt oder als Nächstes.
+- **Morgen**: eine Zeile pro Termin mit Zeit oder „Ganztägig“, dem Symbol des
+  Typs, dem Titel und den Bildern; übersprungene sind blass und
+  durchgestrichen.
+
+Auf dem Telefon werden die Kacheln zu einer Liste mit der restlichen Zeit als
+Pille. Ein Tipp auf einen Termin öffnet ihn im Kalender. Heute zeigt dieselben
+Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
+jede Minute weiter. Ohne Kalender zum Zeigen bietet es Administratoren die
+Seite der Integration an und allen anderen den Kalender.
+
 **Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
 
 - **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.

@@ -9,6 +9,10 @@ const CARD_TAG = 'cunning-plan-card';
 export const PANEL_TAG = 'cunning-plan-panel';
 const CARD_FILENAME = 'cunning-plan-card.js';
 const ICON_FILENAME = 'cunning-plan-icon.svg';
+const TODAY_TAG = 'cunning-plan-today';
+const TODAY_FILENAME = 'cunning-plan-today.js';
+// Where an administrator sets up calendars (the empty Today tab).
+const INTEGRATION_PATH = `/config/integrations/integration/${DOMAIN}`;
 // The head keeps this name, whatever the sidebar calls the page.
 export const PAGE_TITLE = 'Cunning Plan';
 // Sent by a card on a page when `covering` or `canAdd` changed.
@@ -62,7 +66,23 @@ export const PAGE_TABS = [
     full: true,
     build: (panel) => panel._buildCalendar(),
   },
+  {
+    key: 'today',
+    icon: TAB_ICONS.today,
+    add: true,
+    build: (panel) => panel._buildToday(),
+  },
 ];
+
+// How wide head and content of a tab are on a wide screen (repo-standard
+// design.css `.frame`, issue #112): Calendar uses the whole width, every
+// other tab stands in the middle.
+export const FRAME_WIDTH = '1240px';
+
+/** `--page-width` for the tab `active`: `100%` for a `full` tab, else FRAME_WIDTH. */
+export function pageWidth(tabs, active) {
+  return tabs?.find((tab) => tab.key === active)?.full ? '100%' : FRAME_WIDTH;
+}
 
 /** The tabs in their order: as given, but Setup always last. */
 export function orderTabs(tabs) {
@@ -148,6 +168,11 @@ export function isDark(hass) {
  */
 export function cardUrl(moduleUrl) {
   return besideUrl(moduleUrl, CARD_FILENAME);
+}
+
+/** The module of the tab Today beside this one, with the same query (`?v=`). */
+export function todayUrl(moduleUrl) {
+  return besideUrl(moduleUrl, TODAY_FILENAME);
 }
 
 /** The color icon of the head, beside this module (a copy of docs/images/icon.svg). */
@@ -296,20 +321,28 @@ export const STYLE = `
     --page-tint-hover: color-mix(in srgb, var(--page-accent) 40%, transparent);
   }
   [hidden] { display: none !important; }
+  /* Head and content stand in the middle, on the same line, at most
+     --page-width wide; the page sets it by the tab (repo-standard design.css). */
+  .frame {
+    width: 100%;
+    max-width: var(--page-width, ${FRAME_WIDTH});
+    margin: 0 auto;
+    box-sizing: border-box;
+  }
   header {
     flex: none;
     display: flex;
-    align-items: center;
-    gap: 8px;
     min-width: 0;
     box-sizing: border-box;
     min-height: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px));
+    /* The same side padding as main, so head and content share one line. */
     padding: calc(var(--safe-area-inset-top, 0px) + 8px) 24px 8px 24px;
     /* The surface of the page, wide and narrow, not the theme's head color:
        the blue button and tabs stand on it (repo-standard design.css). */
     background: var(--primary-background-color);
     color: var(--primary-text-color);
   }
+  header .frame { display: flex; align-items: center; gap: 8px; min-width: 0; }
   :host(.narrow) header { padding: var(--safe-area-inset-top, 0px) 16px 0 4px; }
   .logo { flex: none; width: 34px; height: 34px; }
   header h1 {
@@ -406,15 +439,12 @@ export const STYLE = `
     flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
-    width: 100%;
-    max-width: 1240px;
-    margin: 0 auto;
-    box-sizing: border-box;
     display: flex;
     flex-direction: column;
   }
-  .tab-panel.full { max-width: none; }
   .tab-panel > * { flex: 1 1 auto; min-height: 0; }
+  /* A tab that is not full is as high as its content; main scrolls it. */
+  .tab-panel:not(.full), .tab-panel:not(.full) > * { flex: none; }
   /* Room at the end, so nothing stays hidden behind the floating button. */
   :host(.has-fab) .tab-panel { --cunning-plan-fab-space: ${FAB_SPACE}; }
   :host(.has-fab) .tab-panel:not(.full) { padding-bottom: ${FAB_SPACE}; }
@@ -485,6 +515,10 @@ export class CunningPlanPanel extends Base {
     // Content of each tab, built once on first show and kept when left.
     this._panels = new Map();
     this._onCardChanged = () => this._renderFrame();
+    // The tab Today, once loaded, and the page's calendars it was given.
+    this._today = null;
+    // Resolves with the card once there is one (openEvent from Today waits).
+    this._cardReady = new Promise((resolve) => (this._resolveCard = resolve));
   }
 
   set hass(hass) {
@@ -615,8 +649,11 @@ export class CunningPlanPanel extends Base {
     const spacer = (this._spacer = document.createElement('span'));
     spacer.className = 'spacer';
     this._mainButton = this._addButton('main-button', true);
-    header.append(this._menu, logo, title, this._tablist, spacer, this._mainButton);
-    this._header = header;
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    frame.append(this._menu, logo, title, this._tablist, spacer, this._mainButton);
+    header.append(frame);
+    this._header = frame;
 
     const body = document.createElement('div');
     body.className = 'body';
@@ -675,6 +712,48 @@ export class CunningPlanPanel extends Base {
     this._card?.removeEventListener?.(CARD_CHANGED_EVENT, this._onCardChanged);
     this._card = card;
     card?.addEventListener?.(CARD_CHANGED_EVENT, this._onCardChanged);
+    if (card) this._resolveCard(card);
+  }
+
+  /** The Today tab: a box the tab's element is put into once it is loaded. */
+  _buildToday() {
+    const box = document.createElement('div');
+    box.className = 'today';
+    this._todayBox = box;
+    this._loadToday();
+    return box;
+  }
+
+  async _loadToday() {
+    try {
+      await import(todayUrl(import.meta.url));
+      await customElements.whenDefined(TODAY_TAG);
+    } catch (error) {
+      console.error('cunning-plan-panel: the tab Today could not be loaded', error);
+      return;
+    }
+    if (this._today) return;
+    this._useToday(document.createElement(TODAY_TAG));
+    this._todayBox?.append(this._today);
+    this._update();
+  }
+
+  /** Take `today` as the element of the tab Today. */
+  _useToday(today) {
+    this._today = today;
+    today.iconUrl = iconUrl(import.meta.url);
+    today.onOpen = (target) => this.openEvent(target);
+    today.onEmpty = (action) => {
+      if (action === 'integration') navigateTo(INTEGRATION_PATH);
+      else this.selectTab('calendar');
+    };
+  }
+
+  /** Change to Calendar and open the event there (a tap on Today). */
+  async openEvent(target) {
+    this.selectTab('calendar');
+    const card = await this._cardReady;
+    await card.openEvent?.(target);
   }
 
   /** Show tab `key` and give it its address. */
@@ -758,7 +837,7 @@ export class CunningPlanPanel extends Base {
     const tab = this._tabs.find((item) => item.key === this._active);
     if (tab && !this._panels.has(tab.key)) {
       const section = document.createElement('section');
-      section.className = tab.full ? 'tab-panel full' : 'tab-panel';
+      section.className = tab.full ? 'frame tab-panel full' : 'frame tab-panel';
       section.id = `panel-${tab.key}`;
       section.setAttribute('role', 'tabpanel');
       section.setAttribute('aria-labelledby', `tab-${tab.key}`);
@@ -776,8 +855,23 @@ export class CunningPlanPanel extends Base {
    */
   _update() {
     if (this._root) this._renderPanels();
-    this._updateCard();
+    // Worked out once: it keeps track of calendars that went away.
+    const calendars = this._hass && this._own !== null ? this._calendars() : null;
+    this._updateCard(calendars);
+    this._updateToday(calendars);
     this._renderFrame();
+  }
+
+  /** Pass `hass`, `narrow` and the calendars on to Today; shown again, it catches up. */
+  _updateToday(calendars) {
+    const today = this._today;
+    if (!today || !this._hass) return;
+    today.narrow = this._narrow;
+    today.hass = this._hass;
+    if (calendars) today.calendars = calendars;
+    const shown = this._active === 'today';
+    if (shown && !this._todayShown) today.refresh?.();
+    this._todayShown = shown;
   }
 
   _renderFrame() {
@@ -794,6 +888,8 @@ export class CunningPlanPanel extends Base {
     this.classList?.toggle('dark', isDark(this._hass));
     this.classList?.toggle('has-bar', layout.bar);
     this.classList?.toggle('has-fab', layout.fab);
+    // One value for head and content, so both change together with the tab.
+    this.style?.setProperty?.('--page-width', pageWidth(this._tabs, this._active));
     if (this._root) {
       this._menu.hass = this._hass;
       this._menu.narrow = this._narrow;
@@ -813,7 +909,7 @@ export class CunningPlanPanel extends Base {
   }
 
   /** Pass `hass` and `narrow` on, and the calendars once they are known. */
-  _updateCard() {
+  _updateCard(calendars) {
     const card = this._card;
     if (!card || !this._hass) return;
     if (this._pageNarrow !== this._narrow) {
@@ -821,8 +917,8 @@ export class CunningPlanPanel extends Base {
       card.page = { narrow: this._narrow };
     }
     card.hass = this._hass;
-    if (this._own === null) return;
-    const config = pageConfig(this._calendars(), this._narrow);
+    if (!calendars) return;
+    const config = pageConfig(calendars, this._narrow);
     // A new config reloads the events: only when the calendars change.
     const key = config.entities.join(',');
     if (key === this._configKey) return;
