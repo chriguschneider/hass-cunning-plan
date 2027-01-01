@@ -20,12 +20,14 @@ import {
   orderTabs,
   pageCalendars,
   pageConfig,
+  pageWidth,
   panelLanguage,
   panelText,
   tabFromRoute,
   tabKeyTarget,
   tabLabel,
   tabPath,
+  todayUrl,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
 import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
@@ -391,6 +393,16 @@ function fakeClassList() {
   };
 }
 
+function fakeStyle() {
+  const values = {};
+  return {
+    values,
+    setProperty(name, value) {
+      values[name] = value;
+    },
+  };
+}
+
 function all(node, test, found = []) {
   if (test(node)) found.push(node);
   for (const child of node.children ?? []) all(child, test, found);
@@ -433,6 +445,7 @@ function page({ tabs, narrow = false, path = '', card = addCard(), language = 'e
   vi.stubGlobal('document', { createElement: fakeNode });
   const panel = new CunningPlanPanel();
   panel.classList = fakeClassList();
+  panel.style = fakeStyle();
   panel.attachShadow = () => (panel.shadow = fakeNode('#shadow'));
   // The card is loaded by the calendar tab's content in a browser.
   panel._buildCalendar = () => {
@@ -461,9 +474,11 @@ const THREE = [simpleTab('setup'), ...TWO];
 describe('page tabs', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('has Calendar, in the order with Setup last', () => {
-    expect(PAGE_TABS.map((tab) => tab.key)).toEqual(['calendar']);
+  it('has Calendar and Today, in the order with Setup last', () => {
+    expect(PAGE_TABS.map((tab) => tab.key)).toEqual(['calendar', 'today']);
     expect(PAGE_TABS[0].icon).toBe('mdi:calendar-month');
+    expect(PAGE_TABS[1]).toMatchObject({ icon: 'mdi:calendar-check', add: true });
+    expect(PAGE_TABS[1].full).toBeFalsy();
     expect(orderTabs(THREE).map((tab) => tab.key)).toEqual(['calendar', 'today', 'setup']);
     expect(TAB_ICONS).toEqual({ calendar: 'mdi:calendar-month', today: 'mdi:calendar-check', setup: 'mdi:cog' });
   });
@@ -520,9 +535,10 @@ describe('page tabs', () => {
     expect(frameLayout({ narrow: true, tabs: TWO, active: 'calendar', canAdd: true, covering: true }).fab).toBe(false);
     expect(frameLayout({ narrow: false, tabs: THREE, active: 'setup', canAdd: true }).mainButton).toBe(false);
     expect(frameLayout({ narrow: false, tabs: TWO, active: 'today', canAdd: false }).mainButton).toBe(false);
-    const one = frameLayout({ narrow: true, tabs: PAGE_TABS, active: 'calendar', canAdd: true });
+    const single = [PAGE_TABS[0]];
+    const one = frameLayout({ narrow: true, tabs: single, active: 'calendar', canAdd: true });
     expect(one.bar).toBe(false);
-    expect(frameLayout({ narrow: false, tabs: PAGE_TABS, active: 'calendar', canAdd: true }).headTabs).toBe(false);
+    expect(frameLayout({ narrow: false, tabs: single, active: 'calendar', canAdd: true }).headTabs).toBe(false);
   });
 
   it('shows no tab bar with one tab, and one with two', () => {
@@ -533,7 +549,7 @@ describe('page tabs', () => {
 
     const two = page({ tabs: TWO });
     expect(shown(tablist(two.root))).toBe(true);
-    expect(tablist(two.root).parent).toBe(header(two.root));
+    expect(tablist(two.root).parent.parent).toBe(header(two.root));
     expect(tabButtons(two.root).map((b) => b.attributes['aria-label'])).toEqual(['Calendar', 'Today']);
   });
 
@@ -667,6 +683,82 @@ describe('page tabs', () => {
   });
 });
 
+describe('width of the page and the tab Today (#112)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives head and content one width, which changes with the tab', () => {
+    vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
+    expect(pageWidth(TWO, 'calendar')).toBe('100%');
+    expect(pageWidth(TWO, 'today')).toBe('1240px');
+    expect(pageWidth(PAGE_TABS, 'today')).toBe('1240px');
+    const { panel, root } = page({ tabs: TWO });
+    expect(panel.style.values['--page-width']).toBe('100%');
+    panel.selectTab('today');
+    expect(panel.style.values['--page-width']).toBe('1240px');
+    panel.selectTab('calendar');
+    expect(panel.style.values['--page-width']).toBe('100%');
+    // Head and content are both a frame of that width.
+    const frames = byClass(root, 'frame');
+    expect(frames[0].parent).toBe(header(root));
+    expect(frames.filter((node) => String(node.className).includes('tab-panel')).length).toBeGreaterThan(0);
+    expect(STYLE).toMatch(/\.frame \{[^}]*max-width: var\(--page-width, 1240px\);[^}]*margin: 0 auto;/);
+    expect(STYLE).not.toMatch(/\.tab-panel[^{]*\{[^}]*max-width/);
+  });
+
+  it('loads Today beside the page, with the same query', () => {
+    expect(todayUrl('http://ha.local:8123/cunning_plan/frontend/cunning-plan-panel.js?v=1')).toBe(
+      'http://ha.local:8123/cunning_plan/frontend/cunning-plan-today.js?v=1',
+    );
+  });
+
+  function withToday() {
+    vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
+    const today = { refresh: vi.fn(), calendarsSet: [] };
+    Object.defineProperty(today, 'calendars', {
+      set(value) {
+        this.calendarsSet.push(value);
+      },
+    });
+    const tabs = [TWO[0], simpleTab('today', { build: (p) => (p._useToday(today), fakeNode('div')) })];
+    const opened = page({ tabs, path: '/today' });
+    return { ...opened, today };
+  }
+
+  it('passes hass, narrow and the calendars of the page on to Today', async () => {
+    const { panel, today } = withToday();
+    await vi.waitFor(() => expect(today.calendarsSet.length).toBeGreaterThan(0));
+    expect(today.calendarsSet.at(-1)).toEqual([
+      'calendar.mowing',
+      'calendar.sleep_alex',
+      'calendar.birthdays',
+      'calendar.school',
+    ]);
+    expect(today.hass).toBe(panel.hass);
+    expect(today.narrow).toBe(false);
+    expect(today.refresh).toHaveBeenCalled();
+  });
+
+  it('opens a tapped event in Calendar', async () => {
+    const { panel, card, today } = withToday();
+    card.openEvent = vi.fn(async () => {});
+    const target = { entity: 'calendar.mowing', uid: 'u1', recurrenceId: null, day: '2027-01-14' };
+    await today.onOpen(target);
+    expect(panel.activeTab).toBe('calendar');
+    expect(card.openEvent).toHaveBeenCalledWith(target);
+  });
+
+  it('follows the button of an empty tab', () => {
+    const dispatchEvent = vi.fn();
+    const { panel, today } = withToday();
+    const pushState = globalThis.history.pushState;
+    vi.stubGlobal('dispatchEvent', dispatchEvent);
+    today.onEmpty('integration');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/config/integrations/integration/cunning_plan');
+    today.onEmpty('calendar');
+    expect(panel.activeTab).toBe('calendar');
+  });
+});
+
 describe('page colors', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -715,7 +807,7 @@ describe('page colors', () => {
   });
 
   it('keeps to the sizes of the design and never scrolls sideways', () => {
-    expect(STYLE).toContain('max-width: 1240px');
+    expect(STYLE).toContain('max-width: var(--page-width, 1240px)');
     expect(STYLE).toMatch(/\.logo \{[^}]*width: 34px; height: 34px;/);
     expect(STYLE).toMatch(/header h1 \{[^}]*font-size: 18px;[^}]*font-weight: 600;/);
     expect(STYLE).toMatch(/\.fab \{[^}]*width: 54px;[^}]*height: 54px;[^}]*border-radius: 16px;/);
