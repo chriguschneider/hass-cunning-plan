@@ -89,6 +89,8 @@ import {
   gridScrollMinutes,
   gridScrollTop,
   gridStartTop,
+  fitPictures,
+  picturesBesideTitle,
   picturesThatFit,
   picturesWidth,
   monthDayEvents,
@@ -2655,21 +2657,80 @@ describe('grid with a panel: what a block shows', () => {
   it('gives the pictures a row of their own when there is one, else the end of the last line', () => {
     const own = blockContent({ height: 60, width: 130, title: 'School', ...times, people: 3 });
     expect(own).toMatchObject({ lines: 4, sharePictures: false, pictures: 3 });
-    const shared = blockContent({ height: 32, width: 140, title: 'School', ...times, people: 3 });
+    const shared = blockContent({ height: 32, width: 145, title: 'School', ...times, people: 3 });
     expect(shared).toMatchObject({ lines: 2, sharePictures: true, pictures: 3 });
-    expect(blockContent({ height: 32, width: 120, title: 'School', ...times, people: 3 }).pictures).toBe(1);
+    expect(blockContent({ height: 32, width: 120, title: 'School', ...times, people: 3 })).toMatchObject({
+      pictures: 0,
+      more: 3,
+    });
   });
 
   it('lets the title win: pictures are left out from the end', () => {
     const long = blockContent({ height: 18, width: 80, title: 'Swimming lessons', ...times, people: 3 });
-    expect(long).toMatchObject({ time: null, pictures: 0 });
+    // One circle for everybody stays, the title keeps a few letters.
+    expect(long).toMatchObject({ time: null, pictures: 0, more: 3 });
+    expect(blockContent({ height: 18, width: 60, title: 'Swimming lessons', ...times, people: 3 }).more).toBe(0);
     expect(blockContent({ height: 18, width: null, title: 'School', ...times, people: 3 }).pictures).toBe(3);
   });
 
   it('counts how many stacked pictures fit', () => {
-    expect([picturesWidth(0), picturesWidth(1), picturesWidth(3)]).toEqual([0, 16, 36]);
-    expect([15, 16, 26, 36, 100].map((free) => picturesThatFit(free, 3))).toEqual([0, 1, 2, 3, 3]);
+    // Each further picture overlaps by a quarter.
+    expect([picturesWidth(0), picturesWidth(1), picturesWidth(3), picturesWidth(3, 12)]).toEqual([0, 16, 40, 30]);
+    expect([15, 16, 28, 40, 100].map((free) => picturesThatFit(free, 3))).toEqual([0, 1, 2, 3, 3]);
     expect(picturesThatFit(-10, 3)).toBe(0);
+  });
+
+  it('shows as many pictures as fit and "+n" for the rest', () => {
+    // A narrow block (45 px), a block of a phone in 3 days (33 px), a large one.
+    const shown = (free) => [1, 2, 3, 5].map((count) => Object.values(fitPictures(free, count)).join('+'));
+    expect(shown(15)).toEqual(['0+0', '0+0', '0+0', '0+0']);
+    expect(shown(22)).toEqual(['1+0', '0+2', '0+3', '0+5']);
+    expect(shown(34)).toEqual(['1+0', '2+0', '1+2', '1+4']);
+    expect(shown(200)).toEqual(['1+0', '2+0', '3+0', '5+0']);
+    for (const [width, people, expected] of [
+      [45, 5, { pictures: 1, more: 4 }],
+      [200, 5, { pictures: 5, more: 0 }],
+    ]) {
+      expect(blockContent({ height: 80, width, title: 'School', ...times, people })).toMatchObject(expected);
+    }
+  });
+
+  it('gives the title priority in a low block', () => {
+    const low = (people, width) => blockContent({ height: 18, width, title: 'Climbing', people });
+    const shown = [1, 2, 3, 5].map((n) => [low(n, 110).pictures, low(n, 110).more]);
+    expect(shown).toEqual([[1, 0], [2, 0], [1, 2], [1, 4]]);
+    // Nothing beside the whole title: one circle, the title keeps a few letters.
+    expect(low(1, 70)).toMatchObject({ pictures: 1, more: 0 });
+    expect(low(5, 70)).toMatchObject({ pictures: 0, more: 5 });
+    expect(low(3, 45)).toMatchObject({ pictures: 0, more: 0 });
+    expect(picturesBesideTitle(100, 'Climbing', 3)).toEqual({ pictures: 3, more: 0 });
+  });
+
+  it('draws "+n", keeps everybody in the label and overlaps by a quarter in the style', () => {
+    const period = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const ctx = {
+      ...EN,
+      now: at('2027-01-12T08:30:00Z'),
+      today: '2027-01-12',
+      types: TYPES,
+      hass: PEOPLE_HASS,
+      calendars: OURS,
+      looks: LOOKS,
+      showCalendar: true,
+      colorBy: 'calendar',
+    };
+    const events = mergeEvents(
+      indexAll([ALEX, SAM, KIM].map((who) => on(who, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'School' }))),
+      LOOKS,
+    );
+    for (const layout of ['narrow', 'off']) {
+      const nodes = walk(renderTimeGrid(fakeDocument(), period, events, { ...ctx, grid: gridScale(layout, 360) }));
+      const block = nodes.find((n) => n.className === 'block');
+      expect(walk(block).find((n) => n.className === 'avatar avatar-more').text).toMatch(/^\+[23]$/);
+      for (const name of ['Alex', 'Sam', 'Kim']) expect(block.attributes['aria-label']).toContain(name);
+    }
+    expect(STYLES).toContain('.block .avatar + .avatar, .chip .avatar + .avatar { margin-left: -4px; }');
+    expect(STYLES).toContain('.block[data-compact][data-people] .avatar + .avatar { margin-left: -3px; }');
   });
 });
 
