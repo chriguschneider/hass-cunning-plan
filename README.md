@@ -203,7 +203,14 @@ The card has five views, switched with the buttons above the events
   once. Each event is a block in its type's color; overlapping events share
   the column, a night is drawn in both days, all-day events sit in a row
   above, and a line marks the current time. Tapping a day's header opens
-  the day view.
+  the day view. With a panel (several calendars) the grid is higher and
+  scrolls inside the card, beside the panel 48 px an hour with 15 hours
+  visible, otherwise 34 px with 14 hours: it opens at 06:00 and then stays
+  where you scrolled, also in another view or period. The day headings and
+  the all-day row stay in place above it, the axis has a label every 2
+  hours, a block shows its time below the title (only the start when it is
+  narrow) and its pictures stacked at the lower right, never over the text.
+  A card with one calendar or `panel: off` keeps the whole day in 480 px.
 - **Next days** (button "3"): the same grid for `days_count` days starting
   today, not on the first weekday, so on a Friday it shows Friday to
   Sunday. Easier to read on a phone than seven columns. At midnight it moves

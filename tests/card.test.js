@@ -78,6 +78,16 @@ import {
   firstWeekday,
   fitLines,
   layoutDay,
+  BLOCK_MIN_PX,
+  GRID_START_MINUTES,
+  blockContent,
+  blockMinMinutes,
+  columnWidth,
+  gridScale,
+  gridScrollMinutes,
+  gridScrollTop,
+  picturesThatFit,
+  picturesWidth,
   monthDayEvents,
   monthWeeks,
   MONTH_ROUTINE_ICONS,
@@ -2360,6 +2370,253 @@ describe('several calendars: look of a merged event', () => {
     });
     const strip = (node) => JSON.stringify(walk(node).map((n) => [n.tagName, n.className, n.attributes, n.style, n.text]));
     expect(strip(merged)).toBe(strip(plain));
+  });
+});
+
+// --- Readable grid with a panel (issue #95, ADR-0007 amendment) --------------
+
+describe('grid with a panel: height and scrolling', () => {
+  it('has 48 px an hour beside the panel, 34 px below it, the 480 px day without', () => {
+    expect(gridScale('wide')).toMatchObject({ hourPx: 48, visiblePx: 720, scroll: true });
+    expect(gridScale('narrow')).toMatchObject({ hourPx: 34, visiblePx: 480, scroll: true });
+    expect(gridScale('off')).toMatchObject({ hourPx: 20, visiblePx: 480, scroll: false });
+    expect(gridScale(undefined).scroll).toBe(false);
+    expect(gridScale('wide', 900).width).toBe(900);
+    expect(gridScale('wide', 0).width).toBeNull();
+  });
+
+  it('makes the smallest block one line of text with a panel, an hour without', () => {
+    expect(BLOCK_MIN_PX).toBe(18);
+    expect(blockMinMinutes(gridScale('wide'))).toBe(22.5);
+    expect((blockMinMinutes(gridScale('narrow')) / 60) * 34).toBeCloseTo(18);
+    expect(blockMinMinutes(gridScale('off'))).toBe(60);
+    expect(blockMinMinutes(null)).toBe(60);
+    const short = [timed('2027-01-12T09:00', '2027-01-12T09:05')];
+    expect(layoutDay(short, '2027-01-12', TZ, blockMinMinutes(gridScale('wide')))[0]).toMatchObject({
+      top: 540,
+      bottom: 562.5,
+    });
+    expect(layoutDay(short, '2027-01-12', TZ)[0]).toMatchObject({ top: 540, bottom: 600 });
+    // It still grows only into free space.
+    const next = timed('2027-01-12T09:15', '2027-01-12T10:00', { summary: 'Next' });
+    const [first] = layoutDay([...short, next], '2027-01-12', TZ, blockMinMinutes(gridScale('narrow')));
+    expect(first.bottom).toBe(555);
+  });
+
+  it('opens at 06:00 and converts the scroll position in minutes', () => {
+    expect(GRID_START_MINUTES).toBe(360);
+    expect(gridScrollTop(360, gridScale('wide'))).toBe(288);
+    expect(gridScrollTop(360, gridScale('narrow'))).toBe(204);
+    expect(gridScrollMinutes(288, gridScale('wide'))).toBe(360);
+    expect(gridScrollMinutes(-5, gridScale('wide'))).toBe(0);
+  });
+
+  it('gives the tapped time in a scrolled grid', () => {
+    // Beside the panel, scrolled to 06:00: the column starts 288 px above the view.
+    const height = 24 * 48;
+    expect(tapMinutes(288, height)).toBe(360);
+    expect(tapMinutes(288 + 2.5 * 48, height)).toBe(8 * 60 + 30);
+    expect(tapMinutes(height - 1, height)).toBe(23 * 60 + 30);
+    expect(tapMinutes(204 + 34, 24 * 34)).toBe(7 * 60);
+  });
+
+  it('estimates the width of a column without the axis and the scroll bar', () => {
+    expect(columnWidth(gridScale('wide', 744), 7)).toBe(100);
+    expect(columnWidth(gridScale('off', 732), 7)).toBe(100);
+    expect(columnWidth(gridScale('wide'), 7)).toBeNull();
+  });
+
+  describe('the card keeps the scroll position', () => {
+    const scrollerAt = () => {
+      const listeners = [];
+      return {
+        scrollTop: 0,
+        isConnected: true,
+        addEventListener: (type, fn) => listeners.push([type, fn]),
+        scroll(top) {
+          this.scrollTop = top;
+          for (const [type, fn] of listeners) if (type === 'scroll') fn();
+        },
+      };
+    };
+    const gridWith = (scroller) => ({ querySelector: (selector) => (selector === '.grid-scroll' ? scroller : null) });
+    const keep = CunningPlanCard.prototype._keepGridScroll;
+
+    it('opens at 06:00, then keeps what the user scrolled to on every redraw', () => {
+      const card = {};
+      const first = scrollerAt();
+      keep.call(card, gridWith(first), gridScale('wide'));
+      expect(first.scrollTop).toBe(288);
+      first.scroll(480);
+      // A minute tick, new data or an opened event draw the grid anew.
+      for (let redraw = 0; redraw < 3; redraw += 1) {
+        const again = scrollerAt();
+        keep.call(card, gridWith(again), gridScale('wide'));
+        expect(again.scrollTop).toBe(480);
+      }
+      // Below the panel the same time stands at the top.
+      const narrow = scrollerAt();
+      keep.call(card, gridWith(narrow), gridScale('narrow'));
+      expect(narrow.scrollTop).toBe(340);
+    });
+
+    it('keeps it when the view or the period changes', () => {
+      const card = { _gridMinutes: 600, _load: () => {} };
+      CunningPlanCard.prototype._navigate.call(card, 'day', '2027-01-20');
+      expect(card._gridMinutes).toBe(600);
+      const scroller = scrollerAt();
+      keep.call(card, gridWith(scroller), gridScale('wide'));
+      expect(scroller.scrollTop).toBe(480);
+    });
+
+    it('leaves a grid without a panel alone', () => {
+      const card = {};
+      keep.call(card, { querySelector: () => { throw new Error('looked for a scroller'); } }, gridScale('off'));
+      expect(card._gridMinutes).toBeUndefined();
+    });
+  });
+});
+
+describe('grid with a panel: what a block shows', () => {
+  const times = { start: '08:20', end: '11:50' };
+
+  it('shows the range below the title, only the start when it is too narrow, nothing on one line', () => {
+    expect(blockContent({ height: 32, width: 100, title: 'School', ...times })).toMatchObject({
+      lines: 2,
+      time: 'range',
+      inline: false,
+    });
+    expect(blockContent({ height: 32, width: 80, title: 'School', ...times }).time).toBe('start');
+    const one = blockContent({ height: 18, width: 80, title: 'School', ...times });
+    expect(one).toMatchObject({ lines: 1, time: null });
+    expect(blockContent({ height: 17, width: 80, title: 'School', ...times }).lines).toBe(0);
+  });
+
+  it('puts the time behind the title of a one-line block if there is room (day view)', () => {
+    const wide = blockContent({ height: 18, width: 600, title: 'Wake up', start: '06:45', end: '07:15', people: 3 });
+    expect(wide).toMatchObject({ lines: 1, time: 'range', inline: true, pictures: 3, sharePictures: true });
+    const phone = blockContent({ height: 18, width: 120, title: 'Wake up', start: '06:45', end: '07:15', people: 3 });
+    expect(phone).toMatchObject({ time: 'start', inline: true, pictures: 0 });
+  });
+
+  it('lets the title take two lines when the block has room for them and the time', () => {
+    const narrow = { width: 100, title: 'Lunch at grandma', ...times, people: 3 };
+    expect(blockContent({ height: 46, ...narrow })).toMatchObject({ lines: 3, titleLines: 2, time: 'range' });
+    expect(blockContent({ height: 32, ...narrow }).titleLines).toBe(1);
+    expect(blockContent({ height: 46, ...narrow, width: 200 }).titleLines).toBe(1);
+  });
+
+  it('gives the pictures a row of their own when there is one, else the end of the last line', () => {
+    const own = blockContent({ height: 60, width: 130, title: 'School', ...times, people: 3 });
+    expect(own).toMatchObject({ lines: 4, sharePictures: false, pictures: 3 });
+    const shared = blockContent({ height: 32, width: 140, title: 'School', ...times, people: 3 });
+    expect(shared).toMatchObject({ lines: 2, sharePictures: true, pictures: 3 });
+    expect(blockContent({ height: 32, width: 120, title: 'School', ...times, people: 3 }).pictures).toBe(1);
+  });
+
+  it('lets the title win: pictures are left out from the end', () => {
+    const long = blockContent({ height: 18, width: 80, title: 'Swimming lessons', ...times, people: 3 });
+    expect(long).toMatchObject({ time: null, pictures: 0 });
+    expect(blockContent({ height: 18, width: null, title: 'School', ...times, people: 3 }).pictures).toBe(3);
+  });
+
+  it('counts how many stacked pictures fit', () => {
+    expect([picturesWidth(0), picturesWidth(1), picturesWidth(3)]).toEqual([0, 16, 36]);
+    expect([15, 16, 26, 36, 100].map((free) => picturesThatFit(free, 3))).toEqual([0, 1, 2, 3, 3]);
+    expect(picturesThatFit(-10, 3)).toBe(0);
+  });
+});
+
+describe('grid with a panel: drawing', () => {
+  const now = at('2027-01-12T08:30:00Z');
+  const ctx = {
+    ...EN,
+    now,
+    today: '2027-01-12',
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    views: [...VIEWS],
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+  };
+  const school = () =>
+    mergeEvents(
+      indexAll([
+        on(ALEX, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'School' }),
+        on(SAM, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'School' }),
+        on(KIM, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'School' }),
+        on(ALEX, '2027-01-12T06:45', '2027-01-12T07:00', { summary: 'Wake up' }),
+      ]),
+      LOOKS,
+    );
+
+  it('scrolls a higher grid below the heads, with a label every 2 hours', () => {
+    const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const grid = renderTimeGrid(fakeDocument(), week, school(), { ...ctx, grid: gridScale('wide', 744) });
+    expect(grid.className).toBe('grid scroll');
+    expect(grid.children.map((n) => n.className)).toEqual(['grid-row grid-head', 'grid-scroll']);
+    const [, scroller] = grid.children;
+    expect(scroller.style.maxHeight).toBe('720px');
+    const body = scroller.children[0];
+    expect(body.className).toBe('grid-row grid-body');
+    expect(body.style.height).toBe('1152px');
+    const hours = walk(grid).filter((n) => n.className === 'hour');
+    expect(hours.map((n) => n.text)).toEqual(['02', '04', '06', '08', '10', '12', '14', '16', '18', '20', '22']);
+    expect(STYLES).toContain('scrollbar-gutter: stable');
+    expect(STYLES).toContain('calc(100% / 12)');
+  });
+
+  it('writes the time in the block and names everybody, also without a picture', () => {
+    const day = viewPeriod('day', '2027-01-12');
+    const nodes = walk(renderTimeGrid(fakeDocument(), day, school(), { ...ctx, grid: gridScale('wide', 744) }));
+    const block = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
+    expect(walk(block).find((n) => n.className === 'block-time').text).toBe('08:20 – 11:50');
+    expect(walk(block).filter((n) => n.className.startsWith('avatar'))).toHaveLength(3);
+    // A week in a narrow card: seven columns of about 40 px.
+    const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const narrow = walk(renderTimeGrid(fakeDocument(), week, school(), { ...ctx, grid: gridScale('narrow', 330) }));
+    const small = narrow.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
+    expect(walk(small).find((n) => n.className === 'block-time').text).toBe('08:20');
+    expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThan(3);
+    for (const name of ['Alex', 'Sam', 'Kim']) expect(small.attributes['aria-label']).toContain(name);
+    // A one-line block in the day view has its time behind the title.
+    const wake = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('Wake up'));
+    expect(wake.attributes['data-lines']).toBe('1');
+    const head = wake.children.find((n) => n.className === 'block-head');
+    expect(head.children.map((n) => n.className).slice(-3)).toEqual(['block-icon', 'block-title', 'block-time']);
+    expect(head.children.at(-1).text).toBe('06:45 – 07:00');
+  });
+
+  it('keeps the pictures off the text line they share', () => {
+    const day = viewPeriod('day', '2027-01-12');
+    const nodes = walk(renderTimeGrid(fakeDocument(), day, school(), { ...ctx, grid: gridScale('wide', 744) }));
+    const wake = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('Wake up'));
+    const head = wake.children.find((n) => n.className === 'block-head');
+    expect(head.style.paddingRight).toBe(`${picturesWidth(1) + 2}px`);
+  });
+
+  it('draws a card with one calendar exactly as before', () => {
+    const single = { ...EN, now, today: '2027-01-12', types: TYPES, hass: HASS, views: [...VIEWS] };
+    const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const events = indexAll([
+      timed('2027-01-12T07:50', '2027-01-12T08:20', { summary: 'Short' }),
+      timed('2027-01-12T08:20', '2027-01-12T11:50', { summary: 'Long' }),
+    ]);
+    const strip = (node) => JSON.stringify(walk(node).map((n) => [n.tagName, n.className, n.attributes, n.style, n.text]));
+    const before = renderTimeGrid(fakeDocument(), week, events, single);
+    const off = renderTimeGrid(fakeDocument(), week, events, { ...single, grid: gridScale('off', 700) });
+    expect(strip(off)).toBe(strip(before));
+    expect(off.className).toBe('grid');
+    expect(walk(off).some((n) => n.className === 'grid-scroll' || n.className === 'block-time')).toBe(false);
+    expect(walk(off).filter((n) => n.className === 'hour').map((n) => n.text)[0]).toBe('03');
+    expect(STYLES).toContain('.grid-body { height: 480px;');
+  });
+
+  it('lets the list beside the panel be as high as the grid', () => {
+    expect(STYLES).toContain('.layout.wide .timeline { max-height: 720px; }');
+    expect(STYLES).toContain('.timeline { max-height: 480px;');
   });
 });
 
