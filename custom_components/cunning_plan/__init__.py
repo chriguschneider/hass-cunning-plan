@@ -49,7 +49,12 @@ PANEL_URL_PATH = DOMAIN
 PANEL_ELEMENT = "cunning-plan-panel"
 PANEL_FILENAME = "cunning-plan-panel.js"
 PANEL_MODULE_URL = f"{CARD_URL_BASE}/{PANEL_FILENAME}?v={VERSION}"
-PANEL_ICON = "mdi:calendar-check"
+# The own symbol (#139), defined by the icon set of ICONS_FILENAME. The
+# sidebar is drawn on every page before any panel module loads, so the set is
+# the one module besides the card that goes through add_extra_js_url.
+PANEL_ICON = f"{DOMAIN}:{DOMAIN}"
+ICONS_FILENAME = "cunning-plan-icons.js"
+ICONS_URL = f"{CARD_URL_BASE}/{ICONS_FILENAME}?v={VERSION}"
 # A key of the frontend's own panel names, so each user reads it in their
 # language ("Calendar", "Kalender").
 PANEL_DEFAULT_TITLE = "calendar"
@@ -253,6 +258,8 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return
     title = panel_title(entry.options)
     if (panel := _our_panel(hass)) is not None:
+        # Kept over a reload with the panel; only added when it is missing.
+        _async_add_icons(hass)
         if panel.sidebar_title != title:
             # panel_custom has no update; the same config keeps the page open.
             frontend.async_register_built_in_panel(
@@ -271,7 +278,11 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
             "Another panel is registered at /%s; the calendar page is not added",
             PANEL_URL_PATH,
         )
+        _async_remove_icons(hass)
         return
+    # Before the panel, so an open frontend has the set when it draws the
+    # entry; the module redraws the entry when it comes later all the same.
+    _async_add_icons(hass)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
@@ -287,6 +298,21 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 @callback
 def _async_remove_panel(hass: HomeAssistant) -> None:
-    """Take the page out of the sidebar, if it is ours and there."""
+    """Take the page and its symbol out of the sidebar, if it is ours and there."""
     if _our_panel(hass) is not None:
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    _async_remove_icons(hass)
+
+
+@callback
+def _async_add_icons(hass: HomeAssistant) -> None:
+    """Load the icon set of the sidebar entry on every page, once."""
+    # Adding it again would tell every open frontend to load it again.
+    if ICONS_URL not in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
+        add_extra_js_url(hass, ICONS_URL)
+
+
+@callback
+def _async_remove_icons(hass: HomeAssistant) -> None:
+    if ICONS_URL in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
+        remove_extra_js_url(hass, ICONS_URL)

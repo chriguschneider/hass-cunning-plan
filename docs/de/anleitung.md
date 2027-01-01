@@ -86,8 +86,9 @@ Eine Nacht, geplant 21:00 – 07:00 und erfasst 21:25 – 06:50, behält beides.
 ### Die Kalenderseite
 
 Nach der Installation hat die Seitenleiste einen Eintrag **Kalender** (in der
-Sprache jedes Benutzers, mit dem Symbol eines Kalenders mit Häkchen), neben
-dem Kalender von Home Assistant. Er öffnet die Karte auf einer ganzen Seite,
+Sprache jedes Benutzers, mit dem eigenen Symbol von Cunning Plan, damit er
+sich vom Standardkalender unterscheidet), neben dem Kalender von Home
+Assistant. Er öffnet die Karte auf einer ganzen Seite,
 für alle Benutzer: zuerst deine Cunning-Plan-Kalender, dann alle anderen
 Kalender, die nicht ausgeblendet sind, jeweils nach Namen. Sie öffnet die
 Woche, auf dem Telefon die nächsten Tage, und merkt sich auf jedem Gerät die

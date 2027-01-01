@@ -133,8 +133,8 @@ planned 21:00 – 07:00 and recorded 21:25 – 06:50 keeps both.
 ### The calendar page
 
 After the installation the sidebar has an item **Calendar** (in each user's
-language, with the symbol of a calendar with a check mark), next to Home
-Assistant's own calendar. It opens the card on a full page, for every user:
+language, with Cunning Plan's own symbol, so it is told apart from the
+standard one), next to Home Assistant's own calendar. It opens the card on a full page, for every user:
 your Cunning Plan calendars first, then every other calendar that is not
 hidden, each by name. It opens on the week, on a phone on the next days,
 and remembers the view and the calendars switched off on each device.
