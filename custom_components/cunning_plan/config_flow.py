@@ -38,7 +38,6 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 from homeassistant.helpers.translation import async_get_translations
-from homeassistant.util import slugify
 
 from .const import (
     CONF_AUTO_DONE,
@@ -60,11 +59,21 @@ from .const import (
     DEFAULT_SIDEBAR,
     DOMAIN,
     FIELD_KINDS,
-    KIND_CHOICE,
-    KIND_TEXT,
     LOCAL_CALENDAR_DOMAIN,
     SUBENTRY_CALENDAR,
     SUBENTRY_EVENT_TYPE,
+)
+from .definitions import (
+    ERROR_FIELD_KEY_CHANGED,
+    event_type_data,
+    field_key_changed,
+    hex_to_rgb,
+    rgb_to_hex,
+    unique_key,
+)
+from .definitions import (
+    # Re-exported: the flow tests import the helpers from here.
+    clean_fields as clean_fields,
 )
 from .importer import async_import, source_path
 from .model import TYPE_PRESENCE_VALUES
@@ -231,14 +240,10 @@ class EventTypeSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             data, errors = _event_type_data(user_input)
-            # A row that arrives with a key nobody stored has had its key typed
-            # over; a new row comes without one and is given one from its name.
-            stored = {field[CONF_KEY] for field in subentry.data.get(CONF_FIELDS, [])}
-            if not errors and any(
-                (key := slugify(field.get(CONF_KEY) or "")) and key not in stored
-                for field in user_input.get(CONF_FIELDS) or []
+            if not errors and field_key_changed(
+                subentry.data, user_input.get(CONF_FIELDS) or []
             ):
-                errors = {CONF_FIELDS: "field_key_changed"}
+                errors = {CONF_FIELDS: ERROR_FIELD_KEY_CHANGED}
             if not errors:
                 data = {CONF_KEY: subentry.data[CONF_KEY], **data}
                 return self.async_update_and_abort(
@@ -456,21 +461,11 @@ def _event_type_data(
     user_input: Mapping[str, Any],
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Turn the form into subentry data without the type key, or errors."""
-    fields, error = clean_fields(user_input.get(CONF_FIELDS) or [])
-    if error:
-        return {}, {CONF_FIELDS: error}
-    data: dict[str, Any] = {CONF_NAME: user_input[CONF_NAME].strip()}
-    if icon := user_input.get(CONF_ICON):
-        data[CONF_ICON] = icon
-    if (color := user_input.get(CONF_COLOR)) is not None:
-        data[CONF_COLOR] = rgb_to_hex(color)
-    data[CONF_AUTO_DONE] = bool(user_input.get(CONF_AUTO_DONE))
-    data[CONF_DAILY_ROUTINE] = bool(user_input.get(CONF_DAILY_ROUTINE))
-    # A cleared field is absent from the input: the type says nothing.
-    if presence := user_input.get(CONF_PRESENCE):
-        data[CONF_PRESENCE] = presence
-    data[CONF_FIELDS] = fields
-    return data, {}
+    values = dict(user_input)
+    if (color := values.get(CONF_COLOR)) is not None:
+        values[CONF_COLOR] = rgb_to_hex(color)
+    data, error = event_type_data(values)
+    return data, ({CONF_FIELDS: error} if error else {})
 
 
 def _event_type_form_values(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -506,66 +501,3 @@ def _calendar_data(
 def _calendar_form_values(data: Mapping[str, Any]) -> dict[str, Any]:
     """Stored calendar data as the form shows it: the color as RGB."""
     return _event_type_form_values(data)
-
-
-def clean_fields(
-    rows: Iterable[Mapping[str, Any]],
-) -> tuple[list[dict[str, Any]], str | None]:
-    """Validate the field rows and give every new row a key.
-
-    A row that comes back with its key keeps it, whatever its name is now
-    (ADR-0003). Keys that are already there are collected first, so a
-    generated key never takes one of them.
-    """
-    rows = list(rows)
-    taken: set[str] = set()
-    for row in rows:
-        if key := slugify(row.get(CONF_KEY) or ""):
-            if key in taken:
-                return [], "duplicate_field_key"
-            taken.add(key)
-
-    fields: list[dict[str, Any]] = []
-    for row in rows:
-        name = (row.get(CONF_NAME) or "").strip()
-        kind = row.get(CONF_KIND) or KIND_TEXT
-        options = [
-            text for option in row.get(CONF_OPTIONS) or [] if (text := option.strip())
-        ]
-        if kind == KIND_CHOICE and not options:
-            return [], "choice_without_options"
-        if not (key := slugify(row.get(CONF_KEY) or "")):
-            key = unique_key(name, taken, "field")
-            taken.add(key)
-        fields.append(
-            {
-                CONF_KEY: key,
-                CONF_NAME: name or key,
-                CONF_KIND: kind,
-                CONF_OPTIONS: options if kind == KIND_CHOICE else [],
-            }
-        )
-    return fields, None
-
-
-def unique_key(name: str, taken: Iterable[str | None], fallback: str) -> str:
-    """Slug of the name, with ``_2``, ``_3`` ... if it is already taken."""
-    taken = set(taken)
-    base = slugify(name)
-    # slugify returns "unknown" for a name without a single letter or digit.
-    if not base or (base == "unknown" and "unknown" not in name.lower()):
-        base = fallback
-    key, number = base, 2
-    while key in taken:
-        key, number = f"{base}_{number}", number + 1
-    return key
-
-
-def rgb_to_hex(color: Iterable[int]) -> str:
-    """``[255, 136, 0]`` -> ``#ff8800``."""
-    return "#" + "".join(f"{max(0, min(255, int(c))):02x}" for c in color)
-
-
-def hex_to_rgb(color: str) -> list[int]:
-    """``#ff8800`` -> ``[255, 136, 0]``."""
-    return [int(color[i : i + 2], 16) for i in (1, 3, 5)]
