@@ -683,13 +683,8 @@ export class CunningPlanPanel extends Base {
   /** Take `today` as the element of the tab Today. */
   _useToday(today) {
     this._today = today;
-    today.iconUrl = iconUrl(import.meta.url);
     today.onOpen = (target) => this.openEvent(target);
     today.onCount = () => this._renderFrame();
-    today.onEmpty = (action) => {
-      if (action === 'integration') navigateTo(INTEGRATION_PATH);
-      else this.selectTab('calendar');
-    };
   }
 
   /** The tab Setup: a box the tab's element is put into once it is loaded. */

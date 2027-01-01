@@ -884,17 +884,6 @@ describe('width of the page and the tab Today (#112)', () => {
     expect(panel.activeTab).toBe('calendar');
     expect(card.openEvent).toHaveBeenCalledWith(target);
   });
-
-  it('follows the button of an empty tab', () => {
-    const dispatchEvent = vi.fn();
-    const { panel, today } = withToday();
-    const pushState = globalThis.history.pushState;
-    vi.stubGlobal('dispatchEvent', dispatchEvent);
-    today.onEmpty('integration');
-    expect(pushState).toHaveBeenLastCalledWith(null, '', '/config/integrations/integration/cunning_plan');
-    today.onEmpty('calendar');
-    expect(panel.activeTab).toBe('calendar');
-  });
 });
 
 describe('page colors', () => {

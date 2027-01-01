@@ -84,8 +84,6 @@ export const TODAY_TEXTS = {
     tomorrow: 'Tomorrow',
     nothing_planned: 'Nothing planned',
     empty: 'No calendar to show yet.',
-    open_integration: 'Set up calendars',
-    open_calendar: 'Open calendar',
     loading: 'Loading…',
     needs_title: 'Needs you',
     needs_question: 'Did this happen?',
@@ -130,8 +128,6 @@ export const TODAY_TEXTS = {
     tomorrow: 'Morgen',
     nothing_planned: 'Nichts geplant',
     empty: 'Noch kein Kalender zum Zeigen.',
-    open_integration: 'Kalender einrichten',
-    open_calendar: 'Kalender öffnen',
     loading: 'Wird geladen…',
     needs_title: 'Braucht dich',
     needs_question: 'Hat das stattgefunden?',
@@ -594,15 +590,12 @@ export function needsCalls(row, action) {
   });
 }
 
-/** What an empty tab offers: administrators set up calendars, others open the calendar. */
+/**
+ * What the tab says when every calendar is switched off. Without any calendar
+ * the page shows its first page instead (issue #199); this is only a line.
+ */
 export function emptyModel(hass) {
-  const lang = displayContext(hass).lang;
-  const admin = Boolean(hass?.user?.is_admin);
-  return {
-    text: todayText(lang, 'empty'),
-    button: todayText(lang, admin ? 'open_integration' : 'open_calendar'),
-    action: admin ? 'integration' : 'calendar',
-  };
+  return { text: todayText(displayContext(hass).lang, 'empty') };
 }
 
 /** The calendars shown: those of the page, without those switched off on this device. */
@@ -934,21 +927,12 @@ function renderTomorrow(doc, model, open) {
 export function renderToday(
   doc,
   model,
-  { narrow = false, iconUrl = null, open = null, empty = null, answer = null, expanded = false, toggle = null } = {},
+  { narrow = false, open = null, answer = null, expanded = false, toggle = null } = {},
 ) {
   const root = el(doc, 'div', 'content today');
   if (model.empty) {
-    const box = el(doc, 'div', 'empty wide');
-    if (iconUrl) {
-      const logo = el(doc, 'img');
-      logo.setAttribute('src', iconUrl);
-      logo.setAttribute('alt', '');
-      box.append(logo);
-    }
-    const button = el(doc, 'button', 'button main', model.empty.button);
-    button.type = 'button';
-    button.addEventListener('click', () => empty?.(model.empty.action));
-    box.append(el(doc, 'p', null, model.empty.text), button);
+    const box = el(doc, 'section', 'box wide');
+    box.append(el(doc, 'p', 'small', model.empty.text));
     root.append(box);
     return root;
   }
@@ -1077,10 +1061,8 @@ export class CunningPlanToday extends Base {
     this._expanded = false;
     // Set by the page: opens an event in Calendar, and follows the empty tab's button.
     this.onOpen = null;
-    this.onEmpty = null;
     // Set by the page: told when the number of Needs you rows changes.
     this.onCount = null;
-    this.iconUrl = null;
   }
 
   /** The number of events that need the user: the page shows it on its tab. */
@@ -1330,9 +1312,7 @@ export class CunningPlanToday extends Base {
     this._content.replaceChildren(
       renderToday(document, model, {
         narrow: this._narrow,
-        iconUrl: this.iconUrl,
         open: (target) => this.onOpen?.(target),
-        empty: (action) => this.onEmpty?.(action),
         answer: (row, action) => this._answer(row, action),
         expanded: this._expanded,
         toggle: () => {
