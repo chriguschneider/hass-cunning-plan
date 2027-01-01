@@ -711,6 +711,8 @@ export class CunningPlanPanel extends Base {
     setup.onNavigate = (section) =>
       navigateTo(`${tabPath(this._route?.prefix, 'setup')}${section ? `/${section}` : ''}`);
     setup.onIntegration = () => navigateTo(INTEGRATION_PATH);
+    // Where Back wanted to go, after unsaved changes were discarded.
+    setup.onPath = (path) => navigateTo(path);
     // A save the server refused for the right: ask again, and the tab goes.
     setup.onDenied = () => this._fetchOwn();
     // A change: the answer the tab waited for, or ask anew.
@@ -741,6 +743,8 @@ export class CunningPlanPanel extends Base {
   selectTab(key, { focus = false } = {}) {
     if (!this._tabs.some((tab) => tab.key === key)) return;
     const changed = key !== this._active;
+    // Unsaved changes in Setup ask before the tab goes.
+    if (changed && this._active === 'setup' && this._setup?.guard?.(() => this.selectTab(key, { focus }))) return;
     this._chosen = true;
     this._active = key;
     if (changed) {

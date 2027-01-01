@@ -6,7 +6,7 @@
 
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const symbols = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
-const { errorText, textColorOn } = lib;
+const { calendarLooks, errorText, textColorOn } = lib;
 const { renderSymbolPicker, renderColorPicker } = symbols;
 
 const DOMAIN = 'cunning_plan';
@@ -53,12 +53,15 @@ export const EDITOR_TEXTS = {
     done_name: 'Done when it is over',
     done_note: 'Nobody has to confirm it',
     presence: 'Presence',
+    presence_note: 'What it says about being at home',
     presence_none: 'Says nothing',
     presence_away: 'Away',
     presence_home: 'At home',
     allowed_in: 'Allowed in',
     allowed_note: 'These calendars allow only certain types',
     look: 'Symbol and color',
+    symbol_label: 'Symbol',
+    color_label: 'Color',
     cancel: 'Cancel',
     save: 'Save',
     back: 'Back',
@@ -108,12 +111,15 @@ export const EDITOR_TEXTS = {
     done_name: 'Erledigt, wenn es vorbei ist',
     done_note: 'Niemand muss es bestätigen',
     presence: 'Anwesenheit',
+    presence_note: 'Was der Termin über das Zuhausesein sagt',
     presence_none: 'Sagt nichts',
     presence_away: 'Unterwegs',
     presence_home: 'Zuhause',
     allowed_in: 'Erlaubt in',
     allowed_note: 'Diese Kalender erlauben nur bestimmte Typen',
     look: 'Symbol und Farbe',
+    symbol_label: 'Symbol',
+    color_label: 'Farbe',
     cancel: 'Abbrechen',
     save: 'Speichern',
     back: 'Zurück',
@@ -168,6 +174,17 @@ export function typesSectionSummary(config, lang) {
 }
 
 // --- The draft ----------------------------------------------------------------
+
+/** How the card shows each calendar of the config: picture or initial, symbol and color. */
+export function calendarPictures(config, hass) {
+  const ids = [...new Set([...(config?.order ?? []), ...Object.keys(config?.calendars ?? {}), ...Object.keys(config?.foreign ?? {})])];
+  return calendarLooks(
+    ids.map((entity) => ({ entity })),
+    config?.calendars ?? {},
+    hass,
+    config?.foreign ?? {},
+  );
+}
 
 /**
  * The calendars that limit their types, each with whether it allows `key`.
@@ -351,13 +368,14 @@ export function serverErrors(error, draft, lang) {
 
 /**
  * Everything the section shows, as plain data. `editor` is the element's state:
- * `{ key, draft, original, errors, open, query, ask, waiting, note }`, or null
+ * `{ key, draft, original, errors, open, query, waiting, note }`, or null
  * while no type is chosen.
  */
-export function typesModel({ config, lang, narrow, editor }) {
+export function typesModel({ config, hass, lang, narrow, editor }) {
   const rows = typeRows(config, lang);
   const draft = editor?.draft ?? null;
   const limited = draft ? limitedCalendars(config, draft.key) : [];
+  const looks = limited.length ? calendarPictures(config, hass) : {};
   return {
     lang,
     narrow: Boolean(narrow),
@@ -372,10 +390,18 @@ export function typesModel({ config, lang, narrow, editor }) {
           errors: editor.errors ?? { fields: {} },
           open: editor.open ?? null,
           query: editor.query ?? '',
-          ask: Boolean(editor.ask),
           waiting: Boolean(editor.waiting),
           note: editor.note ?? null,
-          calendars: limited.map((cal) => ({ ...cal, on: Boolean(draft.allow?.[cal.entity]) })),
+          calendars: limited.map((cal) => {
+            const look = looks[cal.entity];
+            return {
+              ...cal,
+              on: Boolean(draft.allow?.[cal.entity]),
+              picture: look?.picture ?? null,
+              initial: look?.initial ?? '',
+              color: look?.color ?? null,
+            };
+          }),
         }
       : null,
   };
@@ -415,6 +441,24 @@ export function badge(doc, iconName, color) {
   return node;
 }
 
+/** A calendar as everywhere: the person's picture (or initial) in a ring of its color, else its symbol. */
+export function ring(doc, row) {
+  const node = el(doc, 'span', 'round ring');
+  if (row.color) node.style?.setProperty?.('border-color', row.color);
+  if (row.picture) {
+    const img = el(doc, 'img');
+    img.setAttribute('src', row.picture);
+    img.setAttribute('alt', '');
+    node.append(img);
+  } else if (row.initial) {
+    node.append(el(doc, 'span', 'initial', row.initial));
+  } else {
+    node.append(icon(doc, row.icon));
+    if (row.color) node.style?.setProperty?.('color', row.color);
+  }
+  return node;
+}
+
 export function iconButton(doc, label, iconName, focus, onClick, disabled = false) {
   const button = el(doc, 'button', 'button round-only');
   button.type = 'button';
@@ -448,9 +492,9 @@ export function problem(doc, text, role = 'alert') {
   return node;
 }
 
-export function switchRow(doc, { label, note, on, disabled, focus, toggle, iconName = null }) {
+export function switchRow(doc, { label, note, on, disabled, focus, toggle, mark = null }) {
   const line = el(doc, 'div', 'row');
-  if (iconName) line.append(badge(doc, iconName, null));
+  if (mark) line.append(mark);
   const words = el(doc, 'span', 'text');
   words.append(el(doc, 'strong', 'cut', label));
   if (note) words.append(el(doc, 'span', 'small', note));
@@ -529,11 +573,14 @@ export function textField(doc, label, value, focus, onInput, error) {
 function renderFieldRow(doc, editor, lang, index, h) {
   const { draft, errors } = editor;
   const field = draft.fields[index];
+  // A missing name is marked at the name, every other refusal at the options.
+  const error = errors.fields?.[index] ?? null;
+  const unnamed = error && !field.name.trim() ? error : null;
   const row = el(doc, 'div', 'field-row');
   row.setAttribute('role', 'group');
   row.setAttribute('aria-label', field.name || editorText(lang, 'new_field'));
   row.append(
-    textField(doc, editorText(lang, 'field_name'), field.name, 'field-name', (text) => h.fieldSet?.(index, 'name', text, true), null),
+    textField(doc, editorText(lang, 'field_name'), field.name, 'field-name', (text) => h.fieldSet?.(index, 'name', text, true), unnamed),
     choiceGroup(
       doc,
       editorText(lang, 'field_kind'),
@@ -544,7 +591,7 @@ function renderFieldRow(doc, editor, lang, index, h) {
     ),
   );
   if (field.kind === 'choice') {
-    const box = el(doc, 'label', errors.fields?.[index] ? 'field wrong' : 'field');
+    const box = el(doc, 'label', error && !unnamed ? 'field wrong' : 'field');
     const area = el(doc, 'textarea');
     area.value = field.options.join('\n');
     area.setAttribute('rows', '4');
@@ -586,28 +633,41 @@ function renderEditor(doc, model, h) {
 
   const saveButton = () => textButton(doc, editorText(lang, 'save'), 'button main', 'save', () => h.save?.(), { disabled: busy });
   const preview = badge(doc, draft.icon, draft.color || null);
-  const head = el(doc, 'div', 'top');
   if (narrow) {
-    head.append(iconButton(doc, editorText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', null, editor.heading), saveButton());
-  } else {
-    head.append(preview, el(doc, 'h3', null, editor.heading));
+    const head = el(doc, 'div', 'top editor-head');
+    head.append(
+      iconButton(doc, editorText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()),
+      el(doc, 'h2', 'cut', editor.heading),
+      saveButton(),
+    );
+    root.append(head);
   }
-  root.append(head);
 
-  // Symbol and color: at the left on a wide screen.
-  const looks = group(doc, groupClass + ' looks', editorText(lang, 'look'));
-  if (narrow) looks.prepend(preview);
-  looks.append(
-    renderSymbolPicker(doc, {
-      value: draft.icon,
-      color: draft.color,
-      lang,
-      query: editor.query,
-      onChange: (name) => h.set?.('icon', name),
-      onSearch: (text) => h.query?.(text),
-    }),
-    renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) }),
-  );
+  // Symbol and color: at the left on a wide screen, under the heading.
+  const looks = group(doc, groupClass + ' looks');
+  const picker = renderSymbolPicker(doc, {
+    value: draft.icon,
+    color: draft.color,
+    lang,
+    query: editor.query,
+    onChange: (name) => h.set?.('icon', name),
+    onSearch: (text) => h.query?.(text),
+  });
+  const colors = renderColorPicker(doc, { value: draft.color, lang, onChange: (hex) => h.set?.('color', hex) });
+  const title = el(doc, 'div', 'editor-title');
+  if (narrow) {
+    title.append(preview, el(doc, 'h3', 'cut', editorText(lang, 'look')));
+    looks.append(title, picker, colors);
+  } else {
+    title.append(preview, el(doc, 'h3', 'cut', editor.heading));
+    looks.append(
+      title,
+      el(doc, 'p', 'label', editorText(lang, 'symbol_label')),
+      picker,
+      el(doc, 'p', 'label colors', editorText(lang, 'color_label')),
+      colors,
+    );
+  }
 
   const form = el(doc, 'div', 'form');
   const namePart = group(doc, groupClass);
@@ -624,10 +684,12 @@ function renderEditor(doc, model, h) {
     chip.addEventListener('click', () => h.openField?.(editor.open === index ? null : index));
     chips.append(chip);
   });
-  chips.append(textButton(doc, editorText(lang, 'add_field'), 'chip', 'add-field', () => h.addField?.(), { iconName: 'mdi:plus' }));
+  chips.append(textButton(doc, editorText(lang, 'add_field'), 'chip add', 'add-field', () => h.addField?.(), { iconName: 'mdi:plus' }));
   fieldsPart.append(chips);
   if (editor.open != null && draft.fields[editor.open]) fieldsPart.append(renderFieldRow(doc, editor, lang, editor.open, h));
-  const fieldError = errors.fieldsGeneral ?? Object.values(errors.fields ?? {})[0] ?? null;
+  // The open row shows a missing name itself.
+  const shownAtName = (index) => Number(index) === editor.open && !draft.fields[index]?.name.trim();
+  const fieldError = errors.fieldsGeneral ?? Object.entries(errors.fields ?? {}).find(([index]) => !shownAtName(index))?.[1] ?? null;
   fieldsPart.append(problem(doc, fieldError));
 
   const routine = group(doc, groupClass);
@@ -650,17 +712,22 @@ function renderEditor(doc, model, h) {
       toggle: (on) => h.set?.('auto_done', on),
     }),
   );
-  const presence = group(doc, groupClass, editorText(lang, 'presence'));
-  presence.append(
-    choiceGroup(
-      doc,
-      editorText(lang, 'presence'),
-      PRESENCE_VALUES.map((value) => ({ value, text: editorText(lang, `presence_${value || 'none'}`) })),
-      draft.presence,
-      'presence',
-      (value) => h.set?.('presence', value),
-    ),
-  );
+  const presence = group(doc, groupClass);
+  const presenceRow = el(doc, 'label', 'row');
+  const words = el(doc, 'span', 'text');
+  words.append(el(doc, 'strong', null, editorText(lang, 'presence')), el(doc, 'span', 'small', editorText(lang, 'presence_note')));
+  const select = el(doc, 'select', 'pill-select');
+  select.setAttribute('data-focus', 'presence');
+  for (const value of PRESENCE_VALUES) {
+    const option = el(doc, 'option', null, editorText(lang, `presence_${value || 'none'}`));
+    option.value = value;
+    if (value === draft.presence) option.setAttribute('selected', 'selected');
+    select.append(option);
+  }
+  select.value = draft.presence;
+  select.addEventListener('change', () => h.set?.('presence', select.value));
+  presenceRow.append(words, select);
+  presence.append(presenceRow);
 
   form.append(namePart, fieldsPart, routine, done, presence);
   if (editor.calendars.length) {
@@ -673,7 +740,7 @@ function renderEditor(doc, model, h) {
           on: cal.on,
           disabled: !cal.control,
           focus: `allow-${cal.entity}`,
-          iconName: cal.icon,
+          mark: ring(doc, cal),
           toggle: (on) => h.allow?.(cal.entity, on),
         }),
       );
@@ -682,19 +749,9 @@ function renderEditor(doc, model, h) {
     form.append(allowed);
   }
 
-  const actions = el(doc, 'div', 'actions');
-  if (editor.ask) {
-    const question = el(doc, 'p', 'answer notice', editorText(lang, 'leave_question'));
-    question.setAttribute('role', 'alert');
-    actions.append(
-      question,
-      textButton(doc, editorText(lang, 'discard'), 'button danger', 'discard', () => h.discard?.()),
-      textButton(doc, editorText(lang, 'keep'), 'button', 'keep', () => h.keep?.()),
-    );
-  } else {
-    actions.append(textButton(doc, editorText(lang, 'cancel'), 'button', 'cancel', () => h.cancel?.()));
-    if (!narrow) actions.append(saveButton());
-  }
+  const actions = el(doc, 'div', 'actions form-actions');
+  actions.append(textButton(doc, editorText(lang, 'cancel'), 'button quiet', 'cancel', () => h.cancel?.()));
+  if (!narrow) actions.append(saveButton());
   form.append(actions);
   const note = editor.note;
   const status = el(doc, 'p', note?.problem ? 'answer problem' : 'answer', note?.text ?? errors.general ?? '');
@@ -722,6 +779,7 @@ export function renderTypes(doc, model, handlers = {}) {
     box.append(model.editor ? renderEditor(doc, model, handlers) : renderList(doc, model, handlers));
     return box;
   }
+  if (model.editor) box.className = 'box wide types open';
   const layout = el(doc, 'div', 'types-layout');
   layout.append(renderList(doc, model, handlers));
   if (model.editor) layout.append(renderEditor(doc, model, handlers));
@@ -731,23 +789,54 @@ export function renderTypes(doc, model, handlers = {}) {
 
 // Only what this section needs besides design.css and the pickers' styles.
 export const TYPES_STYLE = `
-  .types-layout { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-start; }
-  .types-list { flex: 1 1 280px; min-width: 0; }
-  .types-editor { flex: 2 1 420px; min-width: 0; display: grid; gap: var(--s3); }
-  .narrow-editor { gap: 12px; }
-  .types-body { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-start; }
-  .types-body > .looks { flex: 1 1 260px; min-width: 0; }
-  .types-body > .form { flex: 2 1 300px; min-width: 0; display: grid; gap: var(--s3); }
-  .narrow .types-body { display: grid; }
-  .form > .part { padding-bottom: var(--s3); border-bottom: 1px solid var(--divider-color); }
-  .form > .box { display: grid; gap: var(--s2); }
-  .part > h3, .box > h3 { margin-bottom: var(--s2); }
+  .types-layout { display: flex; align-items: stretch; }
+  .types-list { flex: 0 0 340px; min-width: 0; }
+  .types-editor { flex: 1 1 0; min-width: 0; display: grid; gap: var(--s3); align-content: start; }
+  .box.types.open { padding: 0; }
+  .types-layout > .types-list:not(:only-child) { padding: var(--s3) 0; border-right: 1px solid var(--divider-color); }
+  .types-layout > .types-list:not(:only-child) > * { margin-inline: var(--s3); }
+  .types-layout > .types-list:not(:only-child) > .row { margin: 0; padding-inline: var(--s3); border-radius: 0; }
+  .types-layout > .types-list:only-child { flex: 1 1 auto; }
+  .types-layout > .types-editor { padding: var(--s3) var(--s3) var(--s3) var(--s4); }
+  .types-body { display: grid; grid-template-columns: minmax(0, 484px) minmax(260px, 1fr); gap: var(--s4); align-items: start; }
+  .types-body > .looks { min-width: 0; }
+  .types-body > .form { min-width: 0; display: grid; gap: 12px; }
+  .narrow-editor { gap: 12px; width: 100%; max-width: 640px; justify-self: center; margin-inline: auto; }
+  .narrow-editor .types-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .narrow-editor .types-body > .form > .box { display: grid; gap: var(--s2); }
+  .editor-head > h2 { flex: 1; min-width: 0; }
+  .top > .button.round-only:first-child { flex: none; }
+  .editor-title { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
+  .editor-title > h3 { margin: 0; flex: 1; }
+  .label { font-size: 13px; color: var(--secondary-text-color); margin-bottom: var(--s2); }
+  .label.colors { margin-top: var(--s4); }
+  .narrow-editor .cp-colors { margin-top: var(--s4); }
+  .types .cp-symbols input[type=search] { width: 100%; border: 0; border-radius: 99px; color: inherit; padding-left: 44px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23888'%3E%3Cpath d='M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'/%3E%3C/svg%3E") 14px center / 20px no-repeat var(--soft); }
+  /* Rows of 48 px, headings too, so the box always ends with a whole row. */
+  .types .cp-symbol-box { max-height: 140px; }
+  .types .cp-symbol-heading { height: 44px; margin: 0 0 4px; display: flex; align-items: flex-end; padding-bottom: 4px; }
+  .types .cp-symbol-box > .cp-symbol-heading:first-child { display: none; }
+  .types .cp-symbol-grid { margin-bottom: 4px; }
+  .types .cp-symbol { height: 44px; }
+  .form .row { border-top: 0; padding-block: 2px; }
+  .form .chips .chip:not(.add) { background: var(--soft); border-color: transparent; }
+  .form .chips .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .pill-select { flex: none; font: inherit; color: inherit; min-height: var(--tap); padding: 0 14px; border: 0; border-radius: 99px; background: var(--soft); cursor: pointer; }
+  .pill-select option { background: var(--card-background-color); color: var(--primary-text-color); }
+  .form-actions { justify-content: flex-end; }
+  .button.quiet { background: none; font-weight: 600; }
+  .part > h3 { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); margin-bottom: var(--s2); }
+  .box > h3 { margin-bottom: var(--s2); }
   .button.outlined { background: none; border: 1px solid var(--accent-text); color: var(--accent-text); font-weight: 600; }
   .row.chosen { background: var(--accent-soft, var(--soft)); border-radius: var(--part); padding-inline: var(--s2); }
   .types-list > .row { text-align: left; }
-  .types .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .types .cut, .editor-head .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .types .text > .cut { display: block; }
   .types .text { min-width: 0; }
+  .round.ring { width: 32px; height: 32px; background: var(--card-background-color); border: 2px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }
+  .round.ring img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .round.ring .initial { font-size: 14px; font-weight: 600; }
   .field-row { display: grid; gap: var(--s2); margin-top: var(--s2); padding: var(--s3); border: 1px solid var(--divider-color); border-radius: var(--part); }
   .field-row textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border: 1px solid var(--field-line); border-radius: var(--part); background: var(--card-background-color); }
   .field.wrong textarea { border: 2px solid var(--problem); }

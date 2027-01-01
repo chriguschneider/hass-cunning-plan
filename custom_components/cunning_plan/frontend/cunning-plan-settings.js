@@ -14,6 +14,7 @@ const { SYMBOL_STYLES } = await import(besideUrl(import.meta.url, 'cunning-plan-
 const {
   TYPES_STYLE,
   draftFromType,
+  textButton,
   editorText,
   hasErrors,
   isDirty,
@@ -54,6 +55,13 @@ const { LINKS_STYLE, linkCalendars, linkFailure, linkText, linksKey, linksModel,
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
 
+// Below this width of the tab the list and an editor do not fit side by side:
+// the editor is a page of its own, as when narrow.
+export const SIDE_BY_SIDE_PX = 920;
+// Where the scroll position waits while Home Assistant builds the page anew.
+const SCROLL_KEY = 'cunning-plan-setup-scroll';
+const SCROLL_KEEP_MS = 15000;
+
 // How long the page waits for the calendars after a change, and how often it asks.
 export const SETTINGS_WAIT_MS = 15000;
 export const SETTINGS_POLL_MS = 1000;
@@ -71,7 +79,7 @@ export const SETTINGS_TEXTS = {
     calendars_name: 'Calendars and people',
     links_name: 'Linked with other calendars',
     routine_name: 'Daily routine',
-    routine_text: 'These repeat nearly every day. Month and list sum them up in one line.',
+    routine_text: 'These repeat nearly every day. Month and list sum them up in one line, and Needs you does not ask about them.',
     routine_none: 'No event types yet',
     routine_summary: '{count} of {total} event types',
     page_name: 'Page',
@@ -97,7 +105,7 @@ export const SETTINGS_TEXTS = {
     calendars_name: 'Kalender und Personen',
     links_name: 'Mit anderen Kalendern verknüpft',
     routine_name: 'Alltag',
-    routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen.',
+    routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen, und „Braucht dich“ fragt nicht danach.',
     routine_none: 'Noch keine Typen',
     routine_summary: '{count} von {total} Typen',
     page_name: 'Seite',
@@ -218,12 +226,16 @@ export async function waitForConfig(
  * cunning_plan/config; `draft` the text typed in the name field; `section`
  * the open section of the narrow list; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
+  // An editor that is a page of its own: always when narrow, and where it does not fit beside its list.
+  const own = Boolean(narrow || paged);
   return {
-    types: typesModel({ config, lang, narrow, editor }),
-    calendars: calendarsModel({ config, hass, lang, narrow, editor: calendarEditor, note: calendarNote }),
+    paged: Boolean(paged) && !narrow,
+    ask: Boolean(ask),
+    types: typesModel({ config, hass, lang, narrow: own && Boolean(narrow || editor), editor }),
+    calendars: calendarsModel({ config, hass, lang, narrow: own && Boolean(narrow || calendarEditor), editor: calendarEditor, note: calendarNote }),
     links: linksModel({ config, hass, state: links, now, narrow }),
     lang,
     narrow: Boolean(narrow),
@@ -342,7 +354,7 @@ function renderPage(doc, model, { pick, title, integration }) {
   heading.id = 'page-title';
   box.append(heading);
 
-  const opens = el(doc, 'div', 'field');
+  const opens = el(doc, 'div', 'field inline');
   opens.append(
     el(doc, 'span', null, settingsText(lang, 'opens_with')),
     choice(
@@ -355,9 +367,14 @@ function renderPage(doc, model, { pick, title, integration }) {
     ),
   );
 
-  const who = el(doc, 'div', 'field');
-  who.append(
+  const who = el(doc, 'div', 'field inline');
+  const words = el(doc, 'span', 'words');
+  words.append(
     el(doc, 'span', null, settingsText(lang, 'who_changes')),
+    el(doc, 'span', 'small', settingsText(lang, page.canEditAccess ? 'everyone_note' : 'admin_only_note')),
+  );
+  who.append(
+    words,
     choice(
       doc,
       settingsText(lang, 'who_changes'),
@@ -369,10 +386,9 @@ function renderPage(doc, model, { pick, title, integration }) {
       !page.canEditAccess,
       (value) => pick?.('settings_access', value),
     ),
-    el(doc, 'span', 'small', settingsText(lang, page.canEditAccess ? 'everyone_note' : 'admin_only_note')),
   );
 
-  const name = el(doc, 'label', 'field');
+  const name = el(doc, 'label', 'field inline');
   const input = el(doc, 'input');
   input.type = 'text';
   input.value = page.title;
@@ -414,7 +430,45 @@ function renderSection(doc, model, key, handlers) {
  * and `back()`. Every text is set with textContent.
  */
 export function renderSettings(doc, model, handlers = {}) {
+  const root = renderContent(doc, model, handlers);
+  if (model.ask) {
+    // Nothing else can be operated while the question is open.
+    for (const node of root.children) node.setAttribute('inert', '');
+    root.append(renderQuestion(doc, model, handlers));
+  }
+  return root;
+}
+
+/** The question before unsaved changes go: over the page, so it is always in sight. */
+function renderQuestion(doc, model, handlers) {
+  const { lang } = model;
+  const layer = el(doc, 'div', 'ask-layer');
+  const dialog = el(doc, 'div', 'dialog');
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-modal', 'true');
+  const question = el(doc, 'h2', null, editorText(lang, 'leave_question'));
+  question.id = 'leave-question';
+  dialog.setAttribute('aria-labelledby', question.id);
+  const actions = el(doc, 'div', 'actions');
+  actions.append(
+    textButton(doc, editorText(lang, 'keep'), 'button', 'keep', () => handlers.keep?.()),
+    textButton(doc, editorText(lang, 'discard'), 'button danger', 'discard', () => handlers.discard?.()),
+  );
+  dialog.append(question, actions);
+  dialog.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') handlers.keep?.();
+  });
+  layer.append(dialog);
+  return layer;
+}
+
+function renderContent(doc, model, handlers) {
   const root = el(doc, 'div', 'content settings');
+  const page = model.types.editor ? 'types' : model.calendars.editor ? 'calendars' : null;
+  if (model.paged && page) {
+    root.append(renderSection(doc, model, page, handlers));
+    return root;
+  }
   if (!model.narrow) {
     for (const section of SECTIONS) {
       const node = renderSection(doc, model, section.key, handlers);
@@ -460,8 +514,10 @@ export function renderSettings(doc, model, handlers = {}) {
   back.addEventListener('click', () => handlers.back?.());
   head.append(back, el(doc, 'h2', null, current?.name ?? ''));
   root.append(head);
+  // The section's name stands beside the arrow, not again in its box.
   const node = renderSection(doc, model, model.section, handlers);
-  if (!['types', 'calendars', 'links'].includes(model.section)) node.className = 'box wide';
+  if (!['types', 'calendars'].includes(model.section)) node.className = model.section === 'links' ? 'box wide links in-section' : 'box wide in-section';
+  else node.className += ' in-section';
   root.append(node);
   return root;
 }
@@ -475,7 +531,19 @@ export const SETTINGS_STYLE = `
   .box.rows { padding-block: var(--s2); }
   .box.rows > .row { text-align: left; }
   .box > .small { margin-bottom: var(--s2); }
-  .fields { display: grid; gap: var(--s3); max-width: 560px; }
+  .fields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) 48px; }
+  .fields > .answer { flex-basis: 100%; margin: 0; }
+  .field.inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-width: 0; }
+  .field.inline .words { display: grid; }
+  .field.inline .words > span:first-child, .field.inline > span:first-child { font-weight: 600; }
+  .field.inline input { width: 220px; }
+  .narrow .field.inline { flex-direction: column; align-items: flex-start; }
+  .narrow .field.inline input { width: 100%; }
+  .narrow .field.inline:has(input) { align-self: stretch; align-items: stretch; width: 100%; }
+  .in-section > h2, .in-section .types-list > .top > h2 { display: none; }
+  .in-section .types-list > .top { justify-content: flex-end; }
+  .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
+  .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
   .back { display: flex; align-items: center; gap: var(--s2); }
   .box > a.button { margin-top: var(--s3); white-space: normal; text-align: left; }
@@ -502,7 +570,13 @@ export class CunningPlanSettings extends Base {
     this._editor = null;
     // The open calendar editor: { draft, original, errors, query, waiting, note }.
     this._calEditor = null;
-    this._leaving = null;
+    // The question about unsaved changes: { drop, action }, or null.
+    this._ask = null;
+    // The width of the tab, and whether a history entry was added for an editor page.
+    this._width = 0;
+    this._pushed = false;
+    this._listScroll = null;
+    this._onPopState = (ev) => this._popState(ev);
     // The links section: { events, failed, answered, busy, asking, problems }, or null until it is shown.
     this._links = null;
     // Set by the page: told of a change (with the fresh config if there is one),
@@ -532,6 +606,124 @@ export class CunningPlanSettings extends Base {
     return this._narrow;
   }
 
+  /** The width of the tab: below SIDE_BY_SIDE_PX an editor is a page of its own. */
+  set width(value) {
+    const before = this._paged;
+    this._width = Number(value) || 0;
+    if (before !== this._paged) this._render();
+  }
+
+  get _paged() {
+    return !this._narrow && this._width > 0 && this._width < SIDE_BY_SIDE_PX;
+  }
+
+  /** The editors with changes nobody saved. */
+  _dirtySlots() {
+    const slots = [];
+    const type = this._editor;
+    if (type && !type.waiting && isDirty(type.draft, type.original)) slots.push('_editor');
+    const calendar = this._calEditor;
+    if (calendar && !calendar.waiting && isCalendarDirty(calendar.draft, calendar.original)) slots.push('_calEditor');
+    return slots;
+  }
+
+  /**
+   * Run `action` later if `slots` hold unsaved changes: ask, and only the
+   * button "Discard" drops them. Returns whether it asks.
+   */
+  _hold(action, slots = this._dirtySlots()) {
+    const dirty = this._dirtySlots().filter((slot) => slots.includes(slot));
+    if (!dirty.length) return false;
+    this._ask = { drop: dirty, action };
+    this._focusNext = 'keep';
+    this._render();
+    return true;
+  }
+
+  /** For the page, before it changes the tab: true if Setup asks first. */
+  guard(action) {
+    return this._hold(action);
+  }
+
+  /**
+   * Back of the browser with unsaved changes: put the address back before Home
+   * Assistant sees it, and ask. Listens in the capture phase for that.
+   */
+  _popState(ev) {
+    if (!this._dirtySlots().length) return;
+    ev.stopImmediatePropagation?.();
+    const location = globalThis.location;
+    const target = `${location.pathname}${location.search}`;
+    globalThis.history.pushState(globalThis.history.state ?? null, '', this._address ?? target);
+    this._hold(() => this.onPath?.(target));
+  }
+
+  /** The scrolling element around the tab (the page's content), or null. */
+  _scroller() {
+    let node = this.parentElement;
+    while (node && !(node.scrollHeight > node.clientHeight && /auto|scroll/.test(globalThis.getComputedStyle?.(node).overflowY))) node = node.parentElement;
+    return node ?? null;
+  }
+
+  /** An editor page opens at its top, and closing it returns to the place in the list. */
+  _pageOpened() {
+    if (!this._narrow && !this._paged) return;
+    const scroller = this._scroller();
+    if (scroller) {
+      if (this._listScroll == null) this._listScroll = scroller.scrollTop;
+      this._scrollTo = 0;
+    }
+  }
+
+  _pageClosed() {
+    if (this._listScroll != null) this._scrollTo = this._listScroll;
+    this._listScroll = null;
+    // Where the editor got an address of its own, Back goes there too.
+    if (this._pushed) {
+      this._pushed = false;
+      globalThis.history?.back();
+    }
+  }
+
+  /** Give an editor page beside a hidden list its own history entry, so Back closes it. */
+  _pushPage(section) {
+    if (!this._paged || this._section === section || !this.onNavigate) return;
+    this._pushed = true;
+    this.onNavigate(section);
+  }
+
+  /** Home Assistant builds the page anew when its title changes: keep the place. */
+  _keepScroll() {
+    const scroller = this._scroller();
+    if (!scroller) return;
+    // This element is the one that goes; only the new one scrolls back.
+    this._keptScroll = true;
+    globalThis.sessionStorage?.setItem(SCROLL_KEY, JSON.stringify({ top: scroller.scrollTop, at: Date.now() }));
+  }
+
+  _restoreScroll() {
+    const storage = globalThis.sessionStorage;
+    const kept = storage?.getItem(SCROLL_KEY);
+    if (!kept || !this._config || this._keptScroll) return;
+    let place = null;
+    try {
+      place = JSON.parse(kept);
+    } catch {
+      // Not ours: forget it.
+    }
+    if (!place || Date.now() - place.at > SCROLL_KEEP_MS) {
+      storage.removeItem(SCROLL_KEY);
+      return;
+    }
+    globalThis.requestAnimationFrame?.(() => {
+      const scroller = this._scroller();
+      if (!scroller) return;
+      scroller.scrollTop = place.top;
+      // The links arrive later and make the tab longer: try again then.
+      if (Math.abs(scroller.scrollTop - place.top) < 2 && !this._links?.loading) storage.removeItem(SCROLL_KEY);
+    });
+  }
+
   /** The answer of cunning_plan/config the page has. */
   set config(value) {
     this._config = value;
@@ -554,9 +746,23 @@ export class CunningPlanSettings extends Base {
     const key = value ?? null;
     if (key === this._section) return;
     this._section = key;
-    // Leaving the section with the browser's Back cannot ask; an open editor goes with it.
-    if (key !== 'types' && this._narrow && !this._editor?.waiting) this._editor = null;
-    if (key !== 'calendars' && this._narrow && !this._calEditor?.waiting) this._calEditor = null;
+    // At another address the entry added for an editor page is no longer the last one.
+    if (key !== 'types' && key !== 'calendars') this._pushed = false;
+    // Another address ends an editor page; with unsaved changes Back asked before it got here.
+    const own = this._narrow || this._paged;
+    let closed = false;
+    if (key !== 'types' && own && this._editor && !this._editor.waiting && !this._dirtySlots().includes('_editor')) {
+      this._editor = null;
+      closed = true;
+    }
+    if (key !== 'calendars' && own && this._calEditor && !this._calEditor.waiting && !this._dirtySlots().includes('_calEditor')) {
+      this._calEditor = null;
+      closed = true;
+    }
+    if (closed) {
+      this._pushed = false;
+      this._pageClosed();
+    }
     this._render();
   }
 
@@ -572,8 +778,20 @@ export class CunningPlanSettings extends Base {
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
+      if (globalThis.ResizeObserver) {
+        this._observer = new globalThis.ResizeObserver((entries) => {
+          this.width = entries[0]?.contentRect?.width;
+        });
+      }
     }
+    this._observer?.observe(this);
+    globalThis.addEventListener?.('popstate', this._onPopState, true);
     this._render();
+  }
+
+  disconnectedCallback() {
+    this._observer?.disconnect();
+    globalThis.removeEventListener?.('popstate', this._onPopState, true);
   }
 
   _lang() {
@@ -662,11 +880,13 @@ export class CunningPlanSettings extends Base {
       return;
     }
     this._note('page', '');
+    this._keepScroll();
     try {
       const settings = await hass.callWS(settingsMessage({ sidebar_title: title }));
       this._config = { ...this._config, settings };
       this.onChanged?.(this._config);
     } catch (error) {
+      globalThis.sessionStorage?.removeItem(SCROLL_KEY);
       this._fail('page', error);
     }
     // Saved or refused, the field shows what the server has.
@@ -748,10 +968,14 @@ export class CunningPlanSettings extends Base {
     this._syncLinks();
     this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
     this._content.className = this._narrow ? 'narrow' : '';
+    // Where the page is, to stay there when Back meets unsaved changes.
+    if (globalThis.location) this._address = `${globalThis.location.pathname}${globalThis.location.search}`;
     const model = settingsModel({
       config: this._config,
       hass: this._hass,
       narrow: this._narrow,
+      paged: this._paged,
+      ask: Boolean(this._ask),
       section: this._section,
       pending: this._pending,
       draft: this._draft,
@@ -787,6 +1011,11 @@ export class CunningPlanSettings extends Base {
           },
           save: (text) => this._saveTitle(text),
         },
+        discard: () => this._discard(),
+        keep: () => {
+          this._ask = null;
+          this._render();
+        },
         types: this._typeHandlers(),
         calendars: this._calendarHandlers(),
         links: this._linkHandlers(),
@@ -795,6 +1024,12 @@ export class CunningPlanSettings extends Base {
         back: () => this.onNavigate?.(null),
       }),
     );
+    if (this._scrollTo != null) {
+      const scroller = this._scroller();
+      if (scroller) scroller.scrollTop = this._scrollTo;
+      this._scrollTo = null;
+    }
+    this._restoreScroll();
     const focusKey = this._focusNext ?? focused;
     this._focusNext = null;
     if (focusKey) {
@@ -824,37 +1059,47 @@ export class CunningPlanSettings extends Base {
     const type = this._config?.types?.[key];
     if (!type) return;
     const draft = draftFromType(type, this._config);
-    this._editor = { key, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', ask: false, waiting: false, note: null };
+    this._pageOpened();
+    this._editor = { key, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', waiting: false, note: null };
     this._render();
+    this._pushPage('types');
   }
 
   _openNew() {
     const draft = newDraft(this._config);
-    this._editor = { key: null, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', ask: false, waiting: false, note: null };
+    this._pageOpened();
+    this._editor = { key: null, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', waiting: false, note: null };
     this._focusNext = 'name';
     this._render();
+    this._pushPage('types');
   }
 
   _close() {
     this._editor = null;
+    this._pageClosed();
     this._render();
   }
 
-  /** Run `action`; with unsaved changes ask first, once: a second way out goes through. */
+  _closeCalendar() {
+    this._calEditor = null;
+    this._pageClosed();
+    this._render();
+  }
+
+  /** Run `action`; with unsaved changes of the type ask first. */
   _leave(action) {
-    const editor = this._editor;
-    if (!editor || editor.waiting) {
-      if (!editor) action();
-      return;
-    }
-    if (isDirty(editor.draft, editor.original) && !editor.ask) {
-      editor.ask = true;
-      this._leaving = action;
-      this._render();
-      return;
-    }
-    this._leaving = null;
-    action();
+    if (this._editor?.waiting) return;
+    if (!this._hold(action, ['_editor'])) action();
+  }
+
+  /** The button of the question: drop the changes, then go where the tap wanted to go. */
+  _discard() {
+    const ask = this._ask;
+    if (!ask) return;
+    this._ask = null;
+    for (const slot of ask.drop) this[slot] = null;
+    ask.action();
+    this._render();
   }
 
   _typeHandlers() {
@@ -881,18 +1126,6 @@ export class CunningPlanSettings extends Base {
         this._leave(() => this._open(key));
       },
       cancel: () => this._leave(() => this._close()),
-      discard: () => {
-        const action = this._leaving;
-        this._leaving = null;
-        if (this._editor) this._editor.ask = false;
-        (action ?? (() => this._close()))();
-      },
-      keep: () => {
-        this._leaving = null;
-        edit((editor) => {
-          editor.ask = false;
-        });
-      },
       set: (prop, value, silent) =>
         edit((editor) => {
           editor.draft[prop] = value;
@@ -968,7 +1201,7 @@ export class CunningPlanSettings extends Base {
     const removals = removalMessages(editor.draft, editor.original, this._config);
     editor.errors = { fields: {} };
     editor.note = { text: editorText(lang, 'saving'), problem: false };
-    editor.ask = false;
+    this._ask = null;
     editor.waiting = true;
     this._render();
     let key = editor.key;
@@ -1050,9 +1283,11 @@ export class CunningPlanSettings extends Base {
   }
 
   _startCalendarEditor(draft) {
+    this._pageOpened();
     this._calEditor = { draft, original: JSON.parse(JSON.stringify(draft)), errors: {}, query: '', waiting: false, note: null };
     this._note('calendars', '');
     this._render();
+    this._pushPage('calendars');
   }
 
   _calendarHandlers() {
@@ -1064,16 +1299,20 @@ export class CunningPlanSettings extends Base {
     };
     return {
       add: () => {
-        this._focusNext = 'name';
-        this._startCalendarEditor(newCalendarDraft());
+        const open = () => {
+          this._focusNext = 'name';
+          this._startCalendarEditor(newCalendarDraft());
+        };
+        if (!this._hold(open, ['_calEditor'])) open();
       },
       choose: (entity) => {
-        if (this._calEditor?.draft.entity === entity) return;
-        if (entity in allCalendars(this._config)) this._startCalendarEditor(draftFromCalendar(entity, this._config, this._hass));
+        if (this._calEditor?.draft.entity === entity || !(entity in allCalendars(this._config))) return;
+        const open = () => this._startCalendarEditor(draftFromCalendar(entity, this._config, this._hass));
+        if (!this._hold(open, ['_calEditor'])) open();
       },
       cancel: () => {
-        this._calEditor = null;
-        this._render();
+        const close = () => this._closeCalendar();
+        if (!this._hold(close, ['_calEditor'])) close();
       },
       set: (prop, value, silent) =>
         edit((editor) => {
@@ -1170,13 +1409,16 @@ export class CunningPlanSettings extends Base {
     if (late) {
       // Saved, but the reload has not shown it yet: leave the editor so a second Save cannot repeat it.
       this._calEditor = null;
+      this._pageClosed();
       this._note('calendars', calendarText(lang, 'saved_late'));
       this.onChanged?.(null);
       this._render();
       return;
     }
-    if (draft.entity == null) this._calEditor = null;
-    else {
+    if (draft.entity == null) {
+      this._calEditor = null;
+      this._pageClosed();
+    } else {
       editor.draft = draftFromCalendar(draft.entity, this._config, hass);
       editor.original = draftFromCalendar(draft.entity, this._config, hass);
     }

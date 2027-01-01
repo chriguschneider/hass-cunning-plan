@@ -251,7 +251,7 @@ export function linkQuestions(events, ctx) {
 
 function pictureOf(entity, ctx) {
   const look = ctx.looks?.[entity];
-  return { picture: look?.picture ?? null, icon: look?.icon ?? 'mdi:calendar', color: look?.color ?? null };
+  return { picture: look?.picture ?? null, initial: look?.initial ?? '', icon: look?.icon ?? 'mdi:calendar', color: look?.color ?? null };
 }
 
 function dayText(event, ctx) {
@@ -413,7 +413,7 @@ function renderQuestion(doc, question, model, h) {
  * `link(question)` and `keep(question)`. Every text is set with textContent.
  */
 export function renderLinks(doc, model, handlers = {}) {
-  const box = el(doc, 'section', 'box wide links');
+  const box = el(doc, 'section', 'box third links');
   box.setAttribute('aria-labelledby', 'links-title');
   const heading = el(doc, 'h2', null, linkText(model.lang, 'name'));
   heading.id = 'links-title';
@@ -440,8 +440,6 @@ export const LINKS_STYLE = `
   .links .pair-line { margin-top: var(--s1); overflow-wrap: anywhere; }
   .links .pair { flex: none; display: inline-flex; padding-left: 10px; }
   .links .pair > .round { margin-left: -10px; }
-  .links .round.ring { background: var(--card-background-color); border: 3px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }
-  .links .round.ring img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
   .links .link-row + .link-row > .row { border-top: 1px solid var(--divider-color); }
   .links .small.gone { color: var(--secondary-text-color); font-style: italic; }
   .links .ask { padding: 0 0 var(--s2); }

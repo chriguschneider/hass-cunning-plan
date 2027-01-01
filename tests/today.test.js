@@ -827,6 +827,12 @@ describe('Needs you, drawn', () => {
     expect(first.children[1].className).toBe('count');
   });
 
+  it('never cuts off day and time on a narrow page', () => {
+    const line = (narrow) => byClass(render(needs(overdue()), { narrow }), 'small').find((node) => node.textContent.startsWith('Today,'));
+    expect(line(true).className).toBe('small when-line');
+    expect(line(false).className).toBe('small cut');
+  });
+
   it('shows the message of a failed call on its row', () => {
     const events = overdue();
     const key = needs(events).needs[1].key;
@@ -905,6 +911,29 @@ describe('Needs you, element', () => {
     });
     expect(byClass(element.shadow, 'needs')).toHaveLength(0);
     expect(counts).toEqual([1, 0]);
+    element.disconnectedCallback();
+  });
+
+  it('counts nothing from an answer given while the integration reloads, and asks again', async () => {
+    let loading = true;
+    // The calendars are back before the types and the settings are.
+    const callWS = vi.fn(async () => (loading ? { types: {}, calendars: CONTROLLED } : { types: NEEDS_TYPES, calendars: CONTROLLED, settings: {} }));
+    const element = await start(callWS, () => [raw({ event_type: 'sleep' }), raw({ uid: 'u2' })]);
+    expect(element.needsCount).toBe(0);
+    loading = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(element.needsCount).toBe(1);
+    element.disconnectedCallback();
+  });
+
+  it('keeps the types it has when a reload answers without them', async () => {
+    let loading = false;
+    const callWS = vi.fn(async () => (loading ? { types: {}, calendars: CONTROLLED } : { types: NEEDS_TYPES, calendars: CONTROLLED, settings: {} }));
+    const element = await start(callWS, () => [raw({ event_type: 'sleep' }), raw({ uid: 'u2' })]);
+    expect(element.needsCount).toBe(1);
+    loading = true;
+    await element._load();
+    expect(element.needsCount).toBe(1);
     element.disconnectedCallback();
   });
 
