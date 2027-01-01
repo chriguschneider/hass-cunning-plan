@@ -2524,11 +2524,34 @@ export function nextText(next, ctx) {
 export const PANEL_MORE_ID = 'panel-more';
 
 /**
+ * Whether the round calendar symbols stand in one row that scrolls sideways
+ * (issue #156): only on a narrow page. A dashboard card and a wide page keep
+ * the row that wraps.
+ */
+export function scrollingSwitches(page, layout) {
+  return Boolean(page?.narrow) && layout === 'narrow';
+}
+
+/**
+ * Which edges of the scrolling row have more symbols behind them, so that
+ * they fade out. A pixel of rounding is no "more".
+ */
+export function switchEdges(scrollLeft, scrollWidth, clientWidth) {
+  const left = Math.abs(Number(scrollLeft) || 0);
+  const hidden = (Number(scrollWidth) || 0) - (Number(clientWidth) || 0);
+  return { before: left > 1, after: hidden - left > 1 };
+}
+
+// A pointer that moved this far on the row swiped it; the click that ends the
+// move switches no calendar.
+export const SWIPE_SLOP_PX = 8;
+
+/**
  * The panel as nodes. `model`: `layout` (wide or narrow), `open` (narrow:
  * the opening part is shown), `title` (narrow: the shown period, on the
  * button that opens), `period`, `view`, `next` (of nextEvent), `calendars`
  * (of panelCalendars), `canAdd` ("Add event" when wide),
- * `firstWeekday`. `ctx` is that of the views.
+ * `firstWeekday`, `scroll` (of scrollingSwitches). `ctx` is that of the views.
  *
  * Every control is a real button. `data-focus` names it, so that the card
  * can give the focus back after a redraw.
@@ -2585,8 +2608,8 @@ export function renderPanel(doc, model, ctx) {
     head.appendChild(nav);
     panel.appendChild(head);
 
-    const row = el(doc, 'div', 'panel-row');
-    const people = el(doc, 'div', 'person-switches');
+    const row = el(doc, 'div', model.scroll ? 'panel-row scroll' : 'panel-row');
+    const people = el(doc, 'div', model.scroll ? 'person-switches scroll' : 'person-switches');
     people.setAttribute('role', 'group');
     people.setAttribute('aria-label', t(ctx.lang, 'panel_calendars'));
     for (const calendar of model.calendars) {
@@ -5160,11 +5183,17 @@ export function renderQuick(doc, model, ctx) {
         form.appendChild(labelled(doc, t(lang, 'newtype_color'), quickInput(doc, 'nt-color', 'color', nt.color, t(lang, 'newtype_color'))));
       }
       for (const sw of nt.allow) {
-        const box = quickInput(doc, 'nt-allow', 'checkbox', sw.entity, t(lang, 'newtype_allow', { name: sw.name }), sw.entity);
+        const text = t(lang, 'newtype_allow', { name: sw.name });
+        const box = quickInput(doc, 'nt-allow', 'checkbox', sw.entity, text, sw.entity);
+        // A check box is not a text field: drop the field class, keep the row tappable.
+        box.className = 'quick-box';
         box.setAttribute('role', 'switch');
         if (sw.on) box.setAttribute('checked', '');
         box.checked = sw.on;
-        form.appendChild(labelled(doc, t(lang, 'newtype_allow', { name: sw.name }), box));
+        const row = el(doc, 'label', 'quick-box-row');
+        row.appendChild(box);
+        row.appendChild(el(doc, 'span', 'quick-box-text', text));
+        form.appendChild(row);
       }
       form.appendChild(el(doc, 'div', 'message', t(lang, 'newtype_hint')));
       if (nt.busy) {
@@ -5634,6 +5663,22 @@ export const STYLES = `
   .person-switches { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; }
   .person-switch { border-radius: 50%; flex: none; display: inline-flex; align-items: center;
     justify-content: center; line-height: 0; }
+  /* A narrow page (issue #156): one row that scrolls sideways, without a bar;
+     an edge with more behind it fades out. "Next" keeps its place at the right. */
+  .person-switches.scroll { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .person-switches.scroll::-webkit-scrollbar { display: none; }
+  .person-switches.scroll .person-switch { min-height: 44px; }
+  .person-switches.scroll[data-more-after] {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .person-switches.scroll[data-more-before] {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
+    mask-image: linear-gradient(to right, transparent, #000 24px); }
+  .person-switches.scroll[data-more-before][data-more-after] {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+  .panel-row.scroll .next.compact { flex: 0 0 auto; max-width: 50%; }
   .panel .avatar.calendar-icon { display: flex; align-items: center; justify-content: center; line-height: 0; }
   .panel .avatar { width: 32px; height: 32px; font-size: 14px; --mdc-icon-size: 20px;
     border: 2px solid var(--calendar-color, var(--divider-color)); }
@@ -5776,6 +5821,10 @@ export const STYLES = `
   textarea.quick-input { min-height: 64px; resize: vertical; }
   .quick-check { display: flex; align-items: center; gap: 8px; }
   .quick-check .quick-input { min-height: 0; }
+  .quick-box-row { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .quick-box { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .quick-box-text { min-width: 0; overflow-wrap: anywhere; }
+  .quick .quick-box:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .quick .quick-more { display: flex; align-items: center; gap: 4px; align-self: flex-start; font-weight: 500;
     --mdc-icon-size: 20px; }
   .quick .quick-offer { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 8px;
@@ -6742,10 +6791,51 @@ export class CunningPlanCard extends Base {
       calendars: panelCalendars(ctx.looks, this._hidden),
       canAdd: this._canAddInPanel,
       firstWeekday: firstWeekday(this._hass),
+      scroll: scrollingSwitches(this._page, layout),
     };
     // The panel is drawn anew each time; the control that had the keyboard
     // focus gets it back.
     this._fill(this._panelHost, [renderPanel(document, model, ctx)]);
+    if (model.scroll) this._keepSwitches(this._panelHost.querySelector?.('.person-switches.scroll'));
+  }
+
+  /**
+   * The scrolling row of calendar symbols (issue #156) keeps where it was
+   * scrolled to across redraws, fades the edges with more behind them,
+   * brings a symbol that gets the keyboard focus into view, and notes a
+   * swipe so that the click ending it switches nothing.
+   */
+  _keepSwitches(row) {
+    if (!row) return;
+    const edges = () => {
+      const { before, after } = switchEdges(row.scrollLeft, row.scrollWidth, row.clientWidth);
+      row.toggleAttribute?.('data-more-before', before);
+      row.toggleAttribute?.('data-more-after', after);
+    };
+    if (this._switchesLeft) row.scrollLeft = this._switchesLeft;
+    edges();
+    row.addEventListener(
+      'scroll',
+      () => {
+        this._switchesLeft = row.scrollLeft;
+        edges();
+      },
+      { passive: true },
+    );
+    row.addEventListener('focusin', (ev) => {
+      ev.target.closest?.('.person-switch')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+    row.addEventListener('pointerdown', (ev) => {
+      this._switchesPointer = { x: ev.clientX, y: ev.clientY, swiped: false };
+    });
+    row.addEventListener('pointermove', (ev) => {
+      const start = this._switchesPointer;
+      if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > SWIPE_SLOP_PX) start.swiped = true;
+    });
+    row.addEventListener('pointercancel', () => {
+      // The browser took the touch over to scroll: a swipe.
+      if (this._switchesPointer) this._switchesPointer.swiped = true;
+    });
   }
 
   _panelClick(ev) {
@@ -6756,6 +6846,11 @@ export class CunningPlanCard extends Base {
       this._detailsClick(ev);
       return;
     }
+    // A swipe on the scrolling row (issue #156) switches no calendar and
+    // changes neither the period nor the view.
+    const swiped = this._switchesPointer?.swiped;
+    this._switchesPointer = null;
+    if (swiped && target.closest?.('.person-switches')) return;
     const calendar = target.closest?.('[data-calendar]')?.getAttribute('data-calendar');
     if (calendar) {
       if (this._hidden.has(calendar)) this._hidden.delete(calendar);
