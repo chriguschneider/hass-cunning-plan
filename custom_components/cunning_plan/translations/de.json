@@ -27,6 +27,7 @@
             "color": "Farbe",
             "auto_done": "Gilt als erledigt, wenn er vorbei ist",
             "daily_routine": "Alltag",
+            "presence": "Anwesenheit",
             "fields": "Felder"
           },
           "data_description": {
@@ -34,6 +35,7 @@
             "color": "Farbe der Termine dieser Art in der Karte.",
             "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
             "daily_routine": "Der Monat und die Liste der Karte fassen Termine dieser Art in einer Zeile zusammen.",
+            "presence": "Wo die Person während eines solchen Termins ist. Automationen können es lesen; der Kalender selbst tut nichts damit.",
             "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
           }
         },
@@ -46,6 +48,7 @@
             "color": "Farbe",
             "auto_done": "Gilt als erledigt, wenn er vorbei ist",
             "daily_routine": "Alltag",
+            "presence": "Anwesenheit",
             "fields": "Felder"
           },
           "data_description": {
@@ -53,6 +56,7 @@
             "color": "Farbe der Termine dieser Art in der Karte.",
             "auto_done": "Ein geplanter Termin dieser Art gilt als erledigt, sobald sein Ende vorbei ist, ohne dass ihn jemand abhakt.",
             "daily_routine": "Der Monat und die Liste der Karte fassen Termine dieser Art in einer Zeile zusammen.",
+            "presence": "Wo die Person während eines solchen Termins ist. Automationen können es lesen; der Kalender selbst tut nichts damit.",
             "fields": "Werte, die jeder Termin dieser Art tragen kann. Ein neues Feld bekommt seinen Schlüssel aus dem Namen; ein bestehendes behält ihn, wenn du es umbenennst."
           }
         }
@@ -187,6 +191,20 @@
         "skipped": "Übersprungen"
       }
     },
+    "presence": {
+      "options": {
+        "away": "Abwesend",
+        "home": "Zu Hause"
+      }
+    },
+    "event_presence": {
+      "options": {
+        "inherit": "Wie die Terminart",
+        "away": "Abwesend",
+        "home": "Zu Hause",
+        "none": "Keine Angabe"
+      }
+    },
     "recurrence_range": {
       "options": {
         "thisandfuture": "Diesen und die folgenden"
@@ -245,6 +263,10 @@
         "fields": {
           "name": "Felder",
           "description": "Werte der Felder der Terminart nach Feldschlüssel. Jeder wird gegen die Terminart geprüft."
+        },
+        "presence": {
+          "name": "Anwesenheit",
+          "description": "Wo die Person während dieses Termins ist: wie seine Terminart (inherit), abwesend, zu Hause oder keine Angabe (none), obwohl die Terminart etwas sagt."
         }
       }
     },
@@ -341,6 +363,10 @@
         "fields": {
           "name": "Felder",
           "description": "Zu setzende Werte nach Feldschlüssel. Sie werden mit den vorhandenen zusammengeführt; ein Feld mit null wird entfernt."
+        },
+        "presence": {
+          "name": "Anwesenheit",
+          "description": "Wo die Person während dieses Termins ist: wie seine Terminart (inherit), abwesend, zu Hause oder keine Angabe (none), obwohl die Terminart etwas sagt."
         }
       }
     },

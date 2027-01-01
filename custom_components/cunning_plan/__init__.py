@@ -15,7 +15,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_AUTO_DONE, CONF_KEY, DOMAIN, SUBENTRY_EVENT_TYPE, VERSION
+from .const import (
+    CONF_AUTO_DONE,
+    CONF_KEY,
+    CONF_PRESENCE,
+    DOMAIN,
+    SUBENTRY_EVENT_TYPE,
+    VERSION,
+)
 from .follower import Follower
 from .services import async_setup_services
 from .store import remove_all_files
@@ -45,6 +52,15 @@ class CunningPlanData:
         return frozenset(
             key for key, data in self.types.items() if data.get(CONF_AUTO_DONE)
         )
+
+    @property
+    def type_presence(self) -> dict[str, str]:
+        """Presence by type key, for the types that have one."""
+        return {
+            key: data[CONF_PRESENCE]
+            for key, data in self.types.items()
+            if data.get(CONF_PRESENCE)
+        }
 
 
 type CunningPlanConfigEntry = ConfigEntry[CunningPlanData]

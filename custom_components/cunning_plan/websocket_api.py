@@ -19,6 +19,7 @@ from .const import (
     CONF_KIND,
     CONF_NAME,
     CONF_OPTIONS,
+    CONF_PRESENCE,
     DATA_ENTITIES,
     DOMAIN,
 )
@@ -73,6 +74,7 @@ def _type_config(key: str, data: Any) -> dict[str, Any]:
         "color": data.get(CONF_COLOR),
         "auto_done": bool(data.get(CONF_AUTO_DONE)),
         "daily_routine": bool(data.get(CONF_DAILY_ROUTINE)),
+        "presence": data.get(CONF_PRESENCE),
         "fields": [
             {
                 "key": row.get(CONF_KEY),

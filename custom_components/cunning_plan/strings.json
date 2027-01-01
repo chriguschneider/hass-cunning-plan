@@ -27,6 +27,7 @@
             "color": "Color",
             "auto_done": "Counts as done when it is over",
             "daily_routine": "Daily routine",
+            "presence": "Presence",
             "fields": "Fields"
           },
           "data_description": {
@@ -34,6 +35,7 @@
             "color": "Color of this type's events in the card.",
             "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
             "daily_routine": "The month and the list of the card sum up events of this type in one row.",
+            "presence": "Where the person is during such an event. Automations can read it; the calendar itself does nothing with it.",
             "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
           }
         },
@@ -46,6 +48,7 @@
             "color": "Color",
             "auto_done": "Counts as done when it is over",
             "daily_routine": "Daily routine",
+            "presence": "Presence",
             "fields": "Fields"
           },
           "data_description": {
@@ -53,6 +56,7 @@
             "color": "Color of this type's events in the card.",
             "auto_done": "A planned event of this type reads as done once its end has passed, without anyone marking it.",
             "daily_routine": "The month and the list of the card sum up events of this type in one row.",
+            "presence": "Where the person is during such an event. Automations can read it; the calendar itself does nothing with it.",
             "fields": "Values every event of this type can carry. A new field gets its key from the name; an existing field keeps its key when you rename it."
           }
         }
@@ -187,6 +191,20 @@
         "skipped": "Skipped"
       }
     },
+    "presence": {
+      "options": {
+        "away": "Away",
+        "home": "At home"
+      }
+    },
+    "event_presence": {
+      "options": {
+        "inherit": "As the event type",
+        "away": "Away",
+        "home": "At home",
+        "none": "Not stated"
+      }
+    },
     "recurrence_range": {
       "options": {
         "thisandfuture": "This and future"
@@ -245,6 +263,10 @@
         "fields": {
           "name": "Fields",
           "description": "Values of the type's fields by field key. Each is checked against the type."
+        },
+        "presence": {
+          "name": "Presence",
+          "description": "Where the person is during this event: as its type (inherit), away, at home, or not stated (none) although the type says something."
         }
       }
     },
@@ -341,6 +363,10 @@
         "fields": {
           "name": "Fields",
           "description": "Values to set by field key. They are merged into the existing ones; a field set to null is removed."
+        },
+        "presence": {
+          "name": "Presence",
+          "description": "Where the person is during this event: as its type (inherit), away, at home, or not stated (none) although the type says something."
         }
       }
     },

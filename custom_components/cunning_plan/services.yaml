@@ -53,6 +53,16 @@ create_event:
       example: '{"person": "person.alex"}'
       selector:
         object:
+    presence:
+      required: false
+      selector:
+        select:
+          translation_key: event_presence
+          options:
+            - inherit
+            - away
+            - home
+            - none
     progress:
       required: false
       default: planned
@@ -176,6 +186,16 @@ update_event:
       example: '{"person": "person.alex", "mood": null}'
       selector:
         object:
+    presence:
+      required: false
+      selector:
+        select:
+          translation_key: event_presence
+          options:
+            - inherit
+            - away
+            - home
+            - none
     progress:
       required: false
       selector:

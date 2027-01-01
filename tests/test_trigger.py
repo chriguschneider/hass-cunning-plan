@@ -76,6 +76,7 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
             key="school",
             name="School",
             auto_done=True,
+            presence="away",
         ),
         _subentry("s_alex", "calendar", "Alex", name="Alex", types=["sleep", "mowing"]),
         _subentry("s_sam", "calendar", "Sam", name="Sam", types=[]),
@@ -215,6 +216,43 @@ async def test_trigger_sees_the_links(
         "missing": False,
     }
     assert event["group"] is None
+
+
+async def test_trigger_sees_the_presence(
+    hass: HomeAssistant, attach: Attach, freezer
+) -> None:
+    """What applies and what is stored (ADR-0003, amendment 2027-01-01)."""
+    school = await _call(
+        hass,
+        "create_event",
+        SAM,
+        event_type="school",
+        start_date_time="2027-01-12 09:00:00",
+        end_date_time="2027-01-12 10:00:00",
+    )
+    at_home = await _call(
+        hass,
+        "create_event",
+        SAM,
+        event_type="school",
+        presence="home",
+        start_date_time="2027-01-12 09:00:00",
+        end_date_time="2027-01-12 10:00:00",
+    )
+    mowing = await _mowing(hass, entity_id=SAM)
+    started = await attach("event_started", SAM)
+
+    await _at(hass, freezer, "2027-01-12T09:00:00+00:00")
+    events = {c["calendar_event"]["uid"]: c["calendar_event"] for c in started}
+    presence = {
+        uid: (events[uid]["presence"], events[uid]["presence_override"])
+        for uid in events
+    }
+    assert presence == {
+        school["uid"]: ("away", None),
+        at_home["uid"]: ("home", "home"),
+        mowing: (None, None),
+    }
 
 
 async def test_planned_start_and_end_fire_once(
