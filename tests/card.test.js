@@ -5,6 +5,9 @@ import {
   addButtons,
   cardHeader,
   pageClasses,
+  scrollingSwitches,
+  switchEdges,
+  SWIPE_SLOP_PX,
   pageLoadErrors,
   pageMode,
   PAGE_CHANGED_EVENT,
@@ -5450,6 +5453,174 @@ describe('page mode (issue #107)', () => {
       const card = read('custom_components/cunning_plan/frontend/cunning-plan-card.js');
       expect(card).not.toContain("createElement('ha-menu-button')");
       expect(card).not.toMatch(/'ha-menu-button'/);
+    });
+  });
+
+  describe('calendar symbols in one scrolling row (issue #156)', () => {
+    const ctx = {
+      ...EN,
+      now: at('2027-01-13T12:45:00Z'),
+      today: '2027-01-13',
+      types: TYPES,
+      hass: PEOPLE_HASS,
+      calendars: OURS,
+      looks: LOOKS,
+      showCalendar: true,
+      colorBy: 'calendar',
+    };
+    const model = (extra = {}) => ({
+      layout: 'narrow',
+      open: false,
+      title: 'January 2027',
+      period: viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }),
+      view: 'week',
+      next: null,
+      calendars: panelCalendars(LOOKS, new Set([SAM])),
+      canAdd: false,
+      firstWeekday: MONDAY,
+      ...extra,
+    });
+    const classesOf = (panel, name) =>
+      walk(panel)
+        .filter((n) => n.className.split(' ').includes(name))
+        .map((n) => n.className);
+
+    it('scrolls only on a narrow page', () => {
+      expect(scrollingSwitches(NARROW, 'narrow')).toBe(true);
+      expect(scrollingSwitches(WIDE, 'narrow')).toBe(false);
+      expect(scrollingSwitches(WIDE, 'wide')).toBe(false);
+      expect(scrollingSwitches(null, 'narrow')).toBe(false);
+      expect(scrollingSwitches(undefined, 'wide')).toBe(false);
+      expect(scrollingSwitches(NARROW, 'off')).toBe(false);
+    });
+
+    it('draws one scrolling row on a narrow page, the wrapping row on a dashboard', () => {
+      const page = renderPanel(fakeDocument(), model({ scroll: scrollingSwitches(NARROW, 'narrow') }), ctx);
+      expect(classesOf(page, 'person-switches')).toEqual(['person-switches scroll']);
+      expect(classesOf(page, 'panel-row')).toEqual(['panel-row scroll']);
+      const card = renderPanel(fakeDocument(), model({ scroll: scrollingSwitches(null, 'narrow') }), ctx);
+      expect(classesOf(card, 'person-switches')).toEqual(['person-switches']);
+      expect(classesOf(card, 'panel-row')).toEqual(['panel-row']);
+      // A wide page has no row of symbols, only the list of switches.
+      const wide = renderPanel(fakeDocument(), model({ layout: 'wide', scroll: scrollingSwitches(WIDE, 'wide') }), ctx);
+      expect(classesOf(wide, 'person-switches')).toEqual([]);
+      // Switching a calendar off moves nothing: the order stays.
+      const order = (hidden) => panelCalendars(LOOKS, hidden).map((c) => c.entity);
+      expect(order(new Set([ALEX]))).toEqual(order(new Set()));
+    });
+
+    it('has no bar, fades the edges with more, keeps 44 px to tap, and only on the scrolling row', () => {
+      expect(STYLES).toMatch(/\.person-switches\.scroll \{[^}]*flex-wrap: nowrap; overflow-x: auto;[^}]*scrollbar-width: none;/);
+      expect(STYLES).toContain('.person-switches.scroll::-webkit-scrollbar { display: none; }');
+      expect(STYLES).toContain('.person-switches.scroll .person-switch { min-height: 44px; }');
+      expect(STYLES).toMatch(/\.person-switches\.scroll\[data-more-after\] \{[^}]*mask-image: linear-gradient/);
+      expect(STYLES).toMatch(/\.person-switches\.scroll\[data-more-before\] \{[^}]*mask-image: linear-gradient/);
+      // The wrapping row of a dashboard card stays as it was.
+      expect(STYLES).toContain('.person-switches { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; }');
+    });
+
+    it('knows which edges have more behind them', () => {
+      expect(switchEdges(0, 300, 300)).toEqual({ before: false, after: false });
+      expect(switchEdges(0, 900, 300)).toEqual({ before: false, after: true });
+      expect(switchEdges(250, 900, 300)).toEqual({ before: true, after: true });
+      expect(switchEdges(600, 900, 300)).toEqual({ before: true, after: false });
+      // Rounding of a fractional width is no "more".
+      expect(switchEdges(599.5, 900, 300)).toEqual({ before: true, after: false });
+    });
+
+    // A row with what the browser would tell; the card's listeners are recorded.
+    const fakeRow = () => {
+      const listeners = {};
+      return {
+        scrollLeft: 0,
+        scrollWidth: 900,
+        clientWidth: 300,
+        flags: {},
+        listeners,
+        addEventListener(type, fn) {
+          listeners[type] = fn;
+        },
+        toggleAttribute(name, on) {
+          this.flags[name] = on;
+        },
+      };
+    };
+    const newCard = () => {
+      const card = new CunningPlanCard();
+      card._render = vi.fn();
+      card._step = vi.fn();
+      card._navigate = vi.fn();
+      card._hidden = new Set();
+      return card;
+    };
+
+    it('keeps its position when the card draws anew, and fades the right edges', () => {
+      const card = newCard();
+      const first = fakeRow();
+      card._keepSwitches(first);
+      expect(first.scrollLeft).toBe(0);
+      expect(first.flags).toEqual({ 'data-more-before': false, 'data-more-after': true });
+      first.scrollLeft = 240;
+      first.listeners.scroll();
+      expect(first.flags).toEqual({ 'data-more-before': true, 'data-more-after': true });
+      // The next drawing makes a new row: it starts where the old one was.
+      const second = fakeRow();
+      card._keepSwitches(second);
+      expect(second.scrollLeft).toBe(240);
+      expect(second.flags).toEqual({ 'data-more-before': true, 'data-more-after': true });
+      card._keepSwitches(null);
+    });
+
+    it('brings a symbol that gets the keyboard focus into view', () => {
+      const card = newCard();
+      const row = fakeRow();
+      card._keepSwitches(row);
+      const button = { scrollIntoView: vi.fn() };
+      row.listeners.focusin({ target: { closest: (s) => (s === '.person-switch' ? button : null) } });
+      expect(button.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    });
+
+    describe('a swipe on the row', () => {
+      const tapOn = (card) => {
+        const found = {
+          '.person-switches': {},
+          '[data-calendar]': { getAttribute: () => ALEX },
+        };
+        card._panelClick({ target: { closest: (s) => found[s] ?? null } });
+      };
+
+      it('switches no calendar and changes neither the period nor the view', () => {
+        const card = newCard();
+        const row = fakeRow();
+        card._keepSwitches(row);
+        row.listeners.pointerdown({ clientX: 200, clientY: 20 });
+        row.listeners.pointermove({ clientX: 200 - SWIPE_SLOP_PX - 30, clientY: 22 });
+        tapOn(card);
+        expect(card._hidden.has(ALEX)).toBe(false);
+        expect(card._step).not.toHaveBeenCalled();
+        expect(card._navigate).not.toHaveBeenCalled();
+        expect(card._render).not.toHaveBeenCalled();
+        // The browser took a touch over to scroll it.
+        row.listeners.pointerdown({ clientX: 200, clientY: 20 });
+        row.listeners.pointercancel();
+        tapOn(card);
+        expect(card._hidden.has(ALEX)).toBe(false);
+        expect(card._step).not.toHaveBeenCalled();
+      });
+
+      it('but a tap still switches the calendar', () => {
+        const card = newCard();
+        const row = fakeRow();
+        card._keepSwitches(row);
+        row.listeners.pointerdown({ clientX: 200, clientY: 20 });
+        row.listeners.pointermove({ clientX: 203, clientY: 21 });
+        tapOn(card);
+        expect(card._hidden.has(ALEX)).toBe(true);
+        // The keyboard has no pointer at all.
+        tapOn(card);
+        expect(card._hidden.has(ALEX)).toBe(false);
+        expect(card._step).not.toHaveBeenCalled();
+      });
     });
   });
 
