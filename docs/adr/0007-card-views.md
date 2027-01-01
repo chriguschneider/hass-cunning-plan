@@ -66,3 +66,25 @@ For every card, also with one calendar:
   month.
 
 Decided by: owner.
+
+## Amendment 2027-01-01 (#95)
+
+For a card **with a panel** (ADR-0009; `panel: auto` in effect) the time
+grid of week, days and day is higher and scrolls inside the card, as the
+design pictures in `docs/images/design/` show that the owner approved on
+2026-12-31:
+
+- An hour is 48 px when the panel stands at the side, 34 px otherwise; the
+  grid still covers 0 to 24 h, of which 720 px (side) or 480 px are
+  visible. Day headings and the all-day row stay in place above it.
+- It opens at 06:00 and then keeps its position on every redraw and on a
+  change of view or period. The position lives in the card element only.
+- The axis has a label every 2 hours. A block shows its time, and its
+  smallest height is one line of text (18 px), still growing only into free
+  space. Pictures never cover the text.
+- Beside the panel the list may be as high as the grid (720 px).
+
+Without a panel (one calendar, `panel: off`) nothing changes: the whole day
+in 480 px, no scrolling inside the card.
+
+Decided by: owner.

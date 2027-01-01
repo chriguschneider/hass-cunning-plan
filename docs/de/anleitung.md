@@ -156,7 +156,15 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   überlappende Termine teilen sich die Spalte, eine Nacht erscheint in
   beiden Tagen, ganztägige Termine stehen in einer Zeile darüber, und eine
   Linie zeigt die aktuelle Zeit. Antippen eines Tageskopfs öffnet die
-  Tagesansicht.
+  Tagesansicht. Mit einer Leiste (mehrere Kalender) ist das Raster höher und
+  scrollt in der Karte, neben der Leiste 48 px pro Stunde mit 15 sichtbaren
+  Stunden, sonst 34 px mit 14 Stunden: Es öffnet bei 06:00 und bleibt danach
+  dort, wohin du gescrollt hast, auch in einer anderen Ansicht oder Periode.
+  Die Tagesköpfe und die ganztägige Zeile bleiben darüber stehen, die Achse
+  hat alle 2 Stunden eine Beschriftung, ein Block zeigt seine Zeit unter dem
+  Titel (nur den Beginn, wenn er schmal ist) und seine Bilder gestapelt
+  unten rechts, nie über dem Text. Eine Karte mit einem Kalender oder
+  `panel: off` zeigt den ganzen Tag weiter in 480 px.
 - **Nächste Tage** (Knopf "3"): dasselbe Raster über `days_count` Tage ab
   heute, nicht ab dem ersten Wochentag; an einem Freitag also Freitag bis
   Sonntag. Auf dem Handy besser lesbar als sieben Spalten. Um Mitternacht
