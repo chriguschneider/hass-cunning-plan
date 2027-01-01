@@ -140,6 +140,32 @@ hidden, each by name. Another calendar that is unavailable is left out until
 it is back. It opens on the week, on a phone on the next days, and remembers
 the view and the calendars switched off on each device.
 
+The page has the tabs **Calendar** and **Today**. On a wide screen the head
+and the content of Today stand in the middle, at most 1240 px wide; Calendar
+uses the whole width. **Today** shows the day of the household at a glance,
+from top to bottom:
+
+- **A status field**: "3 more events today" with "Next: Football at 16:00,
+  Mia" below it (an event of several people counts once). With nothing more
+  to come it says what runs now ("Now: Piano, Alex") or what tomorrow holds
+  ("Tomorrow: 5 events", "Tomorrow: nothing planned"). When a calendar cannot
+  be read, the field is red and names it.
+- **One tile per person**: calendars with the same person share one; a
+  calendar without a person gets one only on a day with an event. It shows
+  the event on now in the calendar's color, filled once it runs or was
+  recorded, else as an outline, with "Since 13:35 · 15 min left" (or the
+  planned times) and a bar for the time passed; an all-day event says "Until
+  Friday" or "All day". Below it the next event of today. Skipped events are
+  never now or next.
+- **Tomorrow**: one row per event with time or "All day", the type's icon,
+  the title and the pictures; skipped ones are pale and struck through.
+
+On a phone the tiles become one list with the time left as a pill. A tap on
+an event opens it in Calendar. Today shows the same calendars as Calendar,
+without those switched off on this device, and moves on every minute. Without
+any calendar to show it offers administrators the integration page and
+everyone else the calendar.
+
 **Configure** on the integration page has two settings for it:
 
 - **Show in the sidebar**: on by default; off takes the page away.

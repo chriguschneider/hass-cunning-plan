@@ -417,6 +417,8 @@ export function todayModel({ entities, events, calendars = {}, types = {}, hass,
   const display = displayContext(hass);
   const span = todaySpan(now, display.timeZone);
   const ctx = { ...display, now, types, span, today: span.today };
+  // Until the page knows its calendars, the tab is loading, not empty.
+  if (!entities) return { loading: true, ctx };
   if (!entities.length) return { empty: emptyModel(hass), ctx };
   const looks = calendarLooks(
     entities.map((entity) => ({ entity })),
@@ -692,7 +694,8 @@ export class CunningPlanToday extends Base {
     super();
     this._hass = null;
     this._narrow = false;
-    this._calendars = [];
+    // The calendars of the page; null until the page knows them.
+    this._calendars = null;
     this._events = null;
     this._errors = [];
     this._setup = { types: {}, calendars: {} };
@@ -728,7 +731,7 @@ export class CunningPlanToday extends Base {
   /** The calendars of the page, in their order. */
   set calendars(value) {
     const list = [...(value ?? [])];
-    if (list.join(',') === this._calendars.join(',')) return;
+    if (this._calendars && list.join(',') === this._calendars.join(',')) return;
     this._calendars = list;
     this._load();
   }
@@ -768,7 +771,7 @@ export class CunningPlanToday extends Base {
 
   /** The calendars shown: those switched off on this device are left out. */
   _shown() {
-    return shownCalendars(this._calendars, pageHiddenCalendars());
+    return shownCalendars(this._calendars ?? [], pageHiddenCalendars());
   }
 
   _tick() {
@@ -780,7 +783,7 @@ export class CunningPlanToday extends Base {
 
   async _load() {
     const hass = this._hass;
-    if (!hass?.callApi) {
+    if (!hass?.callApi || this._calendars === null) {
       this._render();
       return;
     }
@@ -827,9 +830,9 @@ export class CunningPlanToday extends Base {
     if (!this._content || !this._hass) return;
     this.classList?.toggle('look-bubble', this.look === 'bubble');
     const hidden = pageHiddenCalendars();
-    const entities = shownCalendars(this._calendars, hidden);
+    const entities = shownCalendars(this._calendars ?? [], hidden);
     const model = todayModel({
-      entities,
+      entities: this._calendars === null ? null : entities,
       events: this._events && hideCalendars(this._events, hidden),
       calendars: this._setup.calendars,
       types: this._setup.types,
