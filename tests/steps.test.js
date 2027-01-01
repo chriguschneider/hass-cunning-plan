@@ -228,14 +228,24 @@ describe('element', () => {
   });
 
   // Answers as the server does: what is created shows after the reload.
-  function server(cfg, { created } = {}) {
+  function server(cfg, { created, users = [], refuseViewers = null } = {}) {
     let current = cfg;
+    let viewers = structuredClone(users);
     const calls = [];
     const callWS = vi.fn(async (msg) => {
       calls.push(msg);
       switch (msg.type) {
         case 'cunning_plan/config':
           return current;
+        case 'cunning_plan/viewers':
+          return { users: viewers };
+        case 'cunning_plan/viewers/save':
+          if (refuseViewers) throw refuseViewers;
+          viewers = viewers.map((user) => {
+            const change = msg.changes.find((item) => item.user_id === user.id);
+            return change ? { ...user, sees: change.sees, pending: !change.sees } : user;
+          });
+          return { users: viewers };
         case 'cunning_plan/setup/create':
           current = created ? created(current, msg) : current;
           return { calendars: (msg.calendars ?? []).map((_, i) => `c${i}`), types: (msg.types ?? []).map((_, i) => `t${i}`) };
@@ -255,7 +265,8 @@ describe('element', () => {
           throw new Error(`unexpected ${msg.type}`);
       }
     });
-    return { callWS, calls: () => calls.filter((msg) => msg.type !== 'cunning_plan/config') };
+    // The reads change nothing; the tests look at what is sent.
+    return { callWS, calls: () => calls.filter((msg) => msg.type !== 'cunning_plan/config' && msg.type !== 'cunning_plan/viewers') };
   }
 
   function start(cfg, { path, user = { is_admin: true }, prefix = '/cunning_plan', srv = server(cfg) } = {}) {

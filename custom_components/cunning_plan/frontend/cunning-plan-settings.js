@@ -87,6 +87,11 @@ const {
   stepPath,
   stepsModel,
   stepTarget,
+  stepsText,
+  renderViewers,
+  viewerRows,
+  viewerSummary,
+  viewersMessage,
 } = stepsLib;
 
 export const SETTINGS_TAG = 'cunning-plan-settings';
@@ -239,8 +244,8 @@ export const SECTIONS = Object.freeze([
   { key: 'routine', icon: 'mdi:repeat' },
 ]);
 
-/** The pages below the overview: the areas and the form for the name. */
-const PAGES = Object.freeze([...SECTIONS.map((item) => item.key), 'name']);
+/** The pages below the overview: the areas, the form for the name and who sees the page. */
+const PAGES = Object.freeze([...SECTIONS.map((item) => item.key), 'name', 'who']);
 
 /**
  * The key of the page the address names (`/cunning_plan/setup/types`), or null
@@ -367,8 +372,10 @@ export async function waitForConfig(
  * `typeNote` a change on the page of one type; `calendarPage`, `calendarForm`,
  * `calendarBusy` and `calendarNote` the same for the calendars. `ask` is the
  * open question (`{ question, confirm }` texts, or true for unsaved changes).
+ * `viewers` are the users of cunning_plan/viewers (null until they came) and
+ * `viewerBusy` the switches of the page "Who sees the page" being saved.
  */
-export function settingsModel({ config, hass, narrow = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarPage = null, calendarForm = null, calendarBusy = null, calendarNote = null, links = null, prefix = null, step = null, stepsState = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarPage = null, calendarForm = null, calendarBusy = null, calendarNote = null, links = null, prefix = null, step = null, stepsState = null, viewers = null, viewerBusy = {}, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   const linksView = linksModel({ config, hass, state: links, now, narrow });
@@ -376,7 +383,16 @@ export function settingsModel({ config, hass, narrow = false, ask = false, secti
   // The choice and the steps are for administrators only.
   const stepNow = admin && config?.settings ? step : null;
   return {
-    steps: stepNow == null ? null : stepsModel({ config, hass, step: stepNow, state: stepsState ?? newStepsState(), prefix }),
+    steps: stepNow == null ? null : stepsModel({ config, hass, step: stepNow, state: stepsState ?? newStepsState(), prefix, users: viewers }),
+    // Who sees the page: only administrators see the row and its page.
+    who: admin
+      ? {
+          summary: viewerSummary(viewers, lang) ?? '',
+          rows: viewerRows(viewers, config, hass, viewerBusy),
+          replace: settings.sidebar !== false && settings.replace_calendar === true,
+          busy: Object.keys(viewerBusy).length > 0,
+        }
+      : null,
     ways: admin && config?.settings ? { lang, mode: stepNow == null ? 'overview' : 'steps', step: stepNow } : null,
     ask: ask
       ? {
@@ -586,6 +602,9 @@ function renderPage(doc, model, handlers) {
 
   box.append(
     settingRow(doc, text('sidebar'), page.sidebar ? '' : text('sidebar_off'), switchNode(doc, { label: text('sidebar'), on: page.sidebar, disabled: !page.admin, focus: 'sidebar', toggle: (on) => pick?.('sidebar', on) })),
+  );
+  if (model.who) box.append(chevronRow(doc, stepsText(lang, 'who_name'), model.who.summary, 'who', () => open?.('who')));
+  box.append(
     chevronRow(doc, text('name_name'), page.title || text('calendar'), 'name', () => open?.('name')),
     settingRow(
       doc,
@@ -763,6 +782,16 @@ function renderContent(doc, model, handlers) {
     root.append(...renderCalendars(doc, model.calendars, handlers.calendars ?? {}));
     return root;
   }
+  if (model.section === 'who') {
+    root.append(wayBack(doc, model, handlers, stepsText(model.lang, 'who_name')));
+    // Only administrators get here; anyone else sees the way back alone.
+    if (!model.who) return root;
+    const box = el(doc, 'section', 'box wide');
+    if (model.who.busy) box.setAttribute('aria-busy', 'true');
+    box.append(...renderViewers(doc, { lang: model.lang, rows: model.who.rows, replace: model.who.replace, busy: model.who.busy }, (id, on) => handlers.viewer?.(id, on)));
+    root.append(box, note(doc, model, 'who'));
+    return root;
+  }
   const title = model.section === 'name' ? settingsText(model.lang, 'name_name') : model.sections.find((item) => item.key === model.section)?.name;
   root.append(wayBack(doc, model, handlers, title ?? ''));
   // The area's name stands beside the arrow, not again in its box.
@@ -849,6 +878,11 @@ export class CunningPlanSettings extends Base {
     this._redirected = false;
     this._stepSeen = null;
     this._stepsState = newStepsState();
+    // The users of cunning_plan/viewers (administrators only; null until they
+    // came), whether they are asked for, and the switch being saved ({ id: sees }).
+    this._viewers = null;
+    this._viewersAsked = false;
+    this._viewerBusy = {};
   }
 
   set hass(hass) {
@@ -990,6 +1024,7 @@ export class CunningPlanSettings extends Base {
   set route(value) {
     // Where the page lives: `/cunning_plan`, or `/calendar` when it replaces the standard calendar.
     this._prefix = value?.prefix ?? null;
+    this._routed = true;
     this._routeStep = stepFromRoute(value);
     this._bare = isBareSetup(value);
     if (!this._bare) this._redirected = false;
@@ -1018,6 +1053,8 @@ export class CunningPlanSettings extends Base {
     const key = value ?? null;
     if (key === this._section) return;
     this._section = key;
+    // Another page asks for the users again; the old answer stays until then.
+    this._viewersAsked = false;
     // Another address ends a form; with unsaved changes Back asked before it got here.
     this._syncTypeForm();
     if (key !== 'calendars') this._calNote = null;
@@ -1221,6 +1258,50 @@ export class CunningPlanSettings extends Base {
     if (!this._hold(go)) go();
   }
 
+  /** The users and their switch: read with the overview, the page and the steps, for administrators. */
+  _syncViewers(step) {
+    // Not before the address is known: the page sets it first, and another page needs no users.
+    if (this._viewersAsked || !this._routed || !this._config?.settings || !this._hass?.user?.is_admin || !this._hass.callWS) return;
+    const shown = step == null ? this._section == null || this._section === 'who' : step === 4 || step === 'done';
+    if (!shown) return;
+    this._viewersAsked = true;
+    this._loadViewers();
+  }
+
+  async _loadViewers() {
+    const seq = (this._viewersSeq = (this._viewersSeq ?? 0) + 1);
+    let result;
+    try {
+      result = await this._hass.callWS({ type: `${DOMAIN}/viewers` });
+    } catch (error) {
+      console.error('cunning-plan-settings: who sees the page could not be read', error);
+      return;
+    }
+    if (seq !== this._viewersSeq || !Array.isArray(result?.users)) return;
+    this._viewers = result.users;
+    this._render();
+  }
+
+  /** A switch on "Who sees the page": saved at once, and back if the server refuses. */
+  async _saveViewer(id, sees) {
+    const hass = this._hass;
+    if (!hass?.callWS || Object.keys(this._viewerBusy).length) return;
+    this._viewerBusy = { [id]: sees };
+    this._note('who', '');
+    this._render();
+    try {
+      const result = await hass.callWS({ type: `${DOMAIN}/viewers/save`, changes: [{ user_id: id, sees }] });
+      // A later read must not put back what was there before the save.
+      this._viewersSeq = (this._viewersSeq ?? 0) + 1;
+      if (Array.isArray(result?.users)) this._viewers = result.users;
+      this._note('who', settingsText(this._lang(), 'saved'), false, true);
+    } catch (error) {
+      this._fail('who', error);
+    }
+    this._viewerBusy = {};
+    this._render();
+  }
+
   /** The links read the next 30 days when the section is shown, not before. */
   _syncLinks() {
     // The overview counts them, the area lists them: one read serves both.
@@ -1319,8 +1400,10 @@ export class CunningPlanSettings extends Base {
       // Another step starts from what is saved, and its title takes the focus.
       this._stepSeen = step;
       this._stepsState = newStepsState();
+      this._viewersAsked = false;
       if (typeof step === 'number') this._focusNext = 'title';
     }
+    this._syncViewers(step);
     this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
     this._content.className = this._narrow ? 'narrow' : '';
     // Where the page is, to stay there when Back meets unsaved changes. Not
@@ -1349,6 +1432,8 @@ export class CunningPlanSettings extends Base {
       links: this._links,
       step,
       stepsState: this._stepsState,
+      viewers: this._viewers,
+      viewerBusy: this._viewerBusy,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
     const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
@@ -1384,6 +1469,7 @@ export class CunningPlanSettings extends Base {
         calendars: this._calendarHandlers(),
         links: this._linkHandlers(),
         steps: this._stepsHandlers(),
+        viewer: (id, sees) => this._saveViewer(id, sees),
         integration: () => this.onIntegration?.(),
         open: (section) => this._leaveTo(section),
         back: () => this._leaveTo(null),
@@ -1443,6 +1529,8 @@ export class CunningPlanSettings extends Base {
         if (!this._stepsState.busy) this._stepsState.title = text;
       },
       replace: (on) => change((state) => (state.replace = on)),
+      // Sent only with Finish, as everything of this step.
+      viewer: (id, sees) => change((state) => (state.viewers[id] = sees)),
       main: () => this._stepMain(),
       leaveOut: () => this._stepLeaveOut(),
       newEvent: () => this.onNewEvent?.(),
@@ -1499,6 +1587,14 @@ export class CunningPlanSettings extends Base {
         }
       } else if (step === 3) await this._createStep(createTypesMessage(this._stepsRows(3), lang), 'types');
       const patch = step === 4 ? pageChanges(this._config.settings, state) : {};
+      if (step === 4) {
+        // One message with every switch that changed, before the step is stored as done.
+        const message = viewersMessage(this._viewers, state.viewers);
+        if (message) {
+          const result = await this._hass.callWS(message);
+          if (Array.isArray(result?.users)) this._viewers = result.users;
+        }
+      }
       await this._saveSetup(doneMessage(this._config, step));
       if (Object.keys(patch).length) {
         // The page at /calendar would turn into the standard calendar: leave it first.

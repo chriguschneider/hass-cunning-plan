@@ -59,6 +59,8 @@ function hass(extra = {}) {
       'calendar.school': { entity_id: 'calendar.school', hidden: false },
     },
     callWS: vi.fn(async () => ({ calendars: OWN, settings: {} })),
+    // An administrator sees the page at once; the others wait for the server (#205).
+    user: { is_admin: true },
     ...extra,
   };
 }

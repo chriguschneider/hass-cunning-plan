@@ -329,20 +329,22 @@ describe('drawing', () => {
     const rows = byClass(box, 'row').filter((n) => !String(n.className).includes('humour'));
     expect(rows.map((row) => row.children[0].children[0].text)).toEqual([
       'Show in the sidebar',
+      'Who sees the page',
       'Name in the sidebar',
       'Replace the standard calendar',
       'Opens with',
       'Who may change the settings',
       'More in Home Assistant',
     ]);
-    expect(rows.map((row) => row.className)).toEqual(['row setting', 'row', 'row setting', 'row setting', 'row setting', 'row']);
+    expect(rows.map((row) => row.className)).toEqual(['row setting', 'row', 'row', 'row setting', 'row setting', 'row setting', 'row']);
     // Sidebar on: no note; the name row says the name or Calendar.
     expect(byClass(rows[0], 'small')).toHaveLength(0);
-    expect(byClass(rows[1], 'small')[0].textContent).toBe('Calendar');
-    expect(byClass(rows[2], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
-    expect(byClass(rows[4], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
-    expect(byClass(rows[5], 'small')[0].textContent).toBe('Delete, import');
-    expect(rows[1].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
+    expect(rows[1].attributes['data-focus']).toBe('who');
+    expect(byClass(rows[2], 'small')[0].textContent).toBe('Calendar');
+    expect(byClass(rows[3], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
+    expect(byClass(rows[5], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
+    expect(byClass(rows[6], 'small')[0].textContent).toBe('Delete, import');
+    expect(rows[2].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
     expect(box.children.at(-2)).toBe(byClass(box, 'humour')[0]);
     const groups = byRole(box, 'radiogroup');
     expect(groups.map((node) => node.attributes['aria-label'])).toEqual(['Opens with', 'Who may change the settings']);
@@ -1212,6 +1214,8 @@ describe('the event types in the element', () => {
     const state = { stored: structuredClone(initial), refuse: null, sent: [] };
     state.callWS = vi.fn(async (msg) => {
       if (msg.type === 'cunning_plan/config') return structuredClone(state.stored);
+      // Read with the overview (#205); it changes nothing.
+      if (msg.type === 'cunning_plan/viewers') return { users: [] };
       state.sent.push(msg);
       if (state.refuse) throw state.refuse;
       const stored = state.stored;
