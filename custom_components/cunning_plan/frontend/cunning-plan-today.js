@@ -126,7 +126,7 @@ export const TODAY_TEXTS = {
     needs_all: 'Alle {count} anzeigen',
     needs_less: 'Weniger anzeigen',
     took_place: 'Hat stattgefunden',
-    skipped: 'Übersprungen',
+    skipped: 'Ausgefallen',
     today: 'Heute',
     yesterday: 'Gestern',
   },
@@ -653,7 +653,10 @@ function tapTarget(doc, tag, className, target, open) {
 
 /** The expression behind a title, set apart from the plain statement. */
 function quipped(doc, node, quip) {
-  if (quip) node.append(' ', el(doc, 'span', 'quip', `\u00b7 ${quip}`));
+  if (!quip) return node;
+  const words = el(doc, 'span', 'quip');
+  words.append(el(doc, 'span', 'dot', '\u00b7'), el(doc, 'span', null, quip));
+  node.append(' ', words);
   return node;
 }
 
@@ -911,7 +914,11 @@ export const TODAY_STYLE = `
   .muted { color: var(--secondary-text-color); }
   /* An expression that does not fit moves to the next line as a whole. */
   .quip { display: inline-block; }
+  .quip .dot { margin-right: 4px; }
   .status .quip { font-size: 15px; }
+  /* On a phone it has a line of its own, so nothing to set it apart from. */
+  .narrow .status .quip { display: block; }
+  .narrow .status .quip .dot { display: none; }
   .loading { min-height: 76px; border-radius: var(--box); }
 
   .tile { display: flex; flex-direction: column; }

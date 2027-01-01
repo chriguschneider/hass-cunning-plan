@@ -116,7 +116,7 @@ auf einen Blick, von oben nach unten:
   übersprungene oder laufende). Jede Zeile hat das Bild, den Titel und „Heute,
   12:00 – 13:15“ (oder „Gestern“ oder das Datum). **Hat stattgefunden** beendet
   den Termin zur gezeigten Endzeit und lässt den geplanten Beginn stehen (ein
-  ganztägiger Termin wird als erledigt markiert); **Übersprungen** überspringt
+  ganztägiger Termin wird als erledigt markiert); **Ausgefallen** überspringt
   ihn ohne Grund. Ein Termin mehrerer Personen ist eine Zeile, und die Knöpfe
   gelten für alle, die noch nicht erfasst sind. Ein Tipp auf die Zeile öffnet
   den Termin im Kalender, wo die Zeit geändert werden kann. Die Zeile
