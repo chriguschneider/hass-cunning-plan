@@ -3153,7 +3153,17 @@ export function eventDetails(event, ctx, state = {}) {
   const several = members.length > 1;
   const expanded = state.expanded ?? new Set();
 
-  const date = dayFormat(ctx, { weekday: 'long', day: 'numeric', month: 'long' }).format(utcDate(event.startDay));
+  const dateFormat = dayFormat(ctx, { weekday: 'long', day: 'numeric', month: 'long' });
+  // An all-day end is exclusive; a timed one ending exactly at midnight
+  // belongs to the day before.
+  let lastDay = event.allDay ? addDays(event.endDay, -1) : event.endDay;
+  if (!event.allDay && event.end > event.start && dayKey(new Date(event.end.getTime() - 1), ctx.timeZone) < lastDay) {
+    lastDay = dayKey(new Date(event.end.getTime() - 1), ctx.timeZone);
+  }
+  const date =
+    lastDay > event.startDay
+      ? `${dateFormat.format(utcDate(event.startDay))} – ${dateFormat.format(utcDate(lastDay))}`
+      : dateFormat.format(utcDate(event.startDay));
   const time = event.allDay ? t(lang, 'all_day') : formatRange(event.start, event.end, ctx);
 
   const allSkipped = typedMembers.length > 0 && typedMembers.every((m) => m.progress === 'skipped');
