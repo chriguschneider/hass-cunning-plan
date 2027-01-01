@@ -186,8 +186,28 @@ below) and has its own address, `/cunning_plan/setup`. On a wide screen it
 shows boxes; on a phone a list of the sections, each with its icon, name, one
 gray line of what is set and an arrow. A tap opens the section on the full
 page, under the head, with a back arrow and the section's name; Back of the
-browser closes it. It has two sections so far:
+browser closes it. It has three sections so far:
 
+- **Event types**: the heading, "Add type" (outlined, with a plus) and one row
+  per type: its icon in white on a round badge in its color, its name, below it
+  in gray "Daily routine · Subject, room" (the routine if on, then the fields,
+  or "No fields") and an arrow. On a wide screen the editor stands at the right
+  of the list in the same box; on a phone it is a page of its own with a back
+  arrow, "Edit Sport" and Save, and its groups as boxes below each other. The
+  editor has the symbol and color at the left and, at the right: the **name**;
+  the **fields** as chips in order with "Add field" (a tap on a chip opens its
+  row: name, kind text, choice, person or area, the options of a choice, move
+  to the left or right, remove, which keeps the values events already have; the
+  kind of a stored field can change, its key stays and is shown in small gray
+  text); **Daily routine** ("Summed up in month and list, never asked about in
+  Needs you"); **Done when it is over** ("Nobody has to confirm it");
+  **Presence** (says nothing, away or at home); and **Allowed in**, only if
+  calendars limit their types, one switch per such calendar (all on for a new
+  type; a calendar you may not change is shown but disabled). Save sends one
+  change with only what changed; taking a type out of a calendar follows
+  after the reload. An error of the server stands at its field and the input
+  stays. Leaving with unsaved changes asks once. Deleting a type stays on the
+  integration page.
 - **Daily routine**: "These repeat nearly every day. Month and list sum them
   up in one line." One row per event type with its icon on a round badge in its
   color, its name and a switch. A switch moves at once and goes back with the

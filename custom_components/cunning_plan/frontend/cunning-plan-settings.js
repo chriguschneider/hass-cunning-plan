@@ -9,6 +9,25 @@
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
 const { displayContext, errorText, textColorOn } = lib;
+const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
+const { SYMBOL_STYLES } = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
+const {
+  TYPES_STYLE,
+  draftFromType,
+  editorText,
+  hasErrors,
+  isDirty,
+  newDraft,
+  removalMessages,
+  renderTypes,
+  serverErrors,
+  typeMatches,
+  typeSaveMessage,
+  typesKey,
+  typesModel,
+  typesSectionSummary,
+  validateDraft,
+} = editorLib;
 
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
@@ -26,6 +45,7 @@ function besideUrl(moduleUrl, filename) {
 
 export const SETTINGS_TEXTS = {
   en: {
+    types_name: 'Event types',
     routine_name: 'Daily routine',
     routine_text: 'These repeat nearly every day. Month and list sum them up in one line.',
     routine_none: 'No event types yet',
@@ -49,6 +69,7 @@ export const SETTINGS_TEXTS = {
     refused: 'Not saved: {message}',
   },
   de: {
+    types_name: 'Terminarten',
     routine_name: 'Alltag',
     routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen.',
     routine_none: 'Noch keine Typen',
@@ -80,6 +101,7 @@ export function settingsText(lang, key, vars = {}) {
 
 /** The sections of Setup, in order; `key` is also the last part of their address. */
 export const SECTIONS = Object.freeze([
+  { key: 'types', icon: 'mdi:shape' },
   { key: 'routine', icon: 'mdi:repeat' },
   { key: 'page', icon: 'mdi:page-layout-header' },
 ]);
@@ -111,6 +133,7 @@ export function routineRows(config, pending = {}) {
 
 /** The one gray line of a section in the narrow list. */
 export function sectionSummary(key, config, lang) {
+  if (key === 'types') return typesSectionSummary(config, lang);
   if (key === 'routine') {
     const rows = routineRows(config);
     if (!rows.length) return settingsText(lang, 'routine_none');
@@ -164,10 +187,11 @@ export async function waitForConfig(
  * cunning_plan/config; `draft` the text typed in the name field; `section`
  * the open section of the narrow list; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false }) {
+export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   return {
+    types: typesModel({ config, lang, narrow, editor }),
     lang,
     narrow: Boolean(narrow),
     section: narrow ? section : null,
@@ -187,9 +211,9 @@ export function settingsModel({ config, hass, narrow = false, section = null, pe
 
 /** Everything of a model that is drawn except the typed text, as one comparable text. */
 export function drawnKey(model) {
-  const { page, ...rest } = model;
+  const { page, types, ...rest } = model;
   const { title, ...shown } = page;
-  return JSON.stringify([rest, shown]);
+  return JSON.stringify([rest, shown, typesKey(types)]);
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -345,6 +369,7 @@ function renderPage(doc, model, { pick, title, integration }) {
 }
 
 function renderSection(doc, model, key, handlers) {
+  if (key === 'types') return renderTypes(doc, model.types, handlers.types ?? {});
   return key === 'routine' ? renderRoutine(doc, model, handlers) : renderPage(doc, model, handlers);
 }
 
@@ -381,6 +406,11 @@ export function renderSettings(doc, model, handlers = {}) {
     root.append(list);
     return root;
   }
+  // The editor of a type is a page of its own, with its own head.
+  if (model.section === 'types' && model.types.editor) {
+    root.append(renderSection(doc, model, 'types', handlers));
+    return root;
+  }
   const current = model.sections.find((item) => item.key === model.section);
   const head = el(doc, 'div', 'back wide');
   const back = el(doc, 'button', 'button round-only');
@@ -392,7 +422,7 @@ export function renderSettings(doc, model, handlers = {}) {
   head.append(back, el(doc, 'h2', null, current?.name ?? ''));
   root.append(head);
   const node = renderSection(doc, model, model.section, handlers);
-  node.className = 'box wide';
+  if (model.section !== 'types') node.className = 'box wide';
   root.append(node);
   return root;
 }
@@ -429,6 +459,9 @@ export class CunningPlanSettings extends Base {
     this._notes = {};
     this._draft = null;
     this._waiting = false;
+    // The open type editor: { key, draft, original, errors, open, query, ask, waiting, note }.
+    this._editor = null;
+    this._leaving = null;
     // Set by the page: told of a change (with the fresh config if there is one),
     // of a refusal because the right is gone, and asked to move or follow a link.
     this.onChanged = null;
@@ -459,6 +492,7 @@ export class CunningPlanSettings extends Base {
   /** The answer of cunning_plan/config the page has. */
   set config(value) {
     this._config = value;
+    this._syncEditor();
     this._render();
   }
 
@@ -476,6 +510,8 @@ export class CunningPlanSettings extends Base {
     const key = value ?? null;
     if (key === this._section) return;
     this._section = key;
+    // Leaving the section with the browser's Back cannot ask; an open editor goes with it.
+    if (key !== 'types' && this._narrow && !this._editor?.waiting) this._editor = null;
     this._render();
   }
 
@@ -487,7 +523,7 @@ export class CunningPlanSettings extends Base {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = DESIGN + SETTINGS_STYLE;
+      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE;
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
@@ -606,6 +642,7 @@ export class CunningPlanSettings extends Base {
       draft: this._draft,
       notes: this._notes,
       waiting: this._waiting,
+      editor: this._editor,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
     const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
@@ -632,16 +669,249 @@ export class CunningPlanSettings extends Base {
           },
           save: (text) => this._saveTitle(text),
         },
+        types: this._typeHandlers(),
         integration: () => this.onIntegration?.(),
         open: (section) => this.onNavigate?.(section),
         back: () => this.onNavigate?.(null),
       }),
     );
-    if (focused) {
+    const focusKey = this._focusNext ?? focused;
+    this._focusNext = null;
+    if (focusKey) {
       for (const node of this._content.querySelectorAll?.('[data-focus]') ?? []) {
-        if (node.getAttribute('data-focus') === focused) node.focus?.();
+        if (node.getAttribute('data-focus') === focusKey) node.focus?.();
       }
     }
+  }
+
+  // --- The editor of an event type ---
+
+  /** Keep the open editor in step with a new config: gone type closes it, a clean draft follows. */
+  _syncEditor() {
+    const editor = this._editor;
+    if (!editor || editor.waiting || editor.key == null) return;
+    const type = this._config?.types?.[editor.key];
+    if (!type) {
+      this._editor = null;
+      return;
+    }
+    const clean = !isDirty(editor.draft, editor.original);
+    editor.original = draftFromType(type, this._config);
+    if (clean) editor.draft = draftFromType(type, this._config);
+  }
+
+  _open(key) {
+    const type = this._config?.types?.[key];
+    if (!type) return;
+    const draft = draftFromType(type, this._config);
+    this._editor = { key, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', ask: false, waiting: false, note: null };
+    this._render();
+  }
+
+  _openNew() {
+    const draft = newDraft(this._config);
+    this._editor = { key: null, draft, original: JSON.parse(JSON.stringify(draft)), errors: { fields: {} }, open: null, query: '', ask: false, waiting: false, note: null };
+    this._focusNext = 'name';
+    this._render();
+  }
+
+  _close() {
+    this._editor = null;
+    this._render();
+  }
+
+  /** Run `action`; with unsaved changes ask first, once: a second way out goes through. */
+  _leave(action) {
+    const editor = this._editor;
+    if (!editor || editor.waiting) {
+      if (!editor) action();
+      return;
+    }
+    if (isDirty(editor.draft, editor.original) && !editor.ask) {
+      editor.ask = true;
+      this._leaving = action;
+      this._render();
+      return;
+    }
+    this._leaving = null;
+    action();
+  }
+
+  _typeHandlers() {
+    const edit = (change, silent = false) => {
+      const editor = this._editor;
+      if (!editor || editor.waiting) return;
+      change(editor);
+      if (!silent) this._render();
+    };
+    const setField = (index, prop, value, silent) =>
+      edit((editor) => {
+        const row = editor.draft.fields[index];
+        if (!row) return;
+        const next = { ...row, [prop]: value };
+        if (prop === 'kind' && value !== 'choice') next.options = [];
+        editor.draft.fields[index] = next;
+        delete editor.errors.fields?.[index];
+        delete editor.errors.fieldsGeneral;
+      }, silent);
+    return {
+      add: () => this._leave(() => this._openNew()),
+      choose: (key) => {
+        if (this._editor?.key === key) return;
+        this._leave(() => this._open(key));
+      },
+      cancel: () => this._leave(() => this._close()),
+      discard: () => {
+        const action = this._leaving;
+        this._leaving = null;
+        if (this._editor) this._editor.ask = false;
+        (action ?? (() => this._close()))();
+      },
+      keep: () => {
+        this._leaving = null;
+        edit((editor) => {
+          editor.ask = false;
+        });
+      },
+      set: (prop, value, silent) =>
+        edit((editor) => {
+          editor.draft[prop] = value;
+          if (prop === 'name') delete editor.errors.name;
+        }, silent),
+      query: (text) =>
+        edit((editor) => {
+          editor.query = String(text ?? '');
+        }),
+      openField: (index) =>
+        edit((editor) => {
+          editor.open = index;
+        }),
+      addField: () =>
+        edit((editor) => {
+          editor.draft.fields.push({ key: null, name: '', kind: 'text', options: [] });
+          editor.open = editor.draft.fields.length - 1;
+          this._focusNext = 'field-name';
+        }),
+      fieldSet: setField,
+      fieldMove: (index, step) =>
+        edit((editor) => {
+          const to = index + step;
+          const rows = editor.draft.fields;
+          if (to < 0 || to >= rows.length) return;
+          [rows[index], rows[to]] = [rows[to], rows[index]];
+          editor.open = to;
+          editor.errors = { fields: {} };
+        }),
+      fieldRemove: (index) =>
+        edit((editor) => {
+          editor.draft.fields.splice(index, 1);
+          editor.open = null;
+          editor.errors = { fields: {} };
+        }),
+      allow: (entity, on) =>
+        edit((editor) => {
+          editor.draft.allow[entity] = on;
+          delete editor.errors.allow;
+        }),
+      save: () => this._saveType(),
+    };
+  }
+
+  /** Wait for the reload after a step of saving; null if the calendars do not come back. */
+  _waitFor(done) {
+    const calendars = Object.keys(this._config?.calendars ?? {});
+    return waitForConfig(
+      (msg) => this._hass.callWS(msg),
+      (config) => done(config) && calendars.every((id) => id in (config.calendars ?? {})),
+      this._waitOptions,
+    );
+  }
+
+  /**
+   * Save the draft: one type/save with what changed, then, after the reload,
+   * one calendar/save for each calendar the type is taken out of.
+   */
+  async _saveType() {
+    const editor = this._editor;
+    const hass = this._hass;
+    if (!editor || editor.waiting || !hass?.callWS) return;
+    const lang = this._lang();
+    const found = validateDraft(editor.draft, this._config, lang);
+    if (hasErrors(found)) {
+      editor.errors = found;
+      const first = Object.keys(found.fields)[0];
+      if (first != null) editor.open = Number(first);
+      this._render();
+      return;
+    }
+    const message = typeSaveMessage(editor.draft, editor.original);
+    const removals = removalMessages(editor.draft, editor.original, this._config);
+    editor.errors = { fields: {} };
+    editor.note = { text: editorText(lang, 'saving'), problem: false };
+    editor.ask = false;
+    editor.waiting = true;
+    this._render();
+    let key = editor.key;
+    let late = false;
+    let typeSaved = false;
+    try {
+      if (message) {
+        const result = await hass.callWS(message);
+        key = result?.key ?? key;
+        editor.key = key;
+        this._render();
+        const fresh = await this._waitFor((config) => typeMatches(config.types?.[key], message));
+        if (!fresh) late = true;
+        else {
+          this._config = fresh;
+          typeSaved = true;
+        }
+      }
+      for (const removal of removals) {
+        if (late) break;
+        await hass.callWS(removal);
+        const entity = removal.entity_id;
+        const fresh = await this._waitFor((config) => !(config.calendars?.[entity]?.types ?? []).includes(key));
+        if (!fresh) late = true;
+        else this._config = fresh;
+      }
+    } catch (error) {
+      editor.waiting = false;
+      editor.note = null;
+      // The type itself may be saved already: what is left to do is measured from the server's answer.
+      const type = typeSaved ? this._config?.types?.[key] : null;
+      if (type) {
+        editor.draft.key = key;
+        editor.original = draftFromType(type, this._config);
+      }
+      editor.errors = serverErrors(error, editor.draft, lang);
+      if (isDenied(error)) this.onDenied?.();
+      const first = Object.keys(editor.errors.fields)[0];
+      if (first != null) editor.open = Number(first);
+      this._render();
+      return;
+    }
+    editor.waiting = false;
+    editor.note = null;
+    if (late) {
+      // The server has the new type already: a second Save must change it, not create another.
+      if (editor.draft.key == null && key != null) {
+        editor.draft.key = key;
+        editor.original = JSON.parse(JSON.stringify(editor.draft));
+      }
+      editor.note = { text: editorText(lang, 'saved_late'), problem: false };
+      this.onChanged?.(null);
+      this._render();
+      return;
+    }
+    const type = this._config?.types?.[key];
+    if (type) {
+      editor.key = key;
+      editor.draft = draftFromType(type, this._config);
+      editor.original = draftFromType(type, this._config);
+    }
+    this.onChanged?.(this._config);
+    this._render();
   }
 }
 
