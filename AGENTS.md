@@ -153,6 +153,14 @@ to it.
 and screenshots use invented people, rooms and times ("Alex", "Front
 lawn"), never a real household's.
 
+### Design of pages and cards
+
+The page in the sidebar and the card follow the design shared by the owner's
+Home Assistant extensions:
+[`docs/design.md` in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md).
+Read it before building or changing anything visible. Where a rule is
+missing or contradicts an issue or an ADR, ask the owner.
+
 ### Repo structure
 
 ```

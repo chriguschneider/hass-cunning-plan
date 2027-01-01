@@ -76,3 +76,33 @@ Each of them needs a decision by the owner before it is built.
   Only replacing needs more than `panel_custom`.
 - Amends ADR-0002 (replacing), ADR-0007 and ADR-0009 (what is stored, new
   type).
+
+## Amendment 2027-01-01 (#105)
+
+The page follows the design that all of the owner's Home Assistant extensions
+share:
+[`docs/design.md` in repo-standard](https://github.com/chriguschneider/repo-standard/blob/master/docs/design.md).
+It holds the measures, colors and states; where this record and the design
+differ, ask the owner. The pictures above show the page as amended. Decided
+by: owner.
+
+- **Head:** the color icon (34 px), the name "Cunning Plan", the tabs and at
+  the right at most one main button, "New event". On a narrow page: Home
+  Assistant's menu button (`ha-menu-button`), the icon and the name, on every
+  tab. The card in page mode has no menu button of its own.
+- **Color:** the page sets `--primary-color` to the blue of the icons
+  (`#44739E`) on its own root, through variables a theme can override, and
+  the embedded card takes it over. A card on a dashboard keeps Home
+  Assistant's primary color.
+- **Tabs:** Calendar, Today, **Setup** (`Kalender`, `Heute`, `Einrichten`),
+  Setup with `mdi:cog` and last. Each has an address (`/cunning_plan/today`),
+  they are a `tablist` with arrow keys, Home and End, and on a narrow page a
+  bar at the bottom with the 54 px main button above it. Which of Calendar
+  and Today opens first stays a setting.
+- **Today, from top to bottom:** the status field (one sentence and a short
+  second line), "Needs you" with "Did this happen?" (only when there is
+  something), what is on now and next, then tomorrow. An empty tab has the
+  color icon, one sentence and one button.
+- **Symbol in the sidebar:** `mdi:calendar-check` until an own icon set is
+  proven on a test instance. Then `docs/icons/sidebar/cunning-plan.svg` of
+  repo-standard, always the same and without a number.
