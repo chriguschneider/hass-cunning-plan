@@ -71,6 +71,7 @@ import {
   MONTH_MAX_LINES,
   VIEWS,
   addMonths,
+  allDayBars,
   allDayOn,
   daySegment,
   editorConfig,
@@ -5126,5 +5127,110 @@ describe('painting faults of several calendars (issue #98)', () => {
   it('8: the opened event keeps its rows inside and its time range whole', () => {
     expect(STYLES).toMatch(/\.details \.person-toggle \{ box-sizing: border-box;/);
     expect(STYLES).toMatch(/\.details-range \{ white-space: nowrap; \}/);
+  });
+});
+
+describe('week: one bar for an all-day event over several days (issue #103)', () => {
+  const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+  const ctx = {
+    ...EN,
+    now: at('2027-01-13T10:00:00Z'),
+    today: '2027-01-13',
+    types: TYPES,
+    hass: PEOPLE_HASS,
+    calendars: OURS,
+    views: [...VIEWS],
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+  };
+  const allDayOf = (who, from, to, summary) =>
+    Object.assign(event({ start: { date: from }, end: { date: to }, summary }), { entity: who });
+  const draw = (events, extra = {}, period = week) =>
+    walk(renderTimeGrid(fakeDocument(), period, indexAll(events), { ...ctx, ...extra }));
+  const bars = (nodes) => nodes.filter((n) => n.className === 'chip allday-bar');
+  const place = (n) => [n.style.gridColumn, n.style.gridRow];
+
+  it('draws one bar over the whole week or a part of it', () => {
+    const whole = bars(draw([allDayOf(ALEX, '2027-01-11', '2027-01-18', 'Holidays')]));
+    expect(whole).toHaveLength(1);
+    expect(place(whole[0])).toEqual(['2 / span 7', '1']);
+    expect(whole[0].attributes).not.toHaveProperty('data-continues-before');
+    expect(whole[0].attributes).not.toHaveProperty('data-continues-after');
+    const part = bars(draw([allDayOf(ALEX, '2027-01-13', '2027-01-16', 'Camp')]));
+    expect(place(part[0])).toEqual(['4 / span 3', '1']);
+  });
+
+  it('has a straight edge and an arrow where it goes on, and names the whole range', () => {
+    const [bar] = bars(draw([allDayOf(ALEX, '2027-01-09', '2027-01-20', 'Holidays')]));
+    expect(place(bar)).toEqual(['2 / span 7', '1']);
+    expect(bar.attributes).toHaveProperty('data-continues-before');
+    expect(bar.attributes).toHaveProperty('data-continues-after');
+    const arrows = walk(bar).filter((n) => n.className === 'bar-arrow').map((n) => n.attributes.icon);
+    expect(arrows).toEqual(['mdi:chevron-left', 'mdi:chevron-right']);
+    expect(bar.attributes['aria-label']).toMatch(/Sat 9 Jan.* – .*Tue 19 Jan.*Holidays.*Alex/);
+    expect(bar.attributes.role).toBe('button');
+    expect(STYLES).toMatch(/\.chip\[data-continues-before\] \{[^}]*border-left-width: 0/);
+    expect(STYLES).toContain(':host(.look-bubble) .allday-bar[data-continues-after]');
+  });
+
+  it('shares lanes: the longest first, what does not touch in one', () => {
+    const laid = allDayBars(week.days, indexAll([
+      allDayOf(ALEX, '2027-01-11', '2027-01-13', 'Short'),
+      allDayOf(ALEX, '2027-01-12', '2027-01-17', 'Long'),
+      allDayOf(ALEX, '2027-01-17', '2027-01-18', 'One day'),
+    ]));
+    expect(laid.lanes).toBe(2);
+    expect(laid.bars.map((b) => [b.event.summary, b.from, b.span, b.lane])).toEqual([
+      ['Short', 0, 2, 1],
+      ['Long', 1, 5, 0],
+      ['One day', 6, 1, 0],
+    ]);
+    const apart = allDayBars(week.days, indexAll([
+      allDayOf(ALEX, '2027-01-11', '2027-01-13', 'A'),
+      allDayOf(ALEX, '2027-01-14', '2027-01-16', 'B'),
+    ]));
+    expect(apart.lanes).toBe(1);
+  });
+
+  it('is one bar with all pictures for a merged event, the bands on top of each other', () => {
+    const merged = mergeEvents(
+      indexAll([
+        allDayOf(ALEX, '2027-01-11', '2027-01-16', 'Holidays'),
+        allDayOf(SAM, '2027-01-11', '2027-01-16', 'Holidays'),
+      ]),
+      LOOKS,
+    );
+    const found = bars(walk(renderTimeGrid(fakeDocument(), week, merged, ctx)));
+    expect(found).toHaveLength(1);
+    const classes = found[0].children.map((n) => n.className);
+    expect(classes.indexOf('people')).toBeLessThan(classes.indexOf('block-title'));
+    expect(walk(found[0]).filter((n) => n.className.startsWith('avatar'))).toHaveLength(2);
+    expect(found[0].style.backgroundImage).toContain('linear-gradient(180deg');
+    expect(found[0].style.backgroundImage).not.toContain('135deg');
+  });
+
+  it('keeps one-day events and the day view as they were', () => {
+    const single = draw([allDayOf(ALEX, '2027-01-12', '2027-01-13', 'Trip')]);
+    expect(single.some((n) => n.className === 'grid-row grid-allday lanes')).toBe(false);
+    const cell = single.filter((n) => n.className === 'allday-cell')[1];
+    expect(cell.children.map((n) => n.className)).toEqual(['chip']);
+    const day = viewPeriod('day', '2027-01-12');
+    const inDay = draw([allDayOf(ALEX, '2027-01-11', '2027-01-18', 'Holidays')], {}, day);
+    expect(bars(inDay)).toHaveLength(0);
+    expect(inDay.filter((n) => n.className === 'chip')).toHaveLength(1);
+    // Beside a bar a one-day event is the same chip, placed in its column.
+    const both = draw([
+      allDayOf(ALEX, '2027-01-11', '2027-01-18', 'Holidays'),
+      allDayOf(ALEX, '2027-01-12', '2027-01-13', 'Trip'),
+    ]);
+    expect(place(both.find((n) => n.className === 'chip'))).toEqual(['3 / span 1', '2']);
+  });
+
+  it('is there with a panel too, and in the next days', () => {
+    const events = [allDayOf(ALEX, '2027-01-11', '2027-01-18', 'Holidays')];
+    expect(bars(draw(events, { grid: gridScale('wide', 744) }))).toHaveLength(1);
+    const days = viewPeriod('days', '2027-01-13', { daysCount: 3 });
+    expect(place(bars(draw(events, {}, days))[0])).toEqual(['2 / span 3', '1']);
   });
 });
