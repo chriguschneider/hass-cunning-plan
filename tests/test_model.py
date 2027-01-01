@@ -19,6 +19,7 @@ from custom_components.cunning_plan.model import (
     Metadata,
     TypedEvent,
     dump_metadata,
+    effective_presence,
     parse_metadata,
     read_metadata,
     replace_metadata,
@@ -285,3 +286,93 @@ def test_auto_done_for_an_all_day_event() -> None:
         end=date(2027, 1, 12),
     )
     assert event.progress == PROGRESS_DONE
+
+
+# --- presence (ADR-0003, amendment 2027-01-01) -----------------------------
+
+
+@pytest.mark.parametrize("presence", [None, "away", "home", "none"])
+def test_presence_round_trip(presence: str | None) -> None:
+    metadata = Metadata(event_type="school", presence=presence)
+    extras = _round_trip_through_file(replace_metadata([], metadata))
+    assert read_metadata(extras) == metadata
+    written = json.loads(dump_metadata(metadata))
+    assert written["v"] == 1
+    if presence is None:
+        # inherit stores nothing
+        assert "presence" not in written
+    else:
+        assert written["presence"] == presence
+
+
+@pytest.mark.parametrize("raw_value", ['"elsewhere"', "7", '["away"]', "null"])
+def test_unknown_presence_reads_as_inherit_and_stays(raw_value: str) -> None:
+    raw = '{"v":1,"type":"school","presence":' + raw_value + "}"
+    metadata = parse_metadata(raw)
+    assert metadata is not None
+    assert metadata.event_type == "school"
+    assert metadata.presence is None
+    assert effective_presence(metadata, {"school": "away"}) == "away"
+
+    metadata.fields["person"] = "person.alex"
+    written = json.loads(dump_metadata(metadata))
+    assert written["presence"] == json.loads(raw_value)
+
+
+def test_event_of_an_older_version_is_unchanged_after_a_write() -> None:
+    raw = '{"v":1,"type":"school","fields":{},"progress":"planned"}'
+    metadata = parse_metadata(raw)
+    assert metadata is not None
+    assert metadata.presence is None
+    assert dump_metadata(metadata) == raw
+
+
+@pytest.mark.parametrize(
+    ("event_type", "own", "types", "expected"),
+    [
+        ("school", None, {"school": "away"}, "away"),
+        ("school", "home", {"school": "away"}, "home"),
+        ("sleep", "away", {"sleep": "home"}, "away"),
+        ("school", "none", {"school": "away"}, None),
+        ("school", None, {}, None),
+        (None, None, {"school": "away"}, None),
+        (None, "home", {}, "home"),
+        ("gone", None, {"school": "away"}, None),
+        ("gone", "away", {}, "away"),
+    ],
+)
+def test_presence_is_worked_out_when_reading(
+    event_type: str | None, own: str | None, types: dict, expected: str | None
+) -> None:
+    metadata = Metadata(event_type=event_type, presence=own)
+    event = typed_event(
+        metadata,
+        auto_done_types=set(),
+        now=START,
+        type_presence=types,
+        summary="School",
+        start=START,
+        end=END,
+    )
+    assert event.presence == expected
+    assert event.presence_override == own
+    # Never copied into the event.
+    assert metadata.presence == own
+    as_dict = event.as_dict()
+    assert as_dict["presence"] == expected
+    assert as_dict["presence_override"] == own
+
+
+def test_untyped_event_has_both_presence_keys() -> None:
+    event = typed_event(
+        None,
+        auto_done_types=set(),
+        now=START,
+        type_presence={"school": "away"},
+        summary="Dentist",
+        start=START,
+        end=END,
+    )
+    as_dict = event.as_dict()
+    assert as_dict["presence"] is None
+    assert as_dict["presence_override"] is None

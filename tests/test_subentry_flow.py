@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -223,6 +223,68 @@ async def test_reconfigure_shows_daily_routine_and_turns_it_off(
     )
     assert result["reason"] == "reconfigure_successful"
     assert entry.subentries[sub.subentry_id].data["daily_routine"] is False
+
+
+@pytest.mark.parametrize("presence", ["away", "home"])
+async def test_add_event_type_with_presence(
+    hass: HomeAssistant, entry: MockConfigEntry, presence: str
+) -> None:
+    sub = await _add_type(hass, entry, "School", presence=presence)
+    assert sub.data["presence"] == presence
+    assert entry.runtime_data.type_presence == {"school": presence}
+
+
+async def test_add_event_type_without_presence_stores_nothing(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    sub = await _add_type(hass, entry, "Mowing")
+    assert "presence" not in sub.data
+    assert entry.runtime_data.type_presence == {}
+
+
+async def test_add_event_type_refuses_an_unknown_presence(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_EVENT_TYPE), context={"source": SOURCE_USER}
+    )
+    with pytest.raises(InvalidData):
+        await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"name": "School", "presence": "none"}
+        )
+
+
+async def test_reconfigure_shows_presence_and_unsets_it(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    sub = await _add_type(hass, entry, "School", presence="away")
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_EVENT_TYPE),
+        context={"source": SOURCE_RECONFIGURE, "subentry_id": sub.subentry_id},
+    )
+    suggested = {
+        str(marker): marker.description["suggested_value"]
+        for marker in result["data_schema"].schema
+        if marker.description
+    }
+    assert suggested["presence"] == "away"
+
+    result = await _reconfigure(
+        hass, entry, SUBENTRY_EVENT_TYPE, sub.subentry_id, {"name": "School"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert "presence" not in entry.subentries[sub.subentry_id].data
+    assert entry.runtime_data.type_presence == {}
+
+    result = await _reconfigure(
+        hass,
+        entry,
+        SUBENTRY_EVENT_TYPE,
+        sub.subentry_id,
+        {"name": "School", "presence": "home"},
+    )
+    assert entry.subentries[sub.subentry_id].data["presence"] == "home"
+    assert entry.runtime_data.type_presence == {"school": "home"}
 
 
 async def test_new_field_does_not_take_an_existing_key(

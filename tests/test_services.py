@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.components.calendar import DATA_COMPONENT
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Context, HomeAssistant
@@ -62,7 +63,9 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(domain=DOMAIN, title="Cunning Plan", data={})
     entry.add_to_hass(hass)
     for subentry in (
-        _subentry("t_sleep", "event_type", "Sleep", key="sleep", name="Sleep"),
+        _subentry(
+            "t_sleep", "event_type", "Sleep", key="sleep", name="Sleep", presence="home"
+        ),
         _subentry(
             "t_mowing",
             "event_type",
@@ -71,7 +74,14 @@ def config_entry(hass: HomeAssistant) -> MockConfigEntry:
             name="Mowing",
             fields=MOWING_FIELDS,
         ),
-        _subentry("t_school", "event_type", "School", key="school", name="School"),
+        _subentry(
+            "t_school",
+            "event_type",
+            "School",
+            key="school",
+            name="School",
+            presence="away",
+        ),
         _subentry(
             ALEX_ID,
             "calendar",
@@ -1464,3 +1474,221 @@ def test_every_action_and_error_is_translated() -> None:
                 "services"
             ]
         )
+
+
+# --- presence (ADR-0003, amendment 2027-01-01) -----------------------------
+
+
+async def _one(hass: HomeAssistant, uid: str, entity_id: str = SAM) -> dict[str, Any]:
+    events = (await _events(hass, entity_id))[entity_id]["events"]
+    [event] = [e for e in events if e["uid"] == uid]
+    return event
+
+
+async def _create_on_sam(hass: HomeAssistant, **data: Any) -> str:
+    response = await _call(
+        hass,
+        "create_event",
+        SAM,
+        summary="Day",
+        start_date_time="2027-01-12 08:00:00",
+        end_date_time="2027-01-12 15:00:00",
+        **data,
+    )
+    return response["uid"]
+
+
+@pytest.mark.parametrize(
+    ("event_type", "presence", "expected", "override"),
+    [
+        ("school", None, "away", None),
+        ("school", "inherit", "away", None),
+        ("school", "home", "home", "home"),
+        ("sleep", "away", "away", "away"),
+        ("school", "none", None, "none"),
+        ("mowing", None, None, None),
+        ("mowing", "away", "away", "away"),
+        (None, None, None, None),
+        (None, "home", "home", "home"),
+    ],
+)
+async def test_get_events_works_out_presence(
+    hass: HomeAssistant,
+    loaded: None,
+    event_type: str | None,
+    presence: str | None,
+    expected: str | None,
+    override: str | None,
+) -> None:
+    """Type only, override in both directions, none over a type, no type."""
+    data: dict[str, Any] = {}
+    if event_type is not None:
+        data["event_type"] = event_type
+    if presence is not None:
+        data["presence"] = presence
+    uid = await _create_on_sam(hass, **data)
+    event = await _one(hass, uid)
+    assert event["presence"] == expected
+    assert event["presence_override"] == override
+    stored = [m for m in _stored(hass, SAM_ID) if m is not None]
+    if override is None and event_type is None:
+        # Nothing to store: the event stays without metadata.
+        assert stored == []
+    else:
+        [metadata] = stored
+        assert metadata.presence == override
+        assert "presence" not in metadata.unknown
+
+
+async def test_get_events_has_presence_for_every_event(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    """Both keys are there, also for a type without presence."""
+    events = (await _events(hass))[ALEX]["events"]
+    assert events
+    for event in events:
+        assert event["presence"] is None
+        assert event["presence_override"] is None
+
+
+async def test_presence_follows_a_changed_or_deleted_type(
+    hass: HomeAssistant, loaded: None, config_entry: MockConfigEntry
+) -> None:
+    """Worked out when reading: nothing is copied into the event."""
+    follows = await _create_on_sam(hass, event_type="school")
+    own = await _create_on_sam(hass, event_type="school", presence="away")
+    assert (await _one(hass, follows))["presence"] == "away"
+
+    school = config_entry.subentries["t_school"]
+    hass.config_entries.async_update_subentry(
+        config_entry, school, data={**school.data, "presence": "home"}
+    )
+    await hass.async_block_till_done()
+    assert (await _one(hass, follows))["presence"] == "home"
+    assert (await _one(hass, own))["presence"] == "away"
+
+    hass.config_entries.async_update_subentry(
+        config_entry,
+        config_entry.subentries["t_school"],
+        data={k: v for k, v in school.data.items() if k != "presence"},
+    )
+    await hass.async_block_till_done()
+    assert (await _one(hass, follows))["presence"] is None
+
+    assert hass.config_entries.async_remove_subentry(config_entry, "t_school")
+    await hass.async_block_till_done()
+    gone = await _one(hass, follows)
+    assert gone["event_type"] == "school"
+    assert gone["presence"] is None
+    assert (await _one(hass, own))["presence"] == "away"
+
+
+@pytest.mark.parametrize("presence", ["away", "home", "none"])
+async def test_update_sets_presence_and_back_to_inherit(
+    hass: HomeAssistant, loaded: None, presence: str
+) -> None:
+    uid = await _create_on_sam(hass, event_type="school")
+    await _call(hass, "update_event", SAM, uid=uid, presence=presence)
+    event = await _one(hass, uid)
+    assert event["presence_override"] == presence
+    assert event["presence"] == (None if presence == "none" else presence)
+    assert event["summary"] == "Day"
+
+    await _call(hass, "update_event", SAM, uid=uid, presence="inherit")
+    event = await _one(hass, uid)
+    assert event["presence_override"] is None
+    assert event["presence"] == "away"
+    [metadata] = [m for m in _stored(hass, SAM_ID) if m is not None]
+    assert metadata.presence is None
+
+
+async def test_update_presence_of_one_occurrence(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id="20270113T090000",
+        presence="away",
+    )
+    events = (await _events(hass))[ALEX]["events"]
+    assert _occurrence(events, "20270113T090000")["presence"] == "away"
+    for event in events:
+        if event["recurrence_id"] != "20270113T090000":
+            assert event["presence"] is None
+            assert event["fields"] == {"note": "front", "mood": "good"}
+    assert "x-other-app" in _file(hass).lower()
+
+
+async def test_update_presence_this_and_future(
+    hass: HomeAssistant, loaded: None
+) -> None:
+    await _call(
+        hass,
+        "update_event",
+        uid=SERIES_UID,
+        recurrence_id="20270113T090000",
+        recurrence_range="THISANDFUTURE",
+        presence="home",
+    )
+    events = (await _events(hass))[ALEX]["events"]
+    assert {e["recurrence_id"]: e["presence"] for e in events} == {
+        "20270111T090000": None,
+        "20270112T090000": None,
+        "20270113T090000": "home",
+        "20270114T090000": "home",
+        "20270115T090000": "home",
+    }
+
+
+async def test_update_replaces_a_presence_of_a_newer_version(
+    hass: HomeAssistant, loaded: None, config_entry: MockConfigEntry
+) -> None:
+    """An unknown value reads as inherit, stays, and goes when one is set."""
+    metadata = Metadata(event_type="school", unknown={"presence": "elsewhere"})
+    calendar = Calendar()
+    calendar.events.append(
+        Event(
+            uid="newer",
+            summary="School",
+            start=datetime.datetime(2027, 1, 12, 8, 0),
+            end=datetime.datetime(2027, 1, 12, 15, 0),
+            extras=[
+                ExtraProperty(name=METADATA_PROPERTY, value=dump_metadata(metadata))
+            ],
+        )
+    )
+    path = Path(hass.config.path(".storage", f"cunning_plan.{SAM_ID}.ics"))
+    path.write_text(IcsCalendarStream.calendar_to_ics(calendar), encoding="utf-8")
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    await _call(hass, "update_event", SAM, uid="newer", summary="School day")
+    event = await _one(hass, "newer")
+    assert event["event_type"] == "school"
+    assert event["presence"] == "away"
+    assert event["presence_override"] is None
+    [stored] = _stored(hass, SAM_ID)
+    assert stored.unknown == {"presence": "elsewhere"}
+
+    await _call(hass, "update_event", SAM, uid="newer", presence="inherit")
+    [stored] = _stored(hass, SAM_ID)
+    assert stored.presence is None
+    assert stored.unknown == {}
+
+
+@pytest.mark.parametrize("service", ["create_event", "update_event"])
+async def test_invalid_presence_is_refused(
+    hass: HomeAssistant, loaded: None, service: str
+) -> None:
+    data: dict[str, Any] = {"presence": "elsewhere"}
+    if service == "create_event":
+        data |= {
+            "start_date_time": "2027-01-12 08:00:00",
+            "end_date_time": "2027-01-12 15:00:00",
+        }
+    else:
+        data["uid"] = SERIES_UID
+    with pytest.raises(vol.Invalid):
+        await _call(hass, service, **data)

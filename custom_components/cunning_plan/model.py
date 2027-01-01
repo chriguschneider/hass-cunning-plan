@@ -139,6 +139,8 @@ def parse_metadata(raw: str) -> Metadata | None:
     source = data.get("source")
     group = data.get("group")
     presence = data.get(_PRESENCE_KEY)
+    if not (isinstance(presence, str) and presence in EVENT_PRESENCE_VALUES):
+        presence = None
     if (
         not _is_optional_str(event_type)
         or not isinstance(fields, dict)
@@ -165,12 +167,11 @@ def parse_metadata(raw: str) -> Metadata | None:
         planned_end=planned_end,
         source=source,
         group=group,
-        presence=presence if presence in EVENT_PRESENCE_VALUES else None,
+        presence=presence,
         unknown={
             k: v
             for k, v in data.items()
-            if k not in _KNOWN_KEYS
-            and not (k == _PRESENCE_KEY and presence in EVENT_PRESENCE_VALUES)
+            if k not in _KNOWN_KEYS and not (k == _PRESENCE_KEY and presence)
         },
     )
 
