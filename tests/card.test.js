@@ -15,6 +15,8 @@ import {
   LOOK,
   eventTimeText,
   eventView,
+  isFilled,
+  outlineBackground,
   fieldEntries,
   groupByDay,
   normalizeConfig,
@@ -573,7 +575,7 @@ describe('rendering', () => {
       end: { dateTime: '2027-01-12T10:00:00+01:00' },
     });
     const hass = { ...HASS, states: { ...HASS.states, [ALEX]: { attributes: { friendly_name: 'Alex' } } } };
-    const view = eventView({ ...e, index: 0 }, { ...ctx, hass, showCalendar: true });
+    const view = { ...eventView({ ...e, index: 0 }, { ...ctx, hass, showCalendar: true }), filled: true };
     expect(view.who).toBe('Alex');
     const row = renderEvent(fakeDocument(), view);
     const badge = row.children[0];
@@ -1072,7 +1074,7 @@ describe('view rendering', () => {
   it('gives a block its full text, color and progress, through textContent only', () => {
     const html = '<img src=x onerror="alert(1)">';
     const [e] = indexed([timed('2027-01-12T09:00', '2027-01-12T10:00', { summary: html, progress: 'skipped' })]);
-    const view = eventView(e, ctx);
+    const view = { ...eventView(e, ctx), filled: true };
     const block = renderBlock(fakeDocument(), view);
     expect(block.attributes.title).toBe(eventLabel(view));
     expect(block.attributes['aria-label']).toBe(`09:00 – 10:00 · ${html} · Sleep · Skipped`);
@@ -1090,7 +1092,7 @@ describe('view rendering', () => {
 
   it('uses theme colors for a type without color and no tab stop when read-only', () => {
     const e = timed('2027-01-12T09:00', '2027-01-12T10:00', { event_type: 'school', summary: 'School' });
-    const block = renderBlock(fakeDocument(), eventView(e, { ...ctx, calendars: {} }));
+    const block = renderBlock(fakeDocument(), { ...eventView(e, { ...ctx, calendars: {} }), filled: true });
     expect(block.style.backgroundColor).toBe('var(--primary-color)');
     expect(block.style.color).toContain('--text-primary-color');
     expect(block.attributes).not.toHaveProperty('tabindex');
@@ -2254,7 +2256,7 @@ describe('several calendars: look of a merged event', () => {
 
   it('draws diagonal bands, the pictures and names the people', () => {
     const [block] = swimmers();
-    const node = renderBlock(fakeDocument(), eventView(block, ctx));
+    const node = renderBlock(fakeDocument(), { ...eventView(block, ctx), filled: true });
     expect(node.style.backgroundImage).toBe(bandBackground([LOOKS[ALEX].color, LOOKS[SAM].color]));
     expect(node.style.backgroundImage).toMatch(/^linear-gradient\(135deg, #2196f3 0\.00% 50\.00%, #ff9800 50\.00% 100\.00%\)$/);
     expect(node.attributes['aria-label']).toContain('Alex, Sam, Family');
@@ -2277,7 +2279,7 @@ describe('several calendars: look of a merged event', () => {
     expect(bandText(['#ffeb3b', '#000000'])).toEqual({ color: '#ffffff', halo: true });
     expect(bandBackground(['#123456'])).toBe('#123456');
     expect(bandBackground([])).toBeNull();
-    const node = renderBlock(fakeDocument(), { ...eventView(swimmers()[0], ctx), bands: ['#ffeb3b', '#000000'] });
+    const node = renderBlock(fakeDocument(), { ...eventView(swimmers()[0], ctx), filled: true, bands: ['#ffeb3b', '#000000'] });
     expect(node.attributes).toHaveProperty('data-halo');
     expect(STYLES).toMatch(/\[data-halo\][^}]*text-shadow/);
   });
@@ -3470,12 +3472,13 @@ describe('list: rows', () => {
   });
 
   it('uses the type colors and no pictures with one calendar', () => {
-    const row = renderEvent(fakeDocument(), eventView(event({}), { ...ctx, colorBy: 'type' }));
+    const row = renderEvent(fakeDocument(), eventView(event({ progress: 'done' }), { ...ctx, colorBy: 'type' }));
     expect(row.children[0].style.backgroundColor).toBe('#3f51b5');
     expect(walk(row).some((n) => n.className === 'people')).toBe(false);
     // An untyped event keeps the theme's color for its badge.
     const plain = renderEvent(fakeDocument(), eventView(event({ event_type: undefined, progress: undefined }), ctx));
     expect(plain.children[0].style.backgroundColor).toBeUndefined();
+    expect(plain.children[0].attributes['data-fill']).toBe('filled');
     expect(STYLES).toMatch(/\.type-badge \{[^}]*border-radius: 50%/);
   });
 
@@ -3566,7 +3569,7 @@ describe('month: lines, bars and a chosen day', () => {
       allDay('2027-01-12', '2027-01-15', 'Ski'),
       allDay('2027-01-13', '2027-01-15', 'Fair'),
       ...['09:00', '11:00', '13:00', '15:00'].map((time) =>
-        timed(`2027-01-12T${time}`, `2027-01-12T${time.slice(0, 2)}:30`, { summary: time, event_type: 'trip' }),
+        timed(`2027-01-12T${time}`, `2027-01-12T${time.slice(0, 2)}:30`, { summary: time, event_type: 'trip', progress: 'done' }),
       ),
     ]);
     const month = renderMonth(fakeDocument(), JANUARY, events, { ...ctx, chosen: '2027-01-12' });
@@ -3753,7 +3756,7 @@ describe('month: lines, bars and a chosen day', () => {
   });
 
   it('works with one calendar in the colors of the types', () => {
-    const events = indexed([timed('2027-01-12T09:00', '2027-01-12T10:00', { summary: 'Nap' })]);
+    const events = indexed([timed('2027-01-12T09:00', '2027-01-12T10:00', { summary: 'Nap', progress: 'done' })]);
     const line = walk(renderMonth(fakeDocument(), JANUARY, events, { ...ctx, colorBy: 'type' })).find(
       (n) => n.className === 'month-event',
     );
@@ -4207,5 +4210,142 @@ describe('quick new event', () => {
       const controls = nodes.filter((n) => 'data-q' in n.attributes);
       expect(controls.filter((n) => !('disabled' in n.attributes)).map((n) => n.attributes['data-q'])).toEqual(['close']);
     });
+  });
+});
+
+// --- Planned is an outline, happened is filled (ADR-0009 amendment, #69) ------
+
+describe('planned is an outline, happened is filled', () => {
+  const before = at('2027-01-12T07:30:00Z'); // 08:30 in Zurich: before the events
+  const during = at('2027-01-12T08:30:00Z'); // 09:30
+  const after = at('2027-01-12T10:00:00Z'); // 11:00
+  const ctxAt = (now, extra = {}) => ({ ...EN, now, types: TYPES, hass: HASS, ...extra });
+  const mine = (raw = {}) => Object.assign(timed('2027-01-12T09:00', '2027-01-12T10:00', raw), { index: 0, uid: 'u' });
+  const fill = (e, now, extra) => eventView(e, ctxAt(now, extra)).filled;
+
+  it('follows the table for every state of a typed event', () => {
+    expect(fill(mine({ progress: 'planned' }), before)).toBe(false);
+    expect(fill(mine({ progress: 'planned' }), during)).toBe(false);
+    expect(fill(mine({ progress: 'running' }), during)).toBe(true);
+    expect(fill(mine({ progress: 'running' }), after)).toBe(true); // overrun
+    expect(fill(mine({ progress: 'done' }), during)).toBe(true);
+    // Over and unreported: an outline. A type that counts as done fills once over.
+    expect(fill(mine({ progress: 'planned' }), after)).toBe(false);
+    expect(fill(mine({ progress: 'planned', event_type: 'school' }), during)).toBe(false);
+    expect(fill(mine({ progress: 'planned', event_type: 'school' }), after)).toBe(true);
+    expect(fill(mine({ progress: 'skipped' }), after)).toBe(false);
+  });
+
+  it('draws foreign and untyped events as an outline until their end', () => {
+    const foreign = mine({ event_type: undefined, progress: undefined });
+    expect(fill(foreign, before)).toBe(false);
+    expect(fill(foreign, during)).toBe(false);
+    expect(fill(foreign, after)).toBe(true);
+    expect(isFilled(foreign, after, null)).toBe(true);
+  });
+
+  it('draws an outline as a tint with a border and text in the theme color', () => {
+    const node = renderBlock(fakeDocument(), eventView(mine(), ctxAt(before)));
+    expect(node.attributes['data-fill']).toBe('outline');
+    expect(node.style.backgroundImage).toBe(outlineBackground(['#3f51b5']));
+    expect(node.style.backgroundImage).toContain('color-mix(in srgb, #3f51b5 14%, var(--card-background-color');
+    expect(node.style.backgroundColor).toBeUndefined();
+    expect(node.style.color).toBeUndefined();
+    expect(STYLES).toMatch(/\[data-fill="outline"\][^}]*border: 2px solid transparent/);
+    expect(STYLES).toMatch(/\[data-fill="outline"\][^}]*color: var\(--primary-text-color\)/);
+  });
+
+  it('draws a filled block as before, without border', () => {
+    const node = renderBlock(fakeDocument(), eventView(mine({ progress: 'done' }), ctxAt(during)));
+    expect(node.attributes['data-fill']).toBe('filled');
+    expect(node.style.backgroundColor).toBe('#3f51b5');
+    expect(node.style.backgroundImage).toBeUndefined();
+  });
+
+  it('keeps the bands of several people in an outline', () => {
+    const [block] = mergeEvents(
+      indexAll([on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00'), on(SAM, '2027-01-12T15:00', '2027-01-12T16:00')]),
+      LOOKS,
+    );
+    const view = eventView(block, { ...ctxAt(before), looks: LOOKS, showCalendar: true, colorBy: 'calendar', calendars: OURS });
+    expect(view.filled).toBe(false);
+    const node = renderBlock(fakeDocument(), view);
+    expect(node.style.backgroundImage).toBe(outlineBackground(view.bands));
+    expect(node.style.backgroundImage.split('135deg').length).toBe(3);
+    expect(node.attributes).not.toHaveProperty('data-halo');
+  });
+
+  it('names the state in aria-label and title, not by shape alone', () => {
+    const planned = renderBlock(fakeDocument(), eventView(mine(), ctxAt(before)));
+    expect(planned.attributes['aria-label']).toContain('Planned');
+    expect(planned.attributes.title).toBe(planned.attributes['aria-label']);
+    const foreign = mine({ event_type: undefined, progress: undefined });
+    expect(eventView(foreign, ctxAt(before)).stateText).toBe('Planned');
+    const over = renderBlock(fakeDocument(), eventView(foreign, ctxAt(after)));
+    expect(over.attributes['aria-label']).toContain('Happened');
+    expect(TEXTS.de.happened).toBeTruthy();
+  });
+
+  describe('merged events', () => {
+    const merged = (a, b) => {
+      const [block] = mergeEvents(
+        indexAll([
+          on(ALEX, '2027-01-12T09:00', '2027-01-12T10:00', a),
+          on(SAM, '2027-01-12T09:00', '2027-01-12T10:00', b),
+        ]),
+        LOOKS,
+      );
+      return eventView(block, { ...ctxAt(during), looks: LOOKS, showCalendar: true, colorBy: 'calendar', calendars: OURS });
+    };
+
+    it('is filled when every member that is not skipped is filled', () => {
+      expect(merged({ progress: 'done' }, { progress: 'done' }).filled).toBe(true);
+      expect(merged({ progress: 'done' }, { progress: 'planned' }).filled).toBe(false);
+      expect(merged({ progress: 'done' }, { progress: 'skipped' }).filled).toBe(true);
+      expect(merged({ progress: 'planned' }, { progress: 'skipped' }).filled).toBe(false);
+    });
+
+    it('is struck through only when all are skipped, one skipped shows as a faded picture', () => {
+      const one = merged({ progress: 'skipped' }, { progress: 'done' });
+      expect(one.state).toBe('done');
+      expect(one.people.map((p) => !!p.skipped)).toEqual([true, false]);
+      const node = renderBlock(fakeDocument(), one);
+      expect(node.attributes['data-progress']).toBe('done');
+      expect(walk(node).filter((n) => 'data-skipped' in (n.attributes ?? {}))).toHaveLength(1);
+      expect(STYLES).toMatch(/\.avatar\[data-skipped\]/);
+      const all = merged({ progress: 'skipped' }, { progress: 'skipped' });
+      expect(all.state).toBe('skipped');
+      expect(all.filled).toBe(false);
+      expect(all.people.some((p) => p.skipped)).toBe(false);
+    });
+  });
+
+  it('turns from outline to filled as the clock moves, which the minute tick re-renders', () => {
+    const planned = mine({ progress: 'planned', event_type: 'school' });
+    expect(fill(planned, during)).toBe(false);
+    expect(fill(planned, after)).toBe(true);
+    const foreign = mine({ event_type: undefined, progress: undefined });
+    expect(fill(foreign, new Date(foreign.end - 1))).toBe(false);
+    expect(fill(foreign, foreign.end)).toBe(true);
+  });
+
+  it('works in every view and with one calendar', () => {
+    const events = [mine({ progress: 'planned' })];
+    const ctx = { ...ctxAt(before), today: '2027-01-12', colorBy: 'type', views: [...VIEWS], calendars: OURS };
+    const period = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const grid = walk(renderTimeGrid(fakeDocument(), period, events, ctx)).find((n) => n.className === 'block');
+    expect(grid.attributes['data-fill']).toBe('outline');
+    const month = walk(
+      renderMonth(fakeDocument(), viewPeriod('month', '2027-01-12', { firstWeekday: MONDAY }), events, ctx),
+    ).find((n) => n.className === 'month-event');
+    expect(month.attributes['data-fill']).toBe('outline');
+    const row = renderEvent(fakeDocument(), eventView(events[0], ctx));
+    expect(row.children[0].attributes['data-fill']).toBe('outline');
+    const later = renderEvent(fakeDocument(), eventView(mine({ progress: 'done' }), ctx));
+    expect(later.children[0].attributes['data-fill']).toBe('filled');
+  });
+
+  it('fills the next event once it runs', () => {
+    expect(STYLES).toMatch(/\.next\[data-running\]:not\(\.compact\) \{ background:/);
   });
 });

@@ -246,6 +246,21 @@ person adds only its icon), the pictures at the lower right and the type as
 the icon before the title; its label names the people. The day view is one
 area like a day of the week, overlapping events side by side.
 
+**Planned is an outline, happened is filled.** In every view, also with one
+calendar, an event is an outline until it takes place: a 2 px border in its
+color around a faint tint of it, with the theme's text color (bands of the
+same look with several people). It fills once it runs or was recorded as
+done, and a type that counts as done when it is over fills at its end. An
+event nobody reports (a foreign calendar, an untyped event) is an outline
+until its end and filled afterwards. An event that is over but was never
+reported, and a skipped one, stay outlines, the skipped one faded and struck
+through. A merged event is filled when every member that is not skipped is
+filled; it is struck through only when all are skipped, and a single skipped
+person shows as a faded picture. The label and title of every block name the
+state too, so the shape is never the only hint. The list, the lines and bars
+of the month and the event running now in the panel follow the same rule; the
+small icons of the daily routine have none.
+
 **Panel.** With several calendars (or `panel: auto`) the card has a panel.
 It shows the event running now or coming next, also past the shown period
 (up to 7 days ahead, all-day, skipped and done events do not count), a
