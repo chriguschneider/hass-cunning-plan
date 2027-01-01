@@ -287,14 +287,15 @@ choice is kept until the page is reloaded, nothing is stored.
   that calendar off or on) and the next event, then the views as icons in
   one row of equal widths. Tapping the name of the shown period opens the
   small month and the full list of switches, tapping it again closes it.
-  Below 350 px the name leaves out the year. For those who may add events a
-  round-cornered **+** floats at the bottom right and stays in view while
-  you scroll; it does what "Add event" does, is hidden while an event, the
-  new event or a dialog is open, and the card leaves room at its end so
-  that the last event can be scrolled out from under it.
+  Below 350 px, and for days that span New Year, the name leaves out the
+  year. For those who may add events a round-cornered **+** floats at the
+  bottom right and stays in view while you scroll; it does what "Add event"
+  does, is hidden while an event, the new event or a dialog is open, and the
+  card leaves room at its end so that the last event can be scrolled out
+  from under it.
 
 The views are drawn as a calendar sheet with the number of days (1 to 7 for
-Day, *n* days and Week; a **M** for Month, lines for List) in every card.
+Day, *n* days and Week; 31 for Month, lines for List) in every card.
 Each button is named in words (Day, 3 days, Week, Month, List) for screen
 readers and as a tooltip. A card with one calendar or `panel: off` keeps
 its toolbar and its "Add event" button below the calendar.

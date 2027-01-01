@@ -111,6 +111,7 @@ import {
   DAYS_COUNT_MAX,
   DAYS_COUNT_MIN,
   STYLES,
+  crossesYear,
   TOOLBAR_BUTTON_PX,
   TOOLBAR_GAP_PX,
   TOOLBAR_TIGHT_PX,
@@ -850,6 +851,13 @@ describe('periods', () => {
     const week = periodTitle(viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }), EN, noYear);
     expect(week).toMatch(/^11\s*[–-]\s*17 Jan$/);
     expect(periodTitle(viewPeriod('day', '2027-01-11'), EN, noYear)).toMatch(/^Mon,? 11 January$/);
+    const turn = viewPeriod('week', '2026-12-30', { firstWeekday: MONDAY });
+    expect(periodTitle(turn, EN, noYear)).toBe('28 Dec – 3 Jan');
+    expect(periodTitle(turn, DE, noYear)).toBe('28. Dez. – 3. Jan.');
+    expect(crossesYear(turn)).toBe(true);
+    expect(crossesYear(viewPeriod('week', '2027-01-13', { firstWeekday: MONDAY }))).toBe(false);
+    // The grid of January 2027 begins on 28 December; its title keeps the year.
+    expect(crossesYear(viewPeriod('month', '2027-01-13', { firstWeekday: MONDAY }))).toBe(false);
   });
 });
 
@@ -1349,6 +1357,10 @@ describe('days view', () => {
     expect(viewButtons).toBeLessThanOrEqual(inner);
     expect(STYLES).toMatch(/\.toolbar \{ display: flex; flex-wrap: wrap;/);
     expect(STYLES).toContain(`min-width: ${TOOLBAR_BUTTON_PX}px`);
+    // A view button is its 22 px icon, 2 x 4 px padding and 2 x 1 px border (#97).
+    expect(STYLES).toContain('.toolbar button svg { width: 22px;');
+    expect(STYLES).toContain('.view-buttons button { padding: 0 4px; }');
+    expect(22 + 2 * 4 + 2).toBe(TOOLBAR_BUTTON_PX);
     expect(STYLES).toContain(`.view-buttons, .nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; }`);
   });
 

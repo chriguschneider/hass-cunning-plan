@@ -597,9 +597,14 @@ function dayFormat(ctx, options) {
   return new Intl.DateTimeFormat(ctx.locale, { timeZone: 'UTC', ...options });
 }
 
+/** Whether a title names two years. A month's does not, its grid may begin in December. */
+export function crossesYear({ view, firstDay, lastDay }) {
+  return view !== 'month' && firstDay.slice(0, 4) !== lastDay.slice(0, 4);
+}
+
 /**
  * "11–17 Jan 2027", "January 2027" or "Mon 11 January", in the user's locale.
- * `year: false` leaves out the year (a very narrow card, issue #97).
+ * `year: false` leaves out the year (a narrow card, issue #97).
  */
 export function periodTitle(period, ctx, { year = true } = {}) {
   const withYear = year ? { year: 'numeric' } : {};
@@ -608,11 +613,13 @@ export function periodTitle(period, ctx, { year = true } = {}) {
       return dayFormat(ctx, { month: 'long', ...withYear }).format(utcDate(period.anchor));
     case 'day':
       return dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'long' }).format(utcDate(period.anchor));
-    default:
-      return dayFormat(ctx, { day: 'numeric', month: 'short', ...withYear }).formatRange(
-        utcDate(period.firstDay),
-        utcDate(period.lastDay),
-      );
+    default: {
+      const format = dayFormat(ctx, { day: 'numeric', month: 'short', ...withYear });
+      const days = [utcDate(period.firstDay), utcDate(period.lastDay)];
+      // formatRange adds both years by itself when they differ.
+      if (!year && crossesYear(period)) return days.map((day) => format.format(day)).join(' – ');
+      return format.formatRange(...days);
+    }
   }
 }
 
@@ -4981,6 +4988,8 @@ export const STYLES = `
     color: var(--primary-text-color); --mdc-icon-size: 18px;
   }
   .toolbar button svg { width: 22px; height: 22px; flex: none; }
+  /* The 22 px icon keeps the button at its minimum width, else the row wraps in a pop-up. */
+  .view-buttons button { padding: 0 4px; }
   /* With a panel (issue #97): a larger title, then the navigation, the views
      at the right edge; they go to a second row if they do not fit. */
   .layout.wide .toolbar button, .panel-head .nav-button { flex: none; white-space: nowrap; }
@@ -5337,13 +5346,15 @@ export const STYLES = `
   :host(.look-bubble) .card-actions { border-top: none; }
   :host(.look-bubble) .toolbar button { border: none; border-radius: var(--cp-pill-radius); height: 36px;
     padding: 0 12px; background: var(--cp-pill); }
+  :host(.look-bubble) .view-buttons button { padding: 0 10px; }
   :host(.look-bubble) .toolbar button[aria-pressed="true"] { background: var(--primary-color);
     color: var(--text-primary-color); }
   /* Narrow, the first row and the views stay one row each at 350 px (issue #97). */
   :host(.look-bubble) .panel-head .nav-button { border: none; border-radius: var(--cp-pill-radius); height: 36px;
     padding: 0 8px; background: var(--cp-pill); }
   :host(.look-bubble) .layout.narrow .toolbar button { padding: 0; }
-  :host(.look-bubble) .panel-head .panel-toggle { line-height: 36px; }  :host(.look-bubble) .block, :host(.look-bubble) .chip, :host(.look-bubble) .month-event,
+  :host(.look-bubble) .panel-head .panel-toggle { line-height: 36px; }
+  :host(.look-bubble) .block, :host(.look-bubble) .chip, :host(.look-bubble) .month-event,
   :host(.look-bubble) .month-span { border-radius: var(--cp-block-radius); }
   :host(.look-bubble) .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
   :host(.look-bubble) .block[data-continues-after] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
@@ -5994,7 +6005,8 @@ export class CunningPlanCard extends Base {
     const model = {
       layout,
       open: Boolean(this._panelOpen),
-      title: periodTitle(period, ctx, { year: !this._tight }),
+      // Two years in one title do not fit a narrow card.
+      title: periodTitle(period, ctx, { year: !this._tight && !crossesYear(period) }),
       period,
       view: this._view,
       next,

@@ -250,15 +250,15 @@ nichts wird gespeichert.
   Termin, dann die Ansichten als Symbole in einer Zeile gleich breiter
   Knöpfe. Antippen des Namens des gezeigten Zeitraums öffnet den kleinen
   Monat und die ganze Liste der Schalter, nochmaliges Antippen schliesst
-  sie. Unter 350 px lässt der Name das Jahr weg. Für Personen, die Termine
-  anlegen dürfen, schwebt unten rechts ein **+** mit abgerundeten Ecken und
-  bleibt beim Scrollen sichtbar; es tut, was "Termin hinzufügen" tut, ist
-  versteckt, solange ein Termin, der neue Termin oder ein Dialog offen ist,
-  und die Karte lässt am Ende Platz, damit sich der letzte Termin unter ihm
-  hervorscrollen lässt.
+  sie. Unter 350 px und bei Tagen über den Jahreswechsel lässt der Name das
+  Jahr weg. Für Personen, die Termine anlegen dürfen, schwebt unten rechts
+  ein **+** mit abgerundeten Ecken und bleibt beim Scrollen sichtbar; es
+  tut, was "Termin hinzufügen" tut, ist versteckt, solange ein Termin, der
+  neue Termin oder ein Dialog offen ist, und die Karte lässt am Ende Platz,
+  damit sich der letzte Termin unter ihm hervorscrollen lässt.
 
 Die Ansichten sind in jeder Karte ein Kalenderblatt mit der Zahl der Tage
-(1 bis 7 für Tag, *n* Tage und Woche; ein **M** für Monat, Linien für
+(1 bis 7 für Tag, *n* Tage und Woche; 31 für Monat, Linien für
 Liste). Jeder Knopf heisst in Worten (Tag, 3 Tage, Woche, Monat, Liste),
 für Screenreader und als Hinweistext. Eine Karte mit einem Kalender oder
 `panel: off` behält ihre Knopfzeile und den Knopf "Termin hinzufügen" unter
