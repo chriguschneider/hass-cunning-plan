@@ -283,7 +283,9 @@ offene Browser-Tabs folgen, wenn sie neu geladen werden.
 
 **Konfigurieren** auf der Seite der Integration hat drei Einstellungen dafür:
 
-- **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.
+- **In der Seitenleiste zeigen**: standardmässig an. Aus verschwindet nur der
+  Eintrag in der Seitenleiste: Die Seite bleibt unter `/cunning_plan`, wer sie
+  offen hat, behält sie.
 - **Name in der Seitenleiste**: leer heisst „Kalender“ in der Sprache jedes
   Benutzers; alles andere wird so gezeigt, wie du es tippst. Der Kopf der
   Seite heisst weiterhin „Cunning Plan“.
@@ -299,11 +301,12 @@ offene Browser-Tabs folgen, wenn sie neu geladen werden.
   Wer „Kalender“ in seiner Seitenleiste ausgeblendet hat, sieht auch die Seite
   dort nicht; im eigenen Profil, wo die Einträge der Seitenleiste geordnet
   und ausgeblendet werden, lässt sie sich wieder einblenden. Zurück zur
-  Standardseite geht es, indem du den Schalter ausschaltest, die Seite
-  ausschaltest oder die Integration deaktivierst oder entfernst: Der
-  Standardkalender kommt genau so, wie er war, zurück nach `/calendar`.
-  Solange „In der Seitenleiste zeigen“ aus ist, hat der Schalter keine
-  Wirkung. Hat Home Assistant in dem Moment keine Standardkalenderseite, wird
+  Standardseite geht es, indem du den Schalter ausschaltest, „In der
+  Seitenleiste zeigen“ ausschaltest oder die Integration deaktivierst oder
+  entfernst: Der Standardkalender kommt genau so, wie er war, zurück nach
+  `/calendar`. Solange „In der Seitenleiste zeigen“ aus ist, bleibt der
+  Schalter gespeichert, hat aber keine Wirkung; wieder eingeschaltet, ersetzt
+  die Seite den Standardkalender wieder. Hat Home Assistant in dem Moment keine Standardkalenderseite, wird
   eine Warnung geloggt und die Seite bleibt unter `/cunning_plan`.
 
 Alles gilt sofort, ohne dass die Kalender neu geladen werden. Bei einem neuen

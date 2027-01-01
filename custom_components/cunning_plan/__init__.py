@@ -442,7 +442,7 @@ def _async_restore_standard(hass: HomeAssistant) -> None:
 
 
 async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Show, rename or remove the page in the sidebar as the options say.
+    """Show, rename or hide the page in the sidebar as the options say.
 
     A new name never removes and adds the panel: an open page would go to the
     default dashboard. With the update it keeps its address, but the frontend
@@ -451,14 +451,18 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     by the frontend and keeps winning.
 
     With ``replace_calendar`` the page is also at /calendar, and its own
-    address stays, out of the sidebar. Nothing that is already as it should be
-    is registered again, so a reload leaves every panel as it is.
+    address stays, out of the sidebar. With ``sidebar`` off the page stays at
+    its own address, only out of the sidebar, so whoever switches it off on
+    the page keeps the page they stand on; /calendar is the standard page
+    again, and the stored ``replace_calendar`` waits for ``sidebar`` (#194).
+    Nothing that is already as it should be is registered again, so a reload
+    leaves every panel as it is.
     """
-    if not entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR):
-        _async_remove_panel(hass)
-        return
+    sidebar = bool(entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR))
     title = panel_title(entry.options)
-    replace = bool(entry.options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR))
+    replace = sidebar and bool(
+        entry.options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR)
+    )
     panel = _our_panel(hass)
     if panel is None and frontend.async_panel_exists(hass, PANEL_URL_PATH):
         _LOGGER.warning(
@@ -477,7 +481,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     else:
         _async_restore_standard(hass)
         replaced = False
-    show = not replaced
+    show = sidebar and not replaced
     if panel is None:
         _async_register_page(hass, PANEL_URL_PATH, title, show_in_sidebar=show)
     elif panel.sidebar_title != title or panel.show_in_sidebar != show:

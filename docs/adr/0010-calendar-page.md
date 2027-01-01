@@ -146,3 +146,27 @@ The symbol of the amendment above is switched on, done the same way as Lares
 - **To be checked on a test instance** (cold start, a slow phone, light and
   dark at 24 px). If the symbol stays empty, this amendment is taken back and
   `mdi:calendar-check` returns.
+
+## Amendment 2027-01-01: off keeps the page at its address (#194)
+
+The two switches of the sidebar move onto the page (#193), so switching the
+entry off must not take away the page the administrator stands on. Decided
+by: owner's maintainer (#194). This replaces "removed only when switched
+off, disabled or removed" above and "option off" in the amendment on the
+symbol.
+
+- **"Show in the sidebar" off hides, it does not remove.** The panel stays at
+  `/cunning_plan`, registered with `show_in_sidebar=False` or updated in place
+  with `update=True`, never removed and added. `/calendar` is the standard
+  page again, exactly as it was, and `/cunning-plan-standard` goes. The stored
+  "Replace the standard calendar" is kept and takes effect again when the
+  entry is switched on.
+- **Removed only when the entry is disabled or removed.** The icon set still
+  comes and goes with the panel, so it stays while the entry is off.
+- **Both switches are for administrators**, also when `settings_access` is
+  `everyone`: they change Home Assistant for every user. `cunning_plan/config`
+  reads them, `cunning_plan/settings/save` refuses a message with either of
+  them from anyone else as a whole, like `settings_access`. They will be on
+  the page (#193).
+- **No `config_panel_domain`.** "Configure" of the integration keeps opening
+  the options dialog, the way back inside Home Assistant.
