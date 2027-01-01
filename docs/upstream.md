@@ -146,9 +146,12 @@ There is no external service. The upstreams are Home Assistant core and the
   and a new element is created when the page is shown again (*read:*
   `partial-panel-resolver.ts`, `ha-panel-custom.ts`).
 - **Safe areas:** Home Assistant puts padding for the edges of the phone around
-  a custom panel, unless it is registered with `handle_safe_area=True`; then
-  the panel uses `--safe-area-inset-*` itself (*read:* `ha-panel-custom.ts`;
-  the parameter exists in 2026.10.4).
+  a custom panel, at the side of the sidebar only when the sidebar does not
+  take it already, unless the panel is registered with
+  `handle_safe_area=True`; then the panel uses `--safe-area-inset-*` itself
+  (*read:* `ha-panel-custom.ts`, `home-assistant-main.ts`, the same in
+  2026.10.0). Ours leaves it to Home Assistant; `design.css` takes top and
+  bottom off the height of the page (#159).
 - **The standard calendar works at a second address**
   (`async_register_built_in_panel` with `component_name` `calendar`, another
   `frontend_url_path` and `show_in_sidebar=False`): all calendars, the views

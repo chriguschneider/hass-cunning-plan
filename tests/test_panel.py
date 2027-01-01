@@ -87,7 +87,7 @@ async def test_registered_after_setup(
     custom = panel.config["_panel_custom"]
     assert custom["name"] == PANEL_ELEMENT == "cunning-plan-panel"
     assert custom["embed_iframe"] is False
-    assert custom["handle_safe_area"] is True
+    assert custom["handle_safe_area"] is False
     assert custom["module_url"] == panel_module_url(hass)
     assert f"/{PANEL_FILENAME}?v={VERSION}&h=" in panel_module_url(hass)
     # The page imports the card beside itself with its own query: the same

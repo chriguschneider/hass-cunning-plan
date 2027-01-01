@@ -310,32 +310,21 @@ export const STYLE = `
     --page-tint: color-mix(in srgb, var(--accent) 24%, transparent);
     --page-tint-hover: color-mix(in srgb, var(--accent) 40%, transparent);
   }
-  ha-icon.symbol { --mdc-icon-size: 20px; flex: none; line-height: 0; }
 
-  /* Registered with handle_safe_area: the page keeps clear of the phone's
-     edges itself, with the variables of Home Assistant (its app sets them). */
-  .frame {
-    padding: var(--safe-area-inset-top, 0px) var(--safe-area-inset-right, 0px) 0 var(--safe-area-inset-left, 0px);
-  }
-
-  .content { overflow-x: hidden; padding-bottom: calc(24px + var(--safe-area-inset-bottom, 0px)); }
+  /* No room for the edges of a phone anywhere here: Home Assistant keeps them
+     free around the page, and design.css takes them off its height. */
+  .content { overflow-x: hidden; }
 
   .narrow ha-icon.symbol { --mdc-icon-size: 22px; }
   .narrow .action ha-icon.symbol { --mdc-icon-size: 26px; }
-  .narrow .tabs { padding-bottom: max(8px, var(--safe-area-inset-bottom, 0px)); }
-  .narrow .frame > .action {
-    z-index: 5;
-    right: calc(16px + var(--safe-area-inset-right, 0px));
-    bottom: calc(80px + max(8px, var(--safe-area-inset-bottom, 0px)));
-  }
-  .narrow:not(.has-bar) .frame > .action { bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
+  .narrow .frame > .action { z-index: 5; }
+  .narrow:not(.has-bar) .frame > .action { bottom: 16px; }
 
   /* A tab that fills the page: the calendar is as high as the content and
      scrolls inside; on a phone it goes from edge to edge. The card keeps the
      line height it has on a dashboard. */
   .content.full { display: flex; flex-direction: column; align-items: stretch; padding-top: 0; line-height: normal; }
   .narrow .content.full { padding: 0; }
-  .narrow:not(.has-bar) .content.full { padding-bottom: var(--safe-area-inset-bottom, 0px); }
   .full > .tab-panel { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .full > .tab-panel > * { flex: 1 1 auto; min-height: 0; }
   .has-fab .full { --cunning-plan-fab-space: ${FAB_SPACE}; }

@@ -33,6 +33,7 @@ import {
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
 import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 import { DESIGN } from '../custom_components/cunning_plan/frontend/cunning-plan-design.js';
+import { TODAY_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
 
 const FRONTEND = new URL('../custom_components/cunning_plan/frontend/', import.meta.url);
 
@@ -816,20 +817,21 @@ describe('page colors', () => {
     expect(card).not.toContain('--rgb-primary-color');
   });
 
-  it('never scrolls sideways and keeps clear of the edges of the phone', () => {
+  it('never scrolls sideways and leaves the edges of the phone to Home Assistant', () => {
     expect(STYLE).toMatch(/\.content \{[^}]*overflow-x: hidden;/);
-    // Every side through --safe-area-inset-*, the bar and the floating button too.
-    for (const side of ['top', 'right', 'bottom', 'left']) expect(STYLE).toContain(`--safe-area-inset-${side}`);
-    expect(STYLE).toMatch(/\.narrow \.tabs \{[^}]*--safe-area-inset-bottom/);
-    expect(STYLE).toMatch(/\.narrow \.frame > \.action \{[^}]*--safe-area-inset-bottom/);
+    // ha-panel-custom has the padding and design.css the height: room of our
+    // own would be there twice.
+    expect(STYLE).not.toContain('safe-area');
+    expect(TODAY_STYLE).not.toContain('safe-area');
+    expect(DESIGN).toMatch(/\.frame \{ height: calc\(var\(--screen\) - var\(--safe-area-inset-top, 0px\) - var\(--safe-area-inset-bottom, 0px\)\); \}/);
   });
 });
 
 // The common design (issue #159). A newer one is copied whole, with its commit
 // and its hash here.
 describe('design.css', () => {
-  const COMMIT = '0471c41';
-  const SHA256 = '5da014e6cf314d2ef6c4ea2fb9e05478604ce9770bac7f992f43b3bf1b1385c5';
+  const COMMIT = '8cbc018';
+  const SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
 
   it('is the whole file of repo-standard, unchanged, with its commit', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(SHA256);
@@ -848,7 +850,7 @@ describe('design.css', () => {
   });
 
   it('gives the height, the middle, the colors and the spinner; the page defines none of them again', () => {
-    for (const part of ['height: 100dvh', '--edge:', '--primary-color: var(--accent)', '[hidden]', '.switch {', '@keyframes turn']) {
+    for (const part of ['--screen: 100dvh', '--edge:', '--primary-color: var(--accent)', '[hidden]', '.switch {', '@keyframes turn']) {
       expect(DESIGN).toContain(part);
     }
     expect(STYLE).not.toMatch(/\b(100%|100vh|100dvh|max-width|margin[^:;]*:[^;]*auto|--edge|--page-width|--primary-color:)/);

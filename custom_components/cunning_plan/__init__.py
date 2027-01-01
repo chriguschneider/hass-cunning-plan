@@ -284,7 +284,8 @@ def panel_config(hass: HomeAssistant) -> dict[str, Any]:
             "name": PANEL_ELEMENT,
             "embed_iframe": False,
             "trust_external": False,
-            "handle_safe_area": True,
+            # Home Assistant keeps the edges of a phone free around the page.
+            "handle_safe_area": False,
             "module_url": panel_module_url(hass),
         }
     }
@@ -350,7 +351,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
         module_url=panel_module_url(hass),
         embed_iframe=False,
         require_admin=False,
-        handle_safe_area=True,
+        handle_safe_area=False,
     )
 
 

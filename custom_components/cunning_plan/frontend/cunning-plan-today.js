@@ -645,7 +645,6 @@ export const TODAY_STYLE = `
   .text > .cut, .detail { display: block; }
   .text { min-width: 0; }
   .muted { color: var(--secondary-text-color); }
-  ha-icon.symbol { --mdc-icon-size: 20px; flex: none; line-height: 0; }
   .loading { min-height: 76px; border-radius: var(--box); }
 
   .tile { display: flex; flex-direction: column; }
