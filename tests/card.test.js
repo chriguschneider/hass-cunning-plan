@@ -3412,6 +3412,27 @@ describe('opened event', () => {
   const night = (raw = {}) =>
     done(ALEX, ['2027-01-11T21:00', '2027-01-12T06:30'], ['2027-01-11T21:25', '2027-01-12T06:50'], raw);
 
+  describe('date of a multi-day event (#135)', () => {
+    it('names both ends of an all-day event, last day inclusive', () => {
+      const e = on(ALEX, '2027-01-11T00:00', '2027-01-11T00:00', {
+        summary: 'School holidays',
+        start: { date: '2027-01-11' },
+        end: { date: '2027-01-16' },
+      });
+      const { details } = open([e]);
+      expect(details.date).toBe('Monday 11 January – Friday 15 January');
+    });
+
+    it('names both ends of a timed event that ends on another day', () => {
+      const { details } = open([night()]);
+      expect(details.date).toBe('Monday 11 January – Tuesday 12 January');
+    });
+
+    it('keeps a one-day event as it is', () => {
+      expect(open([swim(ALEX)]).details.date).toBe('Tuesday 12 January');
+    });
+  });
+
   describe('presence (#85)', () => {
     const ptypes = {
       ...TYPES,
@@ -3512,7 +3533,7 @@ describe('opened event', () => {
 
     it('shows an event done at another time with the difference in words and two bars across midnight', () => {
       const { details } = open([night()]);
-      expect(details.date).toBe('Monday 11 January');
+      expect(details.date).toBe('Monday 11 January – Tuesday 12 January');
       expect(details.time).toBe('21:25 – 06:50');
       expect(details.plan.planned).toBe('21:00 – 06:30');
       expect(details.plan.actual).toBe('21:25 – 06:50');
