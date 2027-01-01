@@ -867,11 +867,13 @@ function renderNext(doc, tile, model, open) {
     el(doc, 'span', 'cut', tile.nextView.title),
   );
   if (!tile.nextView.isNew) return line;
-  line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
-  if (!tile.nextView.quip) return line;
-  // The expression has a line of its own below "Next".
+  // The note and the expression have a line of their own below "Next", so the
+  // title keeps its room; the expression follows the note if it fits.
+  const note = el(doc, 'div', 'new-note');
+  note.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
+  if (tile.nextView.quip) note.append(el(doc, 'span', 'small muted quip-new', tile.nextView.quip));
   const group = el(doc, 'div', 'next-group');
-  group.append(line, el(doc, 'span', 'small muted quip-new', tile.nextView.quip));
+  group.append(line, note);
   return group;
 }
 
@@ -890,10 +892,11 @@ function renderRow(doc, tile, model, open) {
     ? `${tile.nextView.time} ${tile.nextView.title}`
     : todayText(model.ctx.lang, 'nothing_else');
   if (tile.nextView?.isNew) {
-    // No room for the expression here: only the gray note.
-    const line = el(doc, 'span', 'small cut', `${next} `);
-    line.append(el(doc, 'span', 'new-badge', todayText(model.ctx.lang, 'new_today')));
-    words.append(line);
+    // No room for the expression here: only the gray note, on a line of its own.
+    words.append(
+      el(doc, 'span', 'small cut', next),
+      el(doc, 'span', 'new-badge row-note', todayText(model.ctx.lang, 'new_today')),
+    );
   } else words.append(el(doc, 'span', 'small cut', next));
   row.append(picture(doc, tile), words);
   if (view?.left) row.append(el(doc, 'span', 'pill', view.left));
@@ -1012,11 +1015,14 @@ export const TODAY_STYLE = `
   .when, .pill, .time { font-variant-numeric: tabular-nums; }
   .next { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); margin-bottom: calc(-1 * var(--s2)); }
   .next > .muted { flex: none; }
-  .new-badge { flex: none; padding: 2px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap;
-    background: var(--soft); color: var(--secondary-text-color); }
-  .next-group { margin-bottom: calc(-1 * var(--s2)); }
+  /* Never cut: a note wider than its box wraps. */
+  .new-badge { display: inline-block; min-width: 0; box-sizing: border-box; padding: 2px 8px; border-radius: 12px;
+    font-size: 12px; background: var(--soft); color: var(--secondary-text-color); overflow-wrap: anywhere; }
+  .row-note { display: block; width: fit-content; margin-top: 2px; }
+  .next-group { margin-bottom: calc(-1 * var(--s2)); min-width: 0; }
   .next-group .next { margin-bottom: 0; }
-  .quip-new { display: block; }
+  .new-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s2); min-width: 0; padding-bottom: var(--s1, 4px); }
+  .quip-new { min-width: 0; overflow-wrap: anywhere; }
 
   .pill { flex: none; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap;
     background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
