@@ -11,7 +11,11 @@ release notes.
 
 ### Under the hood
 
-- The server now keeps where the guided setup stands (`setup_done`, `setup_step`, `setup_left_out` in the options; a new installation starts not done, an existing one counts as done) and has two administrator-only commands, `cunning_plan/setup/save` and `cunning_plan/setup/create` (several calendars and types in one go, one reload, what is there is skipped). The page does not use them yet; requires restart.
+- The server now keeps where the guided setup stands (`setup_done`, `setup_step`, `setup_left_out` in the options; a new installation starts not done, an existing one counts as done) and has two administrator-only commands, `cunning_plan/setup/save` and `cunning_plan/setup/create` (several calendars and types in one go, one reload, what is there is skipped). The steps of Setup use them; requires restart.
+
+### Added
+
+- Setup **step by step** for administrators: four steps (People, Calendars, Event types, This page) with a row of steps, **Back**, **Leave out** and a summary **Cunning Plan is set up**, and the choice **Overview | Step by step** at the top of Setup. Each step is stored at once, so you can stop and go on later; the bare Setup address opens the saved step until the setup is done. While there is no calendar at all, Calendar and Today show a first page with **Step by step** and **Do it myself** in place of the old empty Today; frontend only (browser reload).
 
 ### Changed
 
