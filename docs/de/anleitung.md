@@ -500,12 +500,28 @@ schliessen ihn. Von oben nach unten, was leer ist, fehlt:
   gelöschten, sagt die Karte, dass er bleibt und als übersprungen markiert
   wird. Lehnt der Kalender ab, bleibt der Termin und die Karte zeigt dessen
   Meldung; Google antwortet nur "Der Kalender hat den Termin nicht gelöscht".
+- **Bearbeiten in einem fremden Kalender**: Ein geöffneter Termin eines
+  fremden Kalenders hat "Bearbeiten", wenn du den Kalender steuern darfst und
+  er das Ändern unterstützt (Home Assistants Local Calendar tut das). Google
+  nicht: dort steht statt der Schaltfläche die graue Zeile "Google-Termine
+  können hier nur angelegt und gelöscht werden", mit dem Namen der Plattform.
+  Das Formular hat nur, was ein solcher Kalender kennt: Titel, Beginn, Ende
+  oder ganztägig, Ort, Wiederholung und Beschreibung; keine Terminart, keine
+  Felder, keine Anwesenheit, keinen Fortschritt. Es nutzt Home Assistants
+  eigenes `calendar/event/update`, das den ganzen Termin braucht, darum gehen
+  die unveränderten Werte mit. Bei einer Serie wählst du nur diesen, diesen
+  und alle folgenden oder alle, wie bei unseren ("alle" nimmt keine neuen
+  Zeiten); eine Wiederholung, die das Formular nicht zeigen kann, bleibt
+  erhalten. Bei einem zusammengeführten Termin ändert "Bearbeiten für alle"
+  nur unsere; der fremde Termin wird in seiner Zeile geändert.
 
 Ein mit einem fremden Kalender verknüpfter Termin zeigt seine Zeiten im
-Formular, aber sie kommen aus jenem Kalender und lassen sich in der Karte
-nicht ändern. Ein Termin nur eines fremden Kalenders, und jeder Termin für
-jemanden, der den Kalender nicht ändern darf, zeigt seine Angaben ohne
-Aktionen.
+Formular, aber sie kommen aus jenem Kalender und lassen sich dort nicht
+ändern; lässt sich jener Kalender ändern, hat der Hinweis "Die Zeiten kommen
+aus …" eine Schaltfläche "In … bearbeiten", die das Formular des fremden
+Termins öffnet. Ein Termin nur eines fremden Kalenders, der sich nicht ändern
+lässt, und jeder Termin für jemanden, der den Kalender nicht ändern darf,
+zeigt seine Angaben ohne "Bearbeiten".
 
 **Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-
 oder Tagesansicht beginnt dort einen neuen Termin, zu dieser Zeit auf die
