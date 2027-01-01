@@ -1995,6 +1995,25 @@ async def test_get_events_created_of_a_new_event(
     )
 
 
+async def test_http_api_created_is_an_object_with_date_time(
+    hass: HomeAssistant, loaded: None, hass_client
+) -> None:
+    """Core's /api/calendars wraps every datetime in an object (#186)."""
+    uid = await _create_on_sam(hass)
+    sent = (await _one(hass, uid))["created"]
+    client = await hass_client()
+    response = await client.get(
+        f"/api/calendars/{SAM}?start=2027-01-10T00:00:00Z&end=2027-01-20T00:00:00Z"
+    )
+    assert response.status == 200
+    [event] = [e for e in await response.json() if e["uid"] == uid]
+    assert isinstance(event["created"], dict)
+    assert set(event["created"]) == {"dateTime"}
+    assert datetime.datetime.fromisoformat(
+        event["created"]["dateTime"]
+    ) == datetime.datetime.fromisoformat(sent)
+
+
 async def test_get_events_created_after_changes(
     hass: HomeAssistant, loaded: None
 ) -> None:

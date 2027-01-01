@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Today's gray "New today" never appeared on the calendar page, because Home Assistant sends the time an event was added as an object and the page only read text. It now reads both; frontend only (browser reload).
+
 ### Added
 
 - **Configure** on the integration page has a new switch, **Replace the standard calendar**, off by default. On, the calendar page takes the place of Home Assistant's Calendar in the sidebar and opens at `/calendar`, so "Show more" in a calendar's dialog and every link to `/calendar` lead to it; `/cunning_plan` keeps working without its own item, and the standard calendar stays reachable at `/cunning-plan-standard`. Calendar entities, triggers, actions and Home Assistant's dialogs are not touched. Switching it off, switching the page off, or disabling or removing the integration puts the standard calendar back exactly as it was. A user who hid "Calendar" in their sidebar does not see the page there either; requires restart.
