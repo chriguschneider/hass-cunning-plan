@@ -146,6 +146,7 @@ import {
   COLOR_BY,
   bandBackground,
   bandText,
+  DEFAULT_CALENDAR_ICON,
   calendarEntries,
   calendarLooks,
   membersOf,
@@ -2220,6 +2221,43 @@ describe('several calendars: people and colors', () => {
     expect(calendarLooks([{ entity: ALEX }], calendars, PEOPLE_HASS)[ALEX]).toMatchObject({
       color: '#123456',
       icon: 'mdi:sleep',
+    });
+  });
+
+  it('takes a foreign calendar from the server: the card first, then foreign, then the defaults (#116)', () => {
+    const foreign = {
+      [GOOGLE]: { name: 'Family (server)', person: 'person.sam', color: '#111111', icon: 'mdi:home-heart' },
+    };
+    const [own] = [{ entity: GOOGLE, color: '#abcdef', icon: 'mdi:star' }];
+    // The card's own values win; what it leaves out comes from the server.
+    expect(calendarLooks([own], {}, PEOPLE_HASS, foreign)[GOOGLE]).toMatchObject({
+      color: '#abcdef',
+      icon: 'mdi:star',
+      person: 'person.sam',
+      typed: false,
+    });
+    expect(calendarLooks([{ entity: GOOGLE, person: 'person.alex', name: 'Mine' }], {}, PEOPLE_HASS, foreign)[GOOGLE]).toMatchObject({
+      person: 'person.alex',
+      name: 'Mine',
+      color: '#111111',
+      icon: 'mdi:home-heart',
+    });
+    expect(calendarLooks([{ entity: GOOGLE }], {}, {}, { [GOOGLE]: { name: 'Family (server)' } })[GOOGLE]).toMatchObject({
+      name: 'Family (server)',
+      color: CALENDAR_PALETTE[0],
+      icon: DEFAULT_CALENDAR_ICON,
+    });
+    // Without foreign (an older server) it looks as before.
+    expect(calendarLooks([{ entity: GOOGLE }], {}, PEOPLE_HASS)[GOOGLE]).toMatchObject({
+      name: 'Family',
+      color: CALENDAR_PALETTE[0],
+      icon: DEFAULT_CALENDAR_ICON,
+    });
+    // One of ours is not overridden by foreign.
+    const ours = { [ALEX]: { name: 'Alex calendar', color: '#123456' } };
+    expect(calendarLooks([{ entity: ALEX }], ours, PEOPLE_HASS, { [ALEX]: { color: '#999999' } })[ALEX]).toMatchObject({
+      color: '#123456',
+      typed: true,
     });
   });
 

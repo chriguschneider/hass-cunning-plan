@@ -217,6 +217,91 @@ describe('CunningPlanPanel', () => {
   });
 });
 
+describe('calendars of the server (#116)', () => {
+  const answer = (order, first_tab = 'calendar') => ({
+    calendars: OWN,
+    settings: { first_tab },
+    foreign: {},
+    order,
+  });
+
+  it('shows the calendars of `order` in that order and only those', async () => {
+    const panel = new CunningPlanPanel();
+    const card = (panel._card = fakeCard());
+    panel.hass = hass({ callWS: vi.fn(async () => answer(['calendar.school', 'calendar.mowing'])) });
+    await vi.waitFor(() => expect(card.configs).toHaveLength(1));
+    expect(card.configs[0].entities).toEqual(['calendar.school', 'calendar.mowing']);
+  });
+
+  it('adds a calendar that came, and drops one switched off, without a reload', async () => {
+    const panel = new CunningPlanPanel();
+    const card = (panel._card = fakeCard());
+    const first = hass({ callWS: vi.fn(async () => answer(['calendar.mowing', 'calendar.school'])) });
+    panel.hass = first;
+    await vi.waitFor(() => expect(card.configs).toHaveLength(1));
+    const states = { ...first.states, 'calendar.chores': calendar('Chores') };
+    const callWS = vi.fn(async () => answer(['calendar.chores', 'calendar.mowing', 'calendar.school']));
+    panel.hass = hass({ states, callWS });
+    await vi.waitFor(() => expect(card.configs).toHaveLength(2));
+    expect(card.configs[1].entities).toEqual(['calendar.chores', 'calendar.mowing', 'calendar.school']);
+    // Switched off in Setup: no state changes, coming back to a tab asks again.
+    panel._tabs = orderTabs(PAGE_TABS);
+    callWS.mockImplementation(async () => answer(['calendar.chores', 'calendar.school']));
+    panel._active = 'calendar';
+    panel.selectTab('today');
+    await vi.waitFor(() => expect(card.configs).toHaveLength(3));
+    expect(card.configs[2].entities).toEqual(['calendar.chores', 'calendar.school']);
+  });
+
+  it('lists the calendars itself when the server sends no order', () => {
+    const list = pageCalendars(hass(), OWN, { order: null });
+    expect(list).toEqual(pageCalendars(hass(), OWN));
+    expect(list).toContain('calendar.birthdays');
+  });
+
+  it('opens with first_tab, and an address with a tab goes first', async () => {
+    const tabs = orderTabs(PAGE_TABS);
+    expect(tabFromRoute({ path: '' }, tabs, 'today')).toBe('today');
+    expect(tabFromRoute({ path: '/calendar' }, tabs, 'today')).toBe('calendar');
+    expect(tabFromRoute({ path: '/today' }, tabs, 'calendar')).toBe('today');
+    expect(tabFromRoute({ path: '/nothing' }, tabs, 'today')).toBe('today');
+    expect(tabFromRoute({ path: '' }, tabs, 'setup')).toBe('calendar');
+    expect(tabFromRoute({ path: '' }, tabs)).toBe('calendar');
+
+    const open = async (path, first) => {
+      const panel = new CunningPlanPanel();
+      panel._card = fakeCard();
+      panel.route = { prefix: '/cunning_plan', path };
+      panel.hass = hass({ callWS: vi.fn(async () => answer(['calendar.mowing'], first)) });
+      await vi.waitFor(() => expect(panel._order).not.toBeNull());
+      return panel;
+    };
+    expect((await open('', 'today')).activeTab).toBe('today');
+    expect((await open('/calendar', 'today')).activeTab).toBe('calendar');
+    expect((await open('', 'calendar')).activeTab).toBe('calendar');
+  });
+
+  it('does not take a tab away that the user already chose', async () => {
+    const panel = new CunningPlanPanel();
+    panel._card = fakeCard();
+    panel.route = { prefix: '/cunning_plan', path: '' };
+    panel.selectTab('calendar');
+    panel.hass = hass({ callWS: vi.fn(async () => answer(['calendar.mowing'], 'today')) });
+    await vi.waitFor(() => expect(panel._order).not.toBeNull());
+    expect(panel.activeTab).toBe('calendar');
+  });
+
+  it('works with a server that sends neither order nor first_tab', async () => {
+    const panel = new CunningPlanPanel();
+    const card = (panel._card = fakeCard());
+    panel.hass = hass();
+    await vi.waitFor(() => expect(card.configs).toHaveLength(1));
+    expect(panel._order).toBeNull();
+    expect(panel.activeTab).toBe('calendar');
+    expect(card.configs[0].entities).toContain('calendar.birthdays');
+  });
+});
+
 describe('calendars that come and go (#111)', () => {
   afterEach(() => vi.useRealTimers());
 
