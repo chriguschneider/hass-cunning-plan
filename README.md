@@ -182,9 +182,46 @@ from top to bottom:
 
 On a phone the tiles become one list with the time left as a pill. A tap on
 an event opens it in Calendar. Today shows the same calendars as Calendar,
-without those switched off on this device, and moves on every minute. Without
-any calendar to show it offers administrators the integration page and
-everyone else the calendar.
+without those switched off on this device, and moves on every minute.
+
+While there is **no calendar at all** (ours, others and hidden ones all count),
+Calendar and Today show a first page instead of their content, with no "New
+event" and no number on a tab: "No calendar yet" and, for an administrator,
+the buttons **Step by step** (to the saved step, or the first one) and **Do
+it myself** (stores that the setup is done and opens the overview). Someone
+who may change settings but is no administrator sees only **Do it myself**,
+without saving anything; everyone else reads "An administrator sets this up."
+An installation from before this page counts as set up, so with calendars
+nobody sees any of it.
+
+**Step by step** is the guided setup for administrators, in four steps with a
+summary. At the top of the overview and of the steps a choice **Overview | Step
+by step** says where you are, and in the steps "Step 2 of 4". The bare address
+`/cunning_plan/setup` opens the saved step while the setup is not done, and the
+overview once it is; `/setup/overview` is always the overview. The steps have
+the addresses `/setup/steps/1` to `/setup/steps/4` and `/setup/steps/done`, and
+the row of steps above shows them: done ones (tap to go back), the current one
+and the ones left out. Every step has its main button, **Back** from step 2
+and **Leave out**, which only stores that the step was left out. Every step is
+saved at once; you can stop at any time and go on later.
+
+1. **People**: one row per person Home Assistant knows, with a ring in a color
+   (tap the letter to change it), a note "gets the calendar “Alex”" and a
+   switch; a person who has a calendar already is locked on. The last row,
+   **One for everybody**, creates a calendar "Family" without a person. The
+   button says "Create 3 calendars".
+2. **Calendars**: the calendars Home Assistant has already. Switched off only
+   hides one on this page; the select says whose it is.
+3. **Event types**: School, Sleep, Piano, Football, Swimming, Library and Meal
+   as presets with symbol, color, daily routine and presence (Piano has a text
+   field "Teacher"). The first four are on; with a type existing already the
+   others start off and one of the same name is locked on.
+4. **This page**: the name in the sidebar and **Replace the standard
+   calendar**, which only takes effect with **Finish**.
+
+The summary, **Cunning Plan is set up**, says what is set for each step and
+how many steps were left out; **Change** or **Catch up** goes to a step, and
+**Enter the first event** and **Go to Today** lead on.
 
 The last tab, **Setup**, is there for whoever may change the settings (see
 below) and has its own address, `/cunning_plan/setup`. It starts with an

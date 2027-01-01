@@ -304,29 +304,14 @@ describe('tomorrow', () => {
 });
 
 describe('empty tab', () => {
-  it('offers the integration page to administrators and the calendar to everyone else', () => {
-    expect(emptyModel(hass({ admin: true }))).toEqual({
-      text: 'No calendar to show yet.',
-      button: 'Set up calendars',
-      action: 'integration',
-    });
-    expect(emptyModel(hass({ admin: false }))).toEqual({
-      text: 'No calendar to show yet.',
-      button: 'Open calendar',
-      action: 'calendar',
-    });
-    expect(emptyModel(hass({ language: 'de', admin: false })).button).toBe('Kalender öffnen');
-  });
-
-  it('is there without a calendar to show, with the icon and one button', () => {
-    const empty = vi.fn();
+  it('is only a line, without the old button: the first page of the panel replaces it', () => {
+    expect(emptyModel(hass({ admin: true }))).toEqual({ text: 'No calendar to show yet.' });
+    expect(emptyModel(hass({ language: 'de', admin: false })).text).toBe('Noch kein Kalender zum Zeigen.');
     const m = todayModel({ entities: [], events: null, hass: hass(), now: NOW });
-    const out = render(m, { iconUrl: '/icon.svg', empty });
-    expect(all(out, (node) => node.tagName === 'img')[0].attributes.src).toBe('/icon.svg');
-    const buttons = all(out, (node) => node.tagName === 'button');
-    expect(buttons).toHaveLength(1);
-    buttons[0].fire('click');
-    expect(empty).toHaveBeenCalledWith('integration');
+    const out = render(m, { iconUrl: '/icon.svg' });
+    expect(all(out, (node) => node.tagName === 'img')).toHaveLength(0);
+    expect(all(out, (node) => node.tagName === 'button')).toHaveLength(0);
+    expect(out.textContent).toContain('No calendar to show yet.');
   });
 
   it('leaves out the calendars switched off on this device', () => {

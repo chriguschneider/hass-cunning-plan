@@ -19,6 +19,7 @@ import {
   iconUrl,
   isDark,
   navigateTo,
+  noCalendarAtAll,
   orderTabs,
   pageCalendars,
   pageConfig,
@@ -29,10 +30,12 @@ import {
   tabKeyTarget,
   tabLabel,
   tabPath,
+  stepsUrl,
   todayUrl,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
 import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 import { DESIGN } from '../custom_components/cunning_plan/frontend/cunning-plan-design.js';
+import * as stepsLib from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 import { TODAY_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
 
 const FRONTEND = new URL('../custom_components/cunning_plan/frontend/', import.meta.url);
@@ -427,7 +430,8 @@ function fakeNode(tag) {
       child.parent = this;
     },
     append(...nodes) {
-      for (const child of nodes) {
+      for (const item of nodes) {
+        const child = typeof item === 'string' ? Object.assign(fakeNode('#text'), { text: item }) : item;
         this._take(child);
         this.children.push(child);
       }
@@ -884,17 +888,6 @@ describe('width of the page and the tab Today (#112)', () => {
     expect(panel.activeTab).toBe('calendar');
     expect(card.openEvent).toHaveBeenCalledWith(target);
   });
-
-  it('follows the button of an empty tab', () => {
-    const dispatchEvent = vi.fn();
-    const { panel, today } = withToday();
-    const pushState = globalThis.history.pushState;
-    vi.stubGlobal('dispatchEvent', dispatchEvent);
-    today.onEmpty('integration');
-    expect(pushState).toHaveBeenLastCalledWith(null, '', '/config/integrations/integration/cunning_plan');
-    today.onEmpty('calendar');
-    expect(panel.activeTab).toBe('calendar');
-  });
 });
 
 describe('page colors', () => {
@@ -987,7 +980,7 @@ describe('design.css', () => {
   });
 
   it('is imported by no module without a query, which could be an old copy', () => {
-    for (const name of ['card', 'panel', 'today', 'design', 'symbols', 'icons']) {
+    for (const name of ['card', 'panel', 'today', 'design', 'symbols', 'icons', 'steps']) {
       const file = readFileSync(new URL(`cunning-plan-${name}.js`, FRONTEND), 'utf8');
       expect(file).not.toMatch(/^\s*(import|export)\b[^(\n]*from\s*['"]/m);
       expect(file).not.toMatch(/import\(\s*['"]/);
@@ -1003,5 +996,102 @@ describe('page icon', () => {
     expect(iconUrl('http://ha.local:8123/cunning_plan/frontend/cunning-plan-panel.js?v=1')).toBe(
       'http://ha.local:8123/cunning_plan/frontend/cunning-plan-icon.svg?v=1',
     );
+  });
+});
+
+describe('the first page', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SETTINGS = { can_edit: true, setup: { done: false, step: 2, left_out: [] } };
+
+  function firstPage({ config, user = { is_admin: true }, path = '/calendar', card = addCard() }) {
+    const opened = page({ tabs: TWO, path, card });
+    opened.panel._stepsLib = stepsLib;
+    opened.panel.hass = hass({ user, callWS: vi.fn(async () => config) });
+    opened.panel._applyConfig(config);
+    return opened;
+  }
+
+  const firstBox = (root) => byClass(root, 'first')[0];
+  const panels = (root) => all(root, (n) => n.attributes?.role === 'tabpanel');
+
+  it('is no calendar at all: ours, foreign and hidden ones all count', () => {
+    expect(noCalendarAtAll({ settings: {}, calendars: {}, foreign: {} })).toBe(true);
+    expect(noCalendarAtAll({ settings: {}, calendars: {} })).toBe(true);
+    expect(noCalendarAtAll({ settings: {}, calendars: { 'calendar.a': {} }, foreign: {} })).toBe(false);
+    expect(noCalendarAtAll({ settings: {}, calendars: {}, foreign: { 'calendar.b': {} } })).toBe(false);
+    // Not before the server has said.
+    expect(noCalendarAtAll({ calendars: {}, foreign: {} })).toBe(false);
+    expect(noCalendarAtAll(null)).toBe(false);
+    expect(stepsUrl('http://ha.local:8123/cunning_plan/frontend/cunning-plan-panel.js?v=1&h=2')).toBe(
+      'http://ha.local:8123/cunning_plan/frontend/cunning-plan-steps.js?v=1&h=2',
+    );
+  });
+
+  it.each(['/calendar', '/today'])('takes the place of %s, without New event', (path) => {
+    const { root } = firstPage({ config: { calendars: {}, foreign: {}, settings: SETTINGS }, path });
+    expect(shown(firstBox(root))).toBe(true);
+    expect(firstBox(root).textContent).toContain('No calendar yet');
+    expect(panels(root).every((panel) => !shown(panel))).toBe(true);
+    expect(shown(action(root))).toBe(false);
+    expect(all(firstBox(root), (n) => n.tagName === 'button').map((b) => b.textContent)).toEqual(['Step by step', 'Do it myself']);
+  });
+
+  it('is not there with only a foreign or only a hidden calendar, nor with our own', () => {
+    for (const config of [
+      { calendars: {}, foreign: { 'calendar.holidays': { name: 'Holidays' } }, order: [], settings: SETTINGS },
+      { calendars: {}, foreign: { 'calendar.holidays': { name: 'Holidays' } }, order: ['calendar.holidays'], settings: SETTINGS },
+      { calendars: { 'calendar.alex': { name: 'Alex' } }, foreign: {}, settings: SETTINGS },
+    ]) {
+      const { root } = firstPage({ config });
+      expect(shown(firstBox(root))).toBe(false);
+      expect(panels(root).some((panel) => shown(panel))).toBe(true);
+    }
+  });
+
+  it('has no number on a tab meanwhile', () => {
+    const { panel, root } = firstPage({ config: { calendars: {}, foreign: {}, settings: SETTINGS }, path: '/today' });
+    panel._today = { needsCount: 3 };
+    panel._renderFrame();
+    expect(byClass(root, 'count').every((node) => node.textContent === '')).toBe(true);
+  });
+
+  it('leads to the saved step with "Step by step"', () => {
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const { root } = firstPage({ config: { calendars: {}, foreign: {}, settings: SETTINGS } });
+    all(firstBox(root), (n) => n.tagName === 'button')[0].fire('click');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup/steps/2');
+  });
+
+  it('stores done with "Do it myself" for an administrator, then opens the overview', async () => {
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const { panel, root } = firstPage({ config: { calendars: {}, foreign: {}, settings: SETTINGS } });
+    const callWS = vi.fn(async () => ({ calendars: {}, foreign: {}, settings: SETTINGS }));
+    panel.hass = hass({ user: { is_admin: true }, callWS });
+    all(firstBox(root), (n) => n.tagName === 'button')[1].fire('click');
+    await vi.waitFor(() => expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup/overview'));
+    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/setup/save', done: true });
+  });
+
+  it('only opens the overview for who may change settings, and says nothing more to the others', async () => {
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const editor = firstPage({ config: { calendars: {}, foreign: {}, settings: SETTINGS }, user: { is_admin: false } });
+    const callWS = vi.fn(async () => ({ calendars: {}, foreign: {}, settings: SETTINGS }));
+    editor.panel.hass = hass({ user: { is_admin: false }, callWS });
+    const buttons = all(firstBox(editor.root), (n) => n.tagName === 'button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Do it myself']);
+    buttons[0].fire('click');
+    await Promise.resolve();
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup/overview');
+    expect(callWS).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'cunning_plan/setup/save' }));
+    const viewer = firstPage({ config: { calendars: {}, foreign: {}, settings: { ...SETTINGS, can_edit: false } }, user: { is_admin: false } });
+    expect(all(firstBox(viewer.root), (n) => n.tagName === 'button')).toHaveLength(0);
+    expect(firstBox(viewer.root).textContent).toContain('An administrator sets this up.');
   });
 });

@@ -141,8 +141,50 @@ auf einen Blick, von oben nach unten:
 Auf dem Telefon werden die Kacheln zu einer Liste mit der restlichen Zeit als
 Pille. Ein Tipp auf einen Termin öffnet ihn im Kalender. Heute zeigt dieselben
 Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
-jede Minute weiter. Ohne Kalender zum Zeigen bietet es Administratoren die
-Seite der Integration an und allen anderen den Kalender.
+jede Minute weiter.
+
+Gibt es **gar keinen Kalender** (eigene, andere und ausgeblendete zählen alle),
+zeigen Kalender und Heute statt ihres Inhalts eine erste Seite, ohne „Neuer
+Termin“ und ohne Zahl am Reiter: „Noch kein Kalender“ und für Administratoren
+die Tasten **Schritt für Schritt** (zum gespeicherten Schritt, sonst zum ersten)
+und **Selber einrichten** (speichert, dass die Einrichtung fertig ist, und
+öffnet die Übersicht). Wer Einstellungen ändern darf, aber kein Administrator
+ist, sieht nur **Selber einrichten**, ohne etwas zu speichern; alle anderen
+lesen „Das richtet ein Administrator ein.“ Eine Installation von früher gilt
+als eingerichtet: mit Kalendern sieht niemand etwas davon.
+
+**Schritt für Schritt** ist die geführte Einrichtung für Administratoren, in
+vier Schritten mit einer Zusammenfassung. Oben in der Übersicht und in den
+Schritten zeigt die Wahl **Übersicht | Schritt für Schritt**, wo du bist, und in
+den Schritten „Schritt 2 von 4“. Die blosse Adresse `/cunning_plan/setup` öffnet
+den gespeicherten Schritt, solange die Einrichtung nicht fertig ist, danach die
+Übersicht; `/setup/overview` ist immer die Übersicht. Die Schritte haben die
+Adressen `/setup/steps/1` bis `/setup/steps/4` und `/setup/steps/done`; die
+Schrittleiste darüber zeigt erledigte (antippen führt zurück), den aktuellen und
+die übergangenen. Jeder Schritt hat seine Haupttaste, ab Schritt 2 **Zurück** und
+daneben eine schlichte Taste, die nur speichert, dass der Schritt nicht gemacht
+wurde. Jeder
+Schritt wird gleich gespeichert; du kannst jederzeit aufhören und später
+weitermachen.
+
+1. **Personen**: eine Zeile pro Person, die Home Assistant kennt, mit einem
+   Ring in einer Farbe (für die Farbe auf den Buchstaben tippen), dem Hinweis
+   „bekommt den Kalender «Alex»“ und einem Schalter; wer schon einen Kalender
+   hat, ist fest eingeschaltet. Die letzte Zeile, **Einer für alle**, legt einen
+   Kalender «Familie» ohne Person an. Die Taste heisst „3 Kalender anlegen“.
+2. **Kalender**: die Kalender, die Home Assistant schon hat. Ausgeschaltet
+   heisst nur: nicht auf dieser Seite; die Auswahl sagt, wem einer gehört.
+3. **Terminarten**: Schule, Schlafen, Klavier, Fussball, Schwimmen, Bibliothek
+   und Essen als Vorlagen mit Symbol, Farbe, Alltag und Anwesenheit (Klavier hat
+   ein Textfeld „Lehrperson“). Die ersten vier sind an; gibt es schon eine Art,
+   starten die anderen aus, und eine mit gleichem Namen ist fest eingeschaltet.
+4. **Diese Seite**: der Name in der Seitenleiste und **Den Standardkalender
+   ersetzen**, was erst mit **Fertig** gilt.
+
+Die Zusammenfassung, **Cunning Plan ist eingerichtet**, sagt zu jedem Schritt,
+was eingestellt ist, und wie viele Schritte nicht gemacht wurden; **Ändern** oder
+**Nachholen** führt zu einem Schritt, **Ersten Termin eintragen** und **Zu
+Heute** gehen weiter.
 
 Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 ändern dürfen (siehe unten), und hat eine eigene Adresse,
