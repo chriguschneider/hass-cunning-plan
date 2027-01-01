@@ -660,6 +660,26 @@ describe('page tabs', () => {
     expect(shown(badge)).toBe(false);
   });
 
+  it('shows the number of Needs you on Today before Today was opened (#113)', () => {
+    const today = PAGE_TABS[1];
+    expect(today.early).toBe(true);
+    expect(today.badge({ _today: { needsCount: 3 } })).toBe(3);
+    expect(today.badge({ _today: null })).toBe(0);
+    // Built while the calendar is open, and its number is on the tab.
+    let count = 0;
+    const tabs = [TWO[0], simpleTab('today', { early: true, badge: () => count })];
+    delete built.today;
+    const { panel, root } = page({ tabs, path: '/calendar' });
+    expect(panel.activeTab).toBe('calendar');
+    expect(built.today).toBeDefined();
+    expect(shown(built.today)).toBe(false);
+    count = 4;
+    panel.hass = hass();
+    const tab = tabButtons(root)[1];
+    expect(tab.attributes['aria-label']).toBe('Today, 4');
+    expect(byClass(tab, 'count')[0].textContent).toBe('4');
+  });
+
   it('is a tablist with arrow keys, Home and End', () => {
     vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
     const { panel, root } = page({ tabs: THREE });

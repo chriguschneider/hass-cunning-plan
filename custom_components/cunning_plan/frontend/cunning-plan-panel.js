@@ -71,6 +71,9 @@ export const PAGE_TABS = [
     key: 'today',
     icon: TAB_ICONS.today,
     add: true,
+    // Built while another tab is open: its number stands on the tab (#113).
+    early: true,
+    badge: (panel) => panel._today?.needsCount ?? 0,
     build: (panel) => panel._buildToday(),
   },
 ];
@@ -592,6 +595,7 @@ export class CunningPlanPanel extends Base {
     this._today = today;
     today.iconUrl = iconUrl(import.meta.url);
     today.onOpen = (target) => this.openEvent(target);
+    today.onCount = () => this._renderFrame();
     today.onEmpty = (action) => {
       if (action === 'integration') navigateTo(INTEGRATION_PATH);
       else this.selectTab('calendar');
@@ -681,7 +685,7 @@ export class CunningPlanPanel extends Base {
     const active = this._tabs.find((item) => item.key === this._active);
     for (const tab of this._tabs) {
       if (this._panels.has(tab.key)) continue;
-      if (tab !== active && !(active?.add && tab.key === 'calendar')) continue;
+      if (tab !== active && !tab.early && !(active?.add && tab.key === 'calendar')) continue;
       const section = document.createElement('section');
       section.className = 'tab-panel wide';
       section.id = `panel-${tab.key}`;

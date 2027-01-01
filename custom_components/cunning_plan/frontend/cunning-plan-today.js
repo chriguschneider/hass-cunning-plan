@@ -11,9 +11,11 @@ const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.
 const {
   addDays,
   calendarLooks,
+  canControl,
   dayKey,
   displayContext,
   durationText,
+  errorText,
   formatRange,
   hideCalendars,
   isFilled,
@@ -21,7 +23,9 @@ const {
   mergeEvents,
   normalizeEvent,
   pageHiddenCalendars,
+  progressState,
   renderPeople,
+  serviceMessage,
   shouldReload,
   startOfDay,
   textColorOn,
@@ -66,6 +70,12 @@ export const TODAY_TEXTS = {
     open_integration: 'Set up calendars',
     open_calendar: 'Open calendar',
     loading: 'Loading…',
+    needs_title: 'Needs you',
+    needs_question: 'Did this happen?',
+    took_place: 'Took place',
+    skipped: 'Skipped',
+    today: 'Today',
+    yesterday: 'Yesterday',
   },
   de: {
     more_one: 'Heute noch 1 Termin',
@@ -93,6 +103,12 @@ export const TODAY_TEXTS = {
     open_integration: 'Kalender einrichten',
     open_calendar: 'Kalender öffnen',
     loading: 'Wird geladen…',
+    needs_title: 'Braucht dich',
+    needs_question: 'Hat das stattgefunden?',
+    took_place: 'Hat stattgefunden',
+    skipped: 'Übersprungen',
+    today: 'Heute',
+    yesterday: 'Gestern',
   },
 };
 
@@ -137,6 +153,9 @@ export function tomorrowDayText(day, ctx) {
   return dayFormat(ctx, { weekday: 'long', day: 'numeric', month: 'long' }).format(utcDate(day));
 }
 
+// How far back events nobody reported are asked about (Needs you, issue #113).
+const NEEDS_DAYS = 7;
+
 /** Today and tomorrow, and the instants the events are asked for. */
 export function todaySpan(now, timeZone) {
   const today = dayKey(now, timeZone);
@@ -144,6 +163,7 @@ export function todaySpan(now, timeZone) {
   return {
     today,
     tomorrow,
+    weekStart: startOfDay(addDays(today, -NEEDS_DAYS), timeZone),
     start: startOfDay(today, timeZone),
     tomorrowStart: startOfDay(tomorrow, timeZone),
     end: startOfDay(addDays(today, 2), timeZone),
@@ -396,6 +416,71 @@ export function tomorrowRows(blocks, looks, ctx) {
   });
 }
 
+// --- Needs you (issue #113) ------------------------------------------------
+
+/** The day of an event: "Today", "Yesterday" or "Mon, Jan 11". */
+function needsDayText(day, ctx) {
+  if (day === ctx.today) return todayText(ctx.lang, 'today');
+  if (day === addDays(ctx.today, -1)) return todayText(ctx.lang, 'yesterday');
+  return dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'short' }).format(utcDate(day));
+}
+
+/**
+ * The rows of "Needs you": events that are over in the last 7 days and nobody
+ * reported (`not_recorded`), of calendars the user may control, newest first.
+ * A merged event is one row; its `targets` are the members still to report.
+ * `answered` are the keys of rows the server has answered already.
+ */
+export function needsRows(blocks, looks, ctx, { answered = new Set(), busy = new Set(), problems = {} } = {}) {
+  const { now, types, span } = ctx;
+  const rows = [];
+  for (const block of blocks) {
+    const targets = membersOf(block).filter(
+      (member) =>
+        member.uid &&
+        looks[member.entity]?.typed &&
+        canControl(ctx.calendars, member.entity) &&
+        member.end <= now &&
+        member.end > span.weekStart &&
+        progressState(member, now, types?.[member.type]) === 'not_recorded',
+    );
+    if (!targets.length) continue;
+    const key = targets.map((target) => `${target.entity}|${target.uid}|${target.recurrenceId ?? ''}`).join(',');
+    if (answered.has(key)) continue;
+    const time = block.allDay ? todayText(ctx.lang, 'all_day') : formatRange(block.start, block.end, ctx);
+    rows.push({
+      key,
+      block,
+      targets,
+      end: block.end,
+      icon: typeInfo(block, types).icon,
+      title: titleOf(block, types),
+      when: `${needsDayText(block.startDay, ctx)}, ${time}`,
+      people: membersOf(block)
+        .map((member) => (looks[member.entity] ? { ...looks[member.entity], skipped: skipped(member) } : null))
+        .filter(Boolean),
+      busy: busy.has(key),
+      error: problems[key] ?? '',
+    });
+  }
+  return rows.sort((a, b) => b.end - a.end || b.block.start - a.block.start);
+}
+
+/**
+ * The calls of a tap on a row: "Took place" finishes each target at the shown
+ * end (the start stays as planned); an all-day event is marked done instead,
+ * as finishing would make it a timed one. "Skipped" skips without a reason.
+ */
+export function needsCalls(row, action) {
+  return row.targets.map((target) => {
+    const one = { uid: target.uid };
+    if (target.recurrenceId) one.recurrence_id = target.recurrenceId;
+    if (action === 'skip') return { entity: target.entity, service: 'skip_event', data: one };
+    if (target.allDay) return { entity: target.entity, service: 'update_event', data: { ...one, progress: 'done' } };
+    return { entity: target.entity, service: 'finish_event', data: { ...one, time: row.end.toISOString() } };
+  });
+}
+
 /** What an empty tab offers: administrators set up calendars, others open the calendar. */
 export function emptyModel(hass) {
   const lang = displayContext(hass).lang;
@@ -417,10 +502,21 @@ export function shownCalendars(calendars, hidden = new Set()) {
  * the shown calendars, `calendars` and `types` those of cunning_plan/config,
  * `errors` the calendars that could not be read.
  */
-export function todayModel({ entities, events, calendars = {}, types = {}, hass, now, errors = [] }) {
+export function todayModel({
+  entities,
+  events,
+  calendars = {},
+  types = {},
+  hass,
+  now,
+  errors = [],
+  answered,
+  busy,
+  problems,
+}) {
   const display = displayContext(hass);
   const span = todaySpan(now, display.timeZone);
-  const ctx = { ...display, now, types, span, today: span.today };
+  const ctx = { ...display, now, types, span, today: span.today, calendars };
   // Until the page knows its calendars, the tab is loading, not empty.
   if (!entities) return { loading: true, ctx };
   if (!entities.length) return { empty: emptyModel(hass), ctx };
@@ -430,7 +526,12 @@ export function todayModel({ entities, events, calendars = {}, types = {}, hass,
     hass,
   );
   if (!events) return { loading: true, ctx, looks };
-  const blocks = mergeEvents(events, looks);
+  // The events of the last days are only for Needs you; the rest of the tab
+  // shows today and tomorrow, as before.
+  const inSpan = (event) =>
+    event.allDay ? event.endDay > span.today : event.end > span.start || event.start >= span.start;
+  const blocks = mergeEvents(events.filter(inSpan), looks);
+  const needs = needsRows(mergeEvents(events, looks), looks, ctx, { answered, busy, problems });
   const tiles = personTiles(blocks, looks, now, span).map((tile) => ({
     ...tile,
     nowView: tile.now ? nowView(tile.now, ctx) : null,
@@ -440,6 +541,7 @@ export function todayModel({ entities, events, calendars = {}, types = {}, hass,
     ctx,
     looks,
     status: statusModel(blocks, looks, ctx, errors),
+    needs,
     tiles,
     tomorrow: { day: tomorrowDayText(span.tomorrow, ctx), rows: tomorrowRows(blocks, looks, ctx) },
   };
@@ -506,6 +608,63 @@ function setColor(node, color) {
   if (!color) return;
   node.style?.setProperty?.('--tile-color', color);
   node.style?.setProperty?.('--tile-on', textColorOn(color) || '#ffffff');
+}
+
+function renderNeed(doc, row, model, { narrow, open, answer }) {
+  const lang = model.ctx.lang;
+  const box = el(doc, 'div', narrow ? 'need narrow' : 'need');
+  const line = el(doc, 'div', 'line-up');
+  const target = tapTarget(doc, 'button', 'open', openTarget(row.block, row.block.startDay), open);
+  const words = el(doc, 'span', 'text');
+  const title = el(doc, 'strong', 'cut');
+  title.append(icon(doc, row.icon), el(doc, 'span', null, row.title));
+  words.append(title, el(doc, 'span', 'small cut', row.when));
+  target.append(renderPeople(doc, row.people), words);
+  line.append(target);
+  const answers = el(doc, 'div', 'answers');
+  const choices = [
+    { action: 'done', text: todayText(lang, 'took_place'), symbol: 'mdi:check', main: true },
+    { action: 'skip', text: todayText(lang, 'skipped'), symbol: 'mdi:close', main: false },
+  ];
+  // Narrow: the cross first, then the check, as round buttons at the right.
+  if (narrow) choices.reverse();
+  for (const choice of choices) {
+    const kind = narrow ? 'round-only' : 'labelled';
+    const button = el(doc, 'button', `button ${kind}${choice.main ? ' main' : ''}`);
+    button.type = 'button';
+    button.setAttribute('aria-label', choice.text);
+    if (row.busy) {
+      button.setAttribute('data-busy', 'true');
+      button.setAttribute('aria-disabled', 'true');
+    }
+    button.append(icon(doc, choice.symbol));
+    if (!narrow) button.append(el(doc, 'span', null, choice.text));
+    button.addEventListener('click', () => answer?.(row, choice.action));
+    answers.append(button);
+  }
+  line.append(answers);
+  box.append(line);
+  if (row.error) {
+    const problem = el(doc, 'p', 'answer problem', row.error);
+    problem.setAttribute('role', 'alert');
+    box.append(problem);
+  }
+  return box;
+}
+
+function renderNeeds(doc, model, options) {
+  const lang = model.ctx.lang;
+  const box = el(doc, 'section', 'box needs wide');
+  const head = el(doc, 'div', 'top');
+  head.append(
+    el(doc, 'h2', null, todayText(lang, 'needs_title')),
+    el(doc, 'span', 'count', String(model.needs.length)),
+    el(doc, 'span', 'small', todayText(lang, 'needs_question')),
+  );
+  const list = el(doc, 'div', 'needs-list');
+  list.append(...model.needs.map((row) => renderNeed(doc, row, model, options)));
+  box.append(head, list);
+  return box;
 }
 
 function renderTile(doc, tile, model, open) {
@@ -596,9 +755,14 @@ function renderTomorrow(doc, model, open) {
 
 /**
  * The tab as nodes. `open(target)` opens an event in Calendar, `empty(action)`
- * follows the button of an empty tab. Every text is set with textContent.
+ * follows the button of an empty tab, `answer(row, action)` ("done" or "skip")
+ * a button of Needs you. Every text is set with textContent.
  */
-export function renderToday(doc, model, { narrow = false, iconUrl = null, open = null, empty = null } = {}) {
+export function renderToday(
+  doc,
+  model,
+  { narrow = false, iconUrl = null, open = null, empty = null, answer = null } = {},
+) {
   const root = el(doc, 'div', 'content today');
   if (model.empty) {
     const box = el(doc, 'div', 'empty wide');
@@ -624,6 +788,7 @@ export function renderToday(doc, model, { narrow = false, iconUrl = null, open =
     return root;
   }
   root.append(renderStatus(doc, model.status));
+  if (model.needs?.length) root.append(renderNeeds(doc, model, { narrow, open, answer }));
   if (model.tiles.length) {
     // Narrow: one list. Wide: a box each, as many side by side as design.css lets fit.
     if (narrow) {
@@ -674,6 +839,18 @@ export const TODAY_STYLE = `
     background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
   .row > .small { flex: none; }
   .time { flex: none; min-width: 72px; }
+  .top > .count { margin-left: var(--s2); }
+  .top > .count + .small { margin-left: var(--s2); }
+  .needs-list { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+  .need { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }
+  .need .line-up { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+  .need.narrow .line-up { flex-direction: row; align-items: center; }
+  .need .open { display: flex; align-items: center; gap: 12px; min-height: var(--tap); min-width: 0; flex: 1; }
+  .need .open .text { display: flex; flex-direction: column; }
+  .need .answers { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .need .answers .button { min-height: var(--tap); border-radius: 99px; }
+  .need.narrow .answers { flex: none; flex-wrap: nowrap; }
+  .need.narrow .answers .button:not(.main) { color: var(--secondary-text-color); }
   .skipped { opacity: 0.5; }
   .skipped .text { text-decoration: line-through; }
 `;
@@ -693,10 +870,22 @@ export class CunningPlanToday extends Base {
     this._errors = [];
     this._setup = { types: {}, calendars: {} };
     this._loadedKey = null;
+    // Needs you: rows being answered, failed ones with their message, answered ones.
+    this._busy = new Set();
+    this._problems = {};
+    this._answered = new Set();
+    this._count = 0;
     // Set by the page: opens an event in Calendar, and follows the empty tab's button.
     this.onOpen = null;
     this.onEmpty = null;
+    // Set by the page: told when the number of Needs you rows changes.
+    this.onCount = null;
     this.iconUrl = null;
+  }
+
+  /** The number of events that need the user: the page shows it on its tab. */
+  get needsCount() {
+    return this._count;
   }
 
   set hass(hass) {
@@ -789,7 +978,7 @@ export class CunningPlanToday extends Base {
     if (key !== this._loadedKey) this._events = null;
     this._render();
     if (!entities.length) return;
-    const query = `start=${encodeURIComponent(span.start.toISOString())}&end=${encodeURIComponent(span.end.toISOString())}`;
+    const query = `start=${encodeURIComponent(span.weekStart.toISOString())}&end=${encodeURIComponent(span.end.toISOString())}`;
     const [setup, results] = await Promise.all([
       hass.callWS?.({ type: `${DOMAIN}/config` }).then(
         (result) => result ?? this._setup,
@@ -816,7 +1005,30 @@ export class CunningPlanToday extends Base {
       event.index = index;
     });
     this._events = events;
+    this._answered = new Set();
     this._render();
+  }
+
+  /** A tap on "Took place" or "Skipped": the row goes once the server answered. */
+  async _answer(row, action) {
+    const hass = this._hass;
+    if (!hass?.callWS || this._busy.has(row.key)) return;
+    this._busy.add(row.key);
+    delete this._problems[row.key];
+    this._render();
+    const failed = [];
+    for (const call of needsCalls(row, action)) {
+      try {
+        await hass.callWS(serviceMessage(call.service, call.entity, call.data));
+      } catch (error) {
+        failed.push(error);
+      }
+    }
+    this._busy.delete(row.key);
+    if (failed.length) this._problems[row.key] = errorText(failed[0], displayContext(hass).lang);
+    else this._answered.add(row.key);
+    this._render();
+    await this._load();
   }
 
   _render() {
@@ -833,7 +1045,15 @@ export class CunningPlanToday extends Base {
       hass: this._hass,
       now: new Date(),
       errors: this._errors.filter((entity) => entities.includes(entity)),
+      answered: this._answered,
+      busy: this._busy,
+      problems: this._problems,
     });
+    const count = model.needs?.length ?? 0;
+    if (count !== this._count) {
+      this._count = count;
+      this.onCount?.(count);
+    }
     const key = drawnKey(model, this._narrow);
     if (key === this._drawn) return;
     this._drawn = key;
@@ -843,6 +1063,7 @@ export class CunningPlanToday extends Base {
         iconUrl: this.iconUrl,
         open: (target) => this.onOpen?.(target),
         empty: (action) => this.onEmpty?.(action),
+        answer: (row, action) => this._answer(row, action),
       }),
     );
   }
