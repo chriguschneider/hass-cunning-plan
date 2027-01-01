@@ -12,6 +12,8 @@ const ICON_FILENAME = 'cunning-plan-icon.svg';
 const DESIGN_FILENAME = 'cunning-plan-design.js';
 const TODAY_TAG = 'cunning-plan-today';
 const TODAY_FILENAME = 'cunning-plan-today.js';
+const SETUP_TAG = 'cunning-plan-settings';
+const SETUP_FILENAME = 'cunning-plan-settings.js';
 // Where an administrator sets up calendars (the empty Today tab).
 const INTEGRATION_PATH = `/config/integrations/integration/${DOMAIN}`;
 // The head keeps this name, whatever the sidebar calls the page.
@@ -77,6 +79,16 @@ export const PAGE_TABS = [
     build: (panel) => panel._buildToday(),
   },
 ];
+
+/**
+ * The tab Setup (#119): only there for users whom cunning_plan/config lets
+ * change the settings, and always the last one.
+ */
+export const SETUP_TAB = {
+  key: 'setup',
+  icon: TAB_ICONS.setup,
+  build: (panel) => panel._buildSetup(),
+};
 
 // How wide head and content of a tab are on a wide screen (repo-standard
 // design.css `.frame`, issue #112): Calendar uses the whole width, every
@@ -186,6 +198,11 @@ export function cardUrl(moduleUrl) {
 /** The module of the tab Today beside this one, with the same query (`?v=`). */
 export function todayUrl(moduleUrl) {
   return besideUrl(moduleUrl, TODAY_FILENAME);
+}
+
+/** The module of the tab Setup beside this one, with the same query (`?v=`). */
+export function setupUrl(moduleUrl) {
+  return besideUrl(moduleUrl, SETUP_FILENAME);
 }
 
 /** The module with design.css beside this one, with the same query. */
@@ -375,8 +392,15 @@ export class CunningPlanPanel extends Base {
     this._card = null;
     this._configKey = null;
     this._pageNarrow = null;
-    this._tabs = orderTabs(PAGE_TABS);
+    // The tabs the page is given, and whether the user may change the settings
+    // (null until cunning_plan/config said): Setup is added on top of them.
+    this._baseTabs = orderTabs(PAGE_TABS);
+    this._canEdit = null;
+    this._tabs = this._baseTabs;
     this._active = this._tabs[0]?.key ?? null;
+    // The last answer of cunning_plan/config with settings, and the tab Setup.
+    this._config = null;
+    this._setup = null;
     // Content of each tab, built once on first show and kept when left.
     this._panels = new Map();
     this._onCardChanged = () => this._renderFrame();
@@ -411,6 +435,7 @@ export class CunningPlanPanel extends Base {
   /** Set by Home Assistant: `{ prefix, path }`; the path names the tab. */
   set route(value) {
     this._route = value;
+    this._syncTabs();
     this._active = tabFromRoute(value, this._tabs, this._firstTab);
     this._update();
   }
@@ -429,10 +454,24 @@ export class CunningPlanPanel extends Base {
 
   /** The tabs of the page (`PAGE_TABS`); set anew in tests. */
   set tabs(value) {
-    this._tabs = orderTabs(value);
+    this._baseTabs = orderTabs(value);
+    this._syncTabs();
     this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
     this._tabKey = null;
     this._update();
+  }
+
+  /**
+   * The given tabs, plus Setup for a user who may change the settings. An
+   * address that names Setup keeps it until the server has said: a page built
+   * anew (Home Assistant does so when its title changes) must come back there.
+   */
+  _syncTabs() {
+    const base = this._baseTabs;
+    const named = String(this._route?.path ?? '').split('/').find((part) => part) === 'setup';
+    const add =
+      !base.some((tab) => tab.key === 'setup') && (this._canEdit === true || (this._canEdit === null && named));
+    this._tabs = orderTabs(add ? [...base, SETUP_TAB] : base);
   }
 
   get tabs() {
@@ -461,22 +500,34 @@ export class CunningPlanPanel extends Base {
     this._asking = ask;
     ask.then((result) => {
       if (this._asking !== ask) return;
-      // Without settings our integration is still loading and the calendars
-      // are not complete: keep those known and ask again.
-      this._ownEarly = !result?.settings;
-      this._own = (this._ownEarly && this._own) || (result?.calendars ?? {});
-      if (!this._ownEarly) {
-        // An older server sends neither: the page then lists the calendars itself.
-        this._order = Array.isArray(result.order) ? result.order : null;
-        this._firstTab = typeof result.settings?.first_tab === 'string' ? result.settings.first_tab : null;
+      this._applyConfig(result);
+    });
+  }
+
+  /** Take an answer of cunning_plan/config (also one the tab Setup waited for). */
+  _applyConfig(result) {
+    // Without settings our integration is still loading and the calendars
+    // are not complete: keep those known and ask again.
+    this._ownEarly = !result?.settings;
+    this._own = (this._ownEarly && this._own) || (result?.calendars ?? {});
+    if (!this._ownEarly) {
+      this._config = result;
+      // An older server sends neither: the page then lists the calendars itself.
+      this._order = Array.isArray(result.order) ? result.order : null;
+      this._firstTab = typeof result.settings?.first_tab === 'string' ? result.settings.first_tab : null;
+      this._canEdit = result.settings?.can_edit === true;
+      this._syncTabs();
+      if (!this._tabs.some((tab) => tab.key === this._active)) {
+        // The right was taken away while Setup was open: the tab goes.
+        this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
+        navigateTo(tabPath(this._route?.prefix, this._active), { replace: true });
+      } else if (!this._chosen && !routeTab(this._route, this._tabs)) {
         // The address and a tab the user chose go first; the setting is only
         // for a page opened without one.
-        if (!this._chosen && !routeTab(this._route, this._tabs)) {
-          this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
-        }
+        this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
       }
-      this._update();
-    });
+    }
+    this._update();
   }
 
   /**
@@ -637,6 +688,48 @@ export class CunningPlanPanel extends Base {
     };
   }
 
+  /** The tab Setup: a box the tab's element is put into once it is loaded. */
+  _buildSetup() {
+    const box = document.createElement('div');
+    box.className = 'setup';
+    this._setupBox = box;
+    this._loadSetup();
+    return box;
+  }
+
+  async _loadSetup() {
+    try {
+      await import(setupUrl(import.meta.url));
+      await customElements.whenDefined(SETUP_TAG);
+    } catch (error) {
+      console.error('cunning-plan-panel: the tab Setup could not be loaded', error);
+      return;
+    }
+    if (this._setup) return;
+    const setup = document.createElement(SETUP_TAG);
+    // A section has its own address, so Back of the browser closes it.
+    setup.onNavigate = (section) =>
+      navigateTo(`${tabPath(this._route?.prefix, 'setup')}${section ? `/${section}` : ''}`);
+    setup.onIntegration = () => navigateTo(INTEGRATION_PATH);
+    // A save the server refused for the right: ask again, and the tab goes.
+    setup.onDenied = () => this._fetchOwn();
+    // A change: the answer the tab waited for, or ask anew.
+    setup.onChanged = (config) => (config?.settings ? this._applyConfig(config) : this._fetchOwn());
+    this._setup = setup;
+    this._setupBox?.append(setup);
+    this._update();
+  }
+
+  /** Pass `hass`, `narrow`, the address and the settings on to Setup. */
+  _updateSetup() {
+    const setup = this._setup;
+    if (!setup || !this._hass) return;
+    setup.narrow = this._narrow;
+    setup.route = this._route;
+    setup.hass = this._hass;
+    if (this._config) setup.config = this._config;
+  }
+
   /** Change to Calendar and open the event there (a tap on Today). */
   async openEvent(target) {
     this.selectTab('calendar');
@@ -750,6 +843,7 @@ export class CunningPlanPanel extends Base {
     const calendars = this._hass && this._own !== null ? this._calendars() : null;
     this._updateCard(calendars);
     this._updateToday(calendars);
+    this._updateSetup();
     this._renderFrame();
   }
 

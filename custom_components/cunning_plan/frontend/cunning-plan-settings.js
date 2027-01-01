@@ -1,0 +1,650 @@
+// The tab Setup of the calendar page (issue #119, ADR-0010): the frame for the
+// sections of the settings, with "Daily routine" and "Page". Plain ES module,
+// no build step (ADR-0006); the page loads it only when the tab opens. Colors,
+// sizes and building blocks are those of design.css (issue #159). The server
+// decides who may change what; this tab only hides and reports.
+
+// The card's helpers come from the card's own module, imported at the same
+// address as the page loads it (`?v=`), so the browser runs the module it has.
+const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
+const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
+const { displayContext, errorText, textColorOn } = lib;
+
+export const SETTINGS_TAG = 'cunning-plan-settings';
+const DOMAIN = 'cunning_plan';
+
+// How long the page waits for the calendars after a change, and how often it asks.
+export const SETTINGS_WAIT_MS = 15000;
+export const SETTINGS_POLL_MS = 1000;
+
+function besideUrl(moduleUrl, filename) {
+  const own = new URL(moduleUrl);
+  const url = new URL(`./${filename}`, own);
+  url.search = own.search;
+  return url.href;
+}
+
+export const SETTINGS_TEXTS = {
+  en: {
+    routine_name: 'Daily routine',
+    routine_text: 'These repeat nearly every day. Month and list sum them up in one line.',
+    routine_none: 'No event types yet',
+    routine_summary: '{count} of {total} event types',
+    page_name: 'Page',
+    opens_with: 'Opens with',
+    calendar: 'Calendar',
+    today: 'Today',
+    who_changes: 'Who may change the settings',
+    only_admins: 'Only administrators',
+    everyone: 'Everyone',
+    everyone_note: 'Everyone who may change events',
+    admin_only_note: 'Only an administrator can change this',
+    sidebar_name: 'Name in the sidebar',
+    integration_link: 'More on the integration page: sidebar, deleting, import',
+    sections: 'Setup',
+    back: 'Back',
+    saving: 'Saving and reloading the calendars…',
+    saved_late: 'Saved. Reload the page if the change does not show.',
+    denied: 'You may no longer change the settings.',
+    refused: 'Not saved: {message}',
+  },
+  de: {
+    routine_name: 'Alltag',
+    routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen.',
+    routine_none: 'Noch keine Typen',
+    routine_summary: '{count} von {total} Typen',
+    page_name: 'Seite',
+    opens_with: 'Öffnet mit',
+    calendar: 'Kalender',
+    today: 'Heute',
+    who_changes: 'Wer die Einstellungen ändern darf',
+    only_admins: 'Nur Administratoren',
+    everyone: 'Alle',
+    everyone_note: 'Alle, die Termine ändern dürfen',
+    admin_only_note: 'Das kann nur ein Administrator ändern',
+    sidebar_name: 'Name in der Seitenleiste',
+    integration_link: 'Mehr auf der Seite der Integration: Seitenleiste, Löschen, Import',
+    sections: 'Einrichten',
+    back: 'Zurück',
+    saving: 'Wird gespeichert, die Kalender werden neu geladen…',
+    saved_late: 'Gespeichert. Lade die Seite neu, wenn die Änderung nicht erscheint.',
+    denied: 'Du darfst die Einstellungen nicht mehr ändern.',
+    refused: 'Nicht gespeichert: {message}',
+  },
+};
+
+export function settingsText(lang, key, vars = {}) {
+  const text = SETTINGS_TEXTS[lang]?.[key] ?? SETTINGS_TEXTS.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? String(vars[name]) : match));
+}
+
+/** The sections of Setup, in order; `key` is also the last part of their address. */
+export const SECTIONS = Object.freeze([
+  { key: 'routine', icon: 'mdi:repeat' },
+  { key: 'page', icon: 'mdi:page-layout-header' },
+]);
+
+/** The key of the section the address names (`/cunning_plan/setup/page`), or null. */
+export function sectionFromRoute(route) {
+  const parts = String(route?.path ?? '')
+    .split('/')
+    .filter(Boolean);
+  const key = parts[0] === 'setup' ? parts[1] : null;
+  return SECTIONS.some((section) => section.key === key) ? key : null;
+}
+
+/** Whether a failed call was refused because the user may no longer change the settings. */
+export function isDenied(error) {
+  return error?.code === 'unauthorized';
+}
+
+/** The rows of "Daily routine": every event type, with what is shown while it saves. */
+export function routineRows(config, pending = {}) {
+  return Object.values(config?.types ?? {}).map((type) => ({
+    key: type.key,
+    name: type.name || type.key,
+    icon: type.icon || 'mdi:calendar',
+    color: type.color || null,
+    on: type.key in pending ? Boolean(pending[type.key]) : Boolean(type.daily_routine),
+  }));
+}
+
+/** The one gray line of a section in the narrow list. */
+export function sectionSummary(key, config, lang) {
+  if (key === 'routine') {
+    const rows = routineRows(config);
+    if (!rows.length) return settingsText(lang, 'routine_none');
+    return settingsText(lang, 'routine_summary', { count: rows.filter((row) => row.on).length, total: rows.length });
+  }
+  const first = config?.settings?.first_tab === 'today' ? 'today' : 'calendar';
+  return `${settingsText(lang, 'opens_with')}: ${settingsText(lang, first)}`;
+}
+
+/** The cunning_plan/settings/save message for one changed setting. */
+export function settingsMessage(patch) {
+  return { type: `${DOMAIN}/settings/save`, ...patch };
+}
+
+/** The cunning_plan/type/save message for the switch of a type. */
+export function routineMessage(key, on) {
+  return { type: `${DOMAIN}/type/save`, key, daily_routine: Boolean(on) };
+}
+
+/**
+ * Ask cunning_plan/config (`send`) until `done(config)` holds, which includes
+ * that the calendars are back: the reload takes them away for a moment, and
+ * an answer before it started shows the old state. Returns the config, or
+ * null after `timeout` ms.
+ */
+export async function waitForConfig(
+  send,
+  done,
+  {
+    timeout = SETTINGS_WAIT_MS,
+    interval = SETTINGS_POLL_MS,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now = () => Date.now(),
+  } = {},
+) {
+  const until = now() + timeout;
+  for (;;) {
+    try {
+      const config = await send({ type: `${DOMAIN}/config` });
+      if (config?.settings && done(config)) return config;
+    } catch {
+      // The reload may cut the command off; ask again.
+    }
+    if (now() + interval >= until) return null;
+    await sleep(interval);
+  }
+}
+
+/**
+ * Everything the tab shows, as plain data. `config` is the answer of
+ * cunning_plan/config; `draft` the text typed in the name field; `section`
+ * the open section of the narrow list; `notes` what came of the last save.
+ */
+export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false }) {
+  const lang = displayContext(hass).lang;
+  const settings = config?.settings ?? {};
+  return {
+    lang,
+    narrow: Boolean(narrow),
+    section: narrow ? section : null,
+    waiting: Boolean(waiting),
+    notes,
+    sections: SECTIONS.map((item) => ({ ...item, name: settingsText(lang, `${item.key}_name`), summary: sectionSummary(item.key, config, lang) })),
+    routine: routineRows(config, pending),
+    page: {
+      firstTab: settings.first_tab === 'today' ? 'today' : 'calendar',
+      access: settings.settings_access === 'everyone' ? 'everyone' : 'admin',
+      canEditAccess: settings.can_edit_access === true,
+      title: draft ?? settings.sidebar_title ?? '',
+      admin: Boolean(hass?.user?.is_admin),
+    },
+  };
+}
+
+/** Everything of a model that is drawn except the typed text, as one comparable text. */
+export function drawnKey(model) {
+  const { page, ...rest } = model;
+  const { title, ...shown } = page;
+  return JSON.stringify([rest, shown]);
+}
+
+// --- Drawing ---------------------------------------------------------------
+
+function el(doc, tag, className, text) {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function icon(doc, name) {
+  const node = el(doc, 'ha-icon', 'symbol');
+  node.setAttribute('icon', name);
+  return node;
+}
+
+function note(doc, model, key) {
+  const text = model.notes?.[key];
+  const node = el(doc, 'p', text?.problem ? 'answer problem' : 'answer', text?.text ?? '');
+  // Present before its text comes, so a screen reader announces the change.
+  node.setAttribute('role', text?.problem ? 'alert' : 'status');
+  return node;
+}
+
+function renderRoutine(doc, model, { toggle }) {
+  const box = el(doc, 'section', 'box third');
+  box.setAttribute('aria-labelledby', 'routine-title');
+  const title = el(doc, 'h2', null, settingsText(model.lang, 'routine_name'));
+  title.id = 'routine-title';
+  box.append(title, el(doc, 'p', 'small', settingsText(model.lang, 'routine_text')));
+  if (model.waiting) box.setAttribute('aria-busy', 'true');
+  for (const row of model.routine) {
+    const line = el(doc, 'div', 'row');
+    const badge = el(doc, 'span', 'round');
+    badge.append(icon(doc, row.icon));
+    if (row.color) {
+      badge.style?.setProperty?.('background', row.color);
+      badge.style?.setProperty?.('color', textColorOn(row.color) || '#ffffff');
+    }
+    const name = el(doc, 'span', 'text cut', row.name);
+    const switcher = el(doc, 'button', 'switch');
+    switcher.type = 'button';
+    switcher.setAttribute('role', 'switch');
+    switcher.setAttribute('aria-checked', String(row.on));
+    switcher.setAttribute('aria-label', row.name);
+    switcher.setAttribute('data-focus', `type-${row.key}`);
+    if (model.waiting) switcher.setAttribute('aria-disabled', 'true');
+    switcher.addEventListener('click', () => toggle?.(row.key, !row.on));
+    line.append(badge, name, switcher);
+    box.append(line);
+  }
+  box.append(note(doc, model, 'routine'));
+  return box;
+}
+
+function choice(doc, label, options, value, disabled, pick) {
+  const group = el(doc, 'div', 'choice');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-label', label);
+  const buttons = options.map((option) => {
+    const button = el(doc, 'button', null, option.text);
+    button.type = 'button';
+    button.setAttribute('role', 'radio');
+    button.setAttribute('aria-checked', String(option.value === value));
+    button.setAttribute('tabindex', option.value === value ? '0' : '-1');
+    button.setAttribute('data-focus', `${option.group}-${option.value}`);
+    if (disabled) button.setAttribute('aria-disabled', 'true');
+    button.addEventListener('click', () => {
+      if (!disabled) pick?.(option.value);
+    });
+    return button;
+  });
+  // Arrows move between the choices as in a radio group.
+  group.addEventListener('keydown', (ev) => {
+    if (disabled) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+    if (!step) return;
+    ev.preventDefault?.();
+    const at = options.findIndex((option) => option.value === value);
+    const next = options[(Math.max(at, 0) + step + options.length) % options.length];
+    pick?.(next.value);
+  });
+  group.append(...buttons);
+  return group;
+}
+
+function renderPage(doc, model, { pick, title, integration }) {
+  const { lang, page } = model;
+  const box = el(doc, 'section', 'box wide');
+  box.setAttribute('aria-labelledby', 'page-title');
+  const heading = el(doc, 'h2', null, settingsText(lang, 'page_name'));
+  heading.id = 'page-title';
+  box.append(heading);
+
+  const opens = el(doc, 'div', 'field');
+  opens.append(
+    el(doc, 'span', null, settingsText(lang, 'opens_with')),
+    choice(
+      doc,
+      settingsText(lang, 'opens_with'),
+      ['calendar', 'today'].map((value) => ({ value, group: 'first', text: settingsText(lang, value) })),
+      page.firstTab,
+      false,
+      (value) => pick?.('first_tab', value),
+    ),
+  );
+
+  const who = el(doc, 'div', 'field');
+  who.append(
+    el(doc, 'span', null, settingsText(lang, 'who_changes')),
+    choice(
+      doc,
+      settingsText(lang, 'who_changes'),
+      [
+        { value: 'admin', group: 'access', text: settingsText(lang, 'only_admins') },
+        { value: 'everyone', group: 'access', text: settingsText(lang, 'everyone') },
+      ],
+      page.access,
+      !page.canEditAccess,
+      (value) => pick?.('settings_access', value),
+    ),
+    el(doc, 'span', 'small', settingsText(lang, page.canEditAccess ? 'everyone_note' : 'admin_only_note')),
+  );
+
+  const name = el(doc, 'label', 'field');
+  const input = el(doc, 'input');
+  input.type = 'text';
+  input.value = page.title;
+  input.setAttribute('placeholder', settingsText(lang, 'calendar'));
+  input.setAttribute('data-focus', 'sidebar-title');
+  input.setAttribute('enterkeyhint', 'done');
+  input.addEventListener('input', () => title?.input(input.value));
+  input.addEventListener('change', () => title?.save(input.value));
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') title?.save(input.value);
+  });
+  name.append(el(doc, 'span', null, settingsText(lang, 'sidebar_name')), input);
+
+  const fields = el(doc, 'div', 'fields');
+  fields.append(opens, who, name, note(doc, model, 'page'));
+  box.append(fields);
+  if (page.admin) {
+    const link = el(doc, 'a', 'button plain', settingsText(lang, 'integration_link'));
+    link.setAttribute('href', `/config/integrations/integration/${DOMAIN}`);
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault?.();
+      integration?.();
+    });
+    box.append(link);
+  }
+  return box;
+}
+
+function renderSection(doc, model, key, handlers) {
+  return key === 'routine' ? renderRoutine(doc, model, handlers) : renderPage(doc, model, handlers);
+}
+
+/**
+ * The tab as nodes. `handlers`: `toggle(typeKey, on)`, `pick(setting, value)`,
+ * `title` (`input(text)` and `save(text)`), `integration()`, `open(section)`
+ * and `back()`. Every text is set with textContent.
+ */
+export function renderSettings(doc, model, handlers = {}) {
+  const root = el(doc, 'div', 'content settings');
+  if (!model.narrow) {
+    for (const section of SECTIONS) {
+      const node = renderSection(doc, model, section.key, handlers);
+      if (section.key === 'page') node.className = 'box wide';
+      root.append(node);
+    }
+    return root;
+  }
+  if (!model.section) {
+    const list = el(doc, 'section', 'box rows wide');
+    list.setAttribute('aria-label', settingsText(model.lang, 'sections'));
+    for (const section of model.sections) {
+      const row = el(doc, 'button', 'row');
+      row.type = 'button';
+      row.setAttribute('data-focus', `section-${section.key}`);
+      const badge = el(doc, 'span', 'round');
+      badge.append(icon(doc, section.icon));
+      const words = el(doc, 'span', 'text');
+      words.append(el(doc, 'strong', 'cut', section.name), el(doc, 'span', 'small cut', section.summary));
+      row.append(badge, words, icon(doc, 'mdi:chevron-right'));
+      row.addEventListener('click', () => handlers.open?.(section.key));
+      list.append(row);
+    }
+    root.append(list);
+    return root;
+  }
+  const current = model.sections.find((item) => item.key === model.section);
+  const head = el(doc, 'div', 'back wide');
+  const back = el(doc, 'button', 'button round-only');
+  back.type = 'button';
+  back.setAttribute('aria-label', settingsText(model.lang, 'back'));
+  back.setAttribute('data-focus', 'back');
+  back.append(icon(doc, 'mdi:arrow-left'));
+  back.addEventListener('click', () => handlers.back?.());
+  head.append(back, el(doc, 'h2', null, current?.name ?? ''));
+  root.append(head);
+  const node = renderSection(doc, model, model.section, handlers);
+  node.className = 'box wide';
+  root.append(node);
+  return root;
+}
+
+// Only what this tab needs besides design.css.
+export const SETTINGS_STYLE = `
+  .content.settings { padding: 0; overflow: visible; }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text > .cut { display: block; }
+  .text { min-width: 0; }
+  .box.rows { padding-block: var(--s2); }
+  .box.rows > .row { text-align: left; }
+  .box > .small { margin-bottom: var(--s2); }
+  .fields { display: grid; gap: var(--s3); max-width: 560px; }
+  .choice { justify-self: start; }
+  .back { display: flex; align-items: center; gap: var(--s2); }
+  .box > a.button { margin-top: var(--s3); white-space: normal; text-align: left; }
+  .box > .answer { margin-top: var(--s2); }
+  [aria-busy="true"] { cursor: progress; }
+`;
+
+// --- The element -----------------------------------------------------------
+
+const Base = globalThis.HTMLElement ?? class {};
+
+export class CunningPlanSettings extends Base {
+  constructor() {
+    super();
+    this._hass = null;
+    this._narrow = false;
+    this._config = null;
+    this._section = null;
+    this._pending = {};
+    this._notes = {};
+    this._draft = null;
+    this._waiting = false;
+    // Set by the page: told of a change (with the fresh config if there is one),
+    // of a refusal because the right is gone, and asked to move or follow a link.
+    this.onChanged = null;
+    this.onDenied = null;
+    this.onNavigate = null;
+    this.onIntegration = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(value) {
+    if (Boolean(value) === this._narrow) return;
+    this._narrow = Boolean(value);
+    this._render();
+  }
+
+  get narrow() {
+    return this._narrow;
+  }
+
+  /** The answer of cunning_plan/config the page has. */
+  set config(value) {
+    this._config = value;
+    this._render();
+  }
+
+  get config() {
+    return this._config;
+  }
+
+  /** The page's address: its second part names the open section. */
+  set route(value) {
+    this.section = sectionFromRoute(value);
+  }
+
+  /** The open section of the narrow list (from the address), or null. */
+  set section(value) {
+    const key = value ?? null;
+    if (key === this._section) return;
+    this._section = key;
+    this._render();
+  }
+
+  get section() {
+    return this._section;
+  }
+
+  connectedCallback() {
+    if (!this._root) {
+      this._root = this.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = DESIGN + SETTINGS_STYLE;
+      this._content = document.createElement('div');
+      this._root.append(style, this._content);
+      this.classList?.toggle('page', true);
+    }
+    this._render();
+  }
+
+  _lang() {
+    return displayContext(this._hass).lang;
+  }
+
+  _note(key, text, problem = false) {
+    if (text) this._notes = { ...this._notes, [key]: { text, problem } };
+    else {
+      const { [key]: dropped, ...rest } = this._notes;
+      this._notes = rest;
+    }
+  }
+
+  /** A failed save: the user's right is gone, or the server's own words. */
+  _fail(key, error) {
+    const lang = this._lang();
+    if (isDenied(error)) {
+      this._note(key, settingsText(lang, 'denied'), true);
+      this.onDenied?.();
+    } else {
+      this._note(key, settingsText(lang, 'refused', { message: errorText(error, lang) }), true);
+    }
+  }
+
+  /** A tap on a switch: it moves at once and goes back if the server refuses. */
+  async _toggle(typeKey, on) {
+    const hass = this._hass;
+    if (!hass?.callWS || this._waiting) return;
+    this._pending = { ...this._pending, [typeKey]: on };
+    this._note('routine', '');
+    this._render();
+    try {
+      await hass.callWS(routineMessage(typeKey, on));
+    } catch (error) {
+      const { [typeKey]: dropped, ...rest } = this._pending;
+      this._pending = rest;
+      this._fail('routine', error);
+      this._render();
+      return;
+    }
+    // The integration reloads: keep what is shown until the calendars are back.
+    this._waiting = true;
+    this._note('routine', settingsText(this._lang(), 'saving'));
+    this._render();
+    const calendars = Object.keys(this._config?.calendars ?? {});
+    const fresh = await waitForConfig(
+      (msg) => this._hass.callWS(msg),
+      (config) => config.types?.[typeKey]?.daily_routine === on && calendars.every((id) => id in (config.calendars ?? {})),
+      this._waitOptions,
+    );
+    this._waiting = false;
+    this._note('routine', fresh ? '' : settingsText(this._lang(), 'saved_late'));
+    if (fresh) this._config = fresh;
+    const { [typeKey]: dropped, ...rest } = this._pending;
+    this._pending = rest;
+    this.onChanged?.(fresh);
+    this._render();
+  }
+
+  /** Save one choice of "Page"; the server answers with the settings. */
+  async _pick(setting, value) {
+    const hass = this._hass;
+    if (!hass?.callWS) return;
+    this._note('page', '');
+    try {
+      const settings = await hass.callWS(settingsMessage({ [setting]: value }));
+      this._config = { ...this._config, settings };
+      this.onChanged?.(this._config);
+    } catch (error) {
+      this._fail('page', error);
+    }
+    this._render();
+  }
+
+  /** Save the name in the sidebar (on leaving the field or Enter); empty means "Calendar". */
+  async _saveTitle(text) {
+    const hass = this._hass;
+    if (!hass?.callWS) return;
+    const title = String(text ?? '').trim();
+    this._draft = title;
+    const saved = this._config?.settings?.sidebar_title ?? '';
+    if (title === saved) {
+      this._draft = null;
+      this._render();
+      return;
+    }
+    this._note('page', '');
+    try {
+      const settings = await hass.callWS(settingsMessage({ sidebar_title: title }));
+      this._config = { ...this._config, settings };
+      this.onChanged?.(this._config);
+    } catch (error) {
+      this._fail('page', error);
+    }
+    // Saved or refused, the field shows what the server has.
+    this._draft = null;
+    this._render(true);
+  }
+
+  _render(force = false) {
+    if (!this._content || !this._hass) return;
+    this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
+    this._content.className = this._narrow ? 'narrow' : '';
+    const model = settingsModel({
+      config: this._config,
+      hass: this._hass,
+      narrow: this._narrow,
+      section: this._section,
+      pending: this._pending,
+      draft: this._draft,
+      notes: this._notes,
+      waiting: this._waiting,
+    });
+    // A config is drawn once it is there; until then the tab is a quiet shape.
+    const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
+    if (!force && key === this._drawn) return;
+    this._drawn = key;
+    const focused = this._root?.activeElement?.getAttribute?.('data-focus');
+    if (!this._config) {
+      const shape = document.createElement('div');
+      shape.className = 'content settings';
+      const box = document.createElement('div');
+      box.className = 'loading wide';
+      box.style?.setProperty?.('min-height', '76px');
+      shape.append(box);
+      this._content.replaceChildren(shape);
+      return;
+    }
+    this._content.replaceChildren(
+      renderSettings(document, model, {
+        toggle: (typeKey, on) => this._toggle(typeKey, on),
+        pick: (setting, value) => this._pick(setting, value),
+        title: {
+          input: (text) => {
+            this._draft = text;
+          },
+          save: (text) => this._saveTitle(text),
+        },
+        integration: () => this.onIntegration?.(),
+        open: (section) => this.onNavigate?.(section),
+        back: () => this.onNavigate?.(null),
+      }),
+    );
+    if (focused) {
+      for (const node of this._content.querySelectorAll?.('[data-focus]') ?? []) {
+        if (node.getAttribute('data-focus') === focused) node.focus?.();
+      }
+    }
+  }
+}
+
+if (globalThis.customElements && !globalThis.customElements.get(SETTINGS_TAG)) {
+  globalThis.customElements.define(SETTINGS_TAG, CunningPlanSettings);
+}
