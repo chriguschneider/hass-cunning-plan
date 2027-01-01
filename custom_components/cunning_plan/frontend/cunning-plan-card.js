@@ -4828,6 +4828,17 @@ export function foreignUpdateCalls(targets, form, ctx, scope = null) {
   }));
 }
 
+/**
+ * Which events of a foreign series a save may change. Never "all": without
+ * `recurrence_id` the command takes this occurrence's start as the series'
+ * start (Local Calendar), and the earlier occurrences would be gone. The card
+ * does not know the series' start; Home Assistant's own editor offers no
+ * "all" either.
+ */
+export function foreignScopeChoices(event, change) {
+  return scopeChoices(event, change).filter((scope) => scope !== SCOPE_ALL);
+}
+
 /** What a save of the form of a foreign event changes; `changed` is false when nothing did. */
 export function foreignChanges(initial, form, event, ctx) {
   const change = updateChanges(initial, form, event, ctx);
@@ -7199,7 +7210,7 @@ export class CunningPlanCard extends Base {
         this._closeDialog();
         return;
       }
-      const scopes = scopeChoices(edit.event, foreignChange);
+      const scopes = foreignScopeChoices(edit.event, foreignChange);
       if (scopes.length) {
         edit.pending = { kind: 'save', data: {}, scopes };
         this._setMode('scope');

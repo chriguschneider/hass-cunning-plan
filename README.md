@@ -518,8 +518,9 @@ leaving out what is empty:
   such a calendar knows: title, start, end or all day, place, repetition and
   description; no type, fields, presence or progress. It uses Home Assistant's
   own `calendar/event/update`, which needs the whole event, so the unchanged
-  values are sent along. For a series you choose only this one, this and all
-  following, or all, as for ours ("all" cannot take new times); a repetition
+  values are sent along. For a series you choose only this one, or this and
+  all following; "all" is not offered, because the card does not know where
+  the series starts and would move it to this occurrence; a repetition
   the form cannot show is kept as it is. With a merged event "Edit for
   everyone" changes only ours; the foreign event is changed from its row.
 

@@ -189,6 +189,7 @@ import {
   foreignDeletable,
   foreignChangeable,
   foreignChanges,
+  foreignScopeChoices,
   foreignEditTarget,
   foreignFormFromEvent,
   foreignLimit,
@@ -6675,14 +6676,14 @@ describe('foreign calendars: change (#129)', () => {
     };
     const ctx = { ...ctxOf(), timeZone: TZ };
 
-    it('offers the three choices, as for ours', () => {
+    it('offers this one and the following, never all (that would move the series start)', () => {
       const event = series();
       const initial = foreignFormFromEvent(event, ctx);
       expect(initial.repeat).toBe('weekly');
       const plainChange = foreignChanges(initial, { ...initial, summary: 'x' }, event, ctx);
-      expect(scopeChoices(event, plainChange)).toEqual(['this', 'future', 'all']);
+      expect(foreignScopeChoices(event, plainChange)).toEqual(['this', 'future']);
       const moved = foreignChanges(initial, { ...initial, end: '2027-01-12 17:00:00' }, event, ctx);
-      expect(scopeChoices(event, moved)).toEqual(['this', 'future']);
+      expect(foreignScopeChoices(event, moved)).toEqual(['this', 'future']);
     });
 
     it('sends recurrence_id and the range; one occurrence carries no repetition', () => {

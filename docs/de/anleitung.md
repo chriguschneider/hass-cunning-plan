@@ -509,9 +509,10 @@ schliessen ihn. Von oben nach unten, was leer ist, fehlt:
   oder ganztägig, Ort, Wiederholung und Beschreibung; keine Terminart, keine
   Felder, keine Anwesenheit, keinen Fortschritt. Es nutzt Home Assistants
   eigenes `calendar/event/update`, das den ganzen Termin braucht, darum gehen
-  die unveränderten Werte mit. Bei einer Serie wählst du nur diesen, diesen
-  und alle folgenden oder alle, wie bei unseren ("alle" nimmt keine neuen
-  Zeiten); eine Wiederholung, die das Formular nicht zeigen kann, bleibt
+  die unveränderten Werte mit. Bei einer Serie wählst du nur diesen oder
+  diesen und alle folgenden; "alle" gibt es nicht, weil die Karte den Beginn
+  der Serie nicht kennt und ihn auf diesen Termin verschieben würde; eine
+  Wiederholung, die das Formular nicht zeigen kann, bleibt
   erhalten. Bei einem zusammengeführten Termin ändert "Bearbeiten für alle"
   nur unsere; der fremde Termin wird in seiner Zeile geändert.
 
