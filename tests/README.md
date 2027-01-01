@@ -14,6 +14,14 @@ network.
 
 ## Fixtures
 
+`cunning-plan-sidebar.svg` is the sidebar symbol of repo-standard,
+[`docs/icons/sidebar/cunning-plan.svg`](https://github.com/chriguschneider/repo-standard/blob/master/docs/icons/sidebar/cunning-plan.svg),
+unchanged (git blob `9011cf0`, added in repo-standard PR 28).
+`tests/icons.test.js` compares the path of `frontend/cunning-plan-icons.js`
+with it.
+
+### Calendar files
+
 Calendar files live in `tests/fixtures/`. They have the structure Home
 Assistant's Local Calendar writes (header, property order, `EXDATE` folding,
 floating times), with **invented** titles, people and times: real calendars
