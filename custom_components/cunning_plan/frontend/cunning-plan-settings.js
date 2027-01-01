@@ -563,7 +563,7 @@ function renderContent(doc, model, handlers) {
     return root;
   }
   const current = model.sections.find((item) => item.key === model.section);
-  const head = el(doc, 'div', 'back wide');
+  const head = el(doc, 'div', 'way-back wide');
   const back = el(doc, 'button', 'button round-only');
   back.type = 'button';
   back.setAttribute('aria-label', settingsText(model.lang, 'back'));
@@ -603,7 +603,6 @@ export const SETTINGS_STYLE = `
   .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
   .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
-  .back { display: flex; align-items: center; gap: var(--s2); }
   .box > a.button { margin-top: var(--s3); white-space: normal; text-align: left; }
   .row.humour { margin-top: var(--s3); border-top: 1px solid var(--divider-color); }
   .answer > .symbol { flex: none; --mdc-icon-size: 18px; }

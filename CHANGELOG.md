@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The pages behind a tab in Setup (a section, the type editor, the calendar editor) take over the shared way back of the common design: a round arrow button, the title, and at the end the Save button where there is one; frontend only (browser reload).
+
 ### Fixed
 
 - Today's gray "New today" never appeared on the calendar page, because Home Assistant sends the time an event was added as an object and the page only read text. It now reads both; frontend only (browser reload).
