@@ -141,6 +141,56 @@ Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
 jede Minute weiter. Ohne Kalender zum Zeigen bietet es Administratoren die
 Seite der Integration an und allen anderen den Kalender.
 
+Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
+ändern dürfen (siehe unten), und hat eine eigene Adresse,
+`/cunning_plan/setup`. Auf einem breiten Bildschirm zeigt er Kästen; auf dem
+Telefon eine Liste der Bereiche, jeder mit Symbol, Name, einer grauen Zeile
+über das Eingestellte und einem Pfeil. Ein Tipp öffnet den Bereich auf der
+ganzen Seite, unter dem Kopf, mit einem Pfeil zurück und dem Namen des
+Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es drei Bereiche:
+
+- **Terminarten**: die Überschrift, „Art hinzufügen“ (mit Rand und Plus) und
+  eine Zeile pro Art: ihr Symbol in Weiss auf einem runden Abzeichen in ihrer
+  Farbe, ihr Name, darunter in Grau „Alltag · Fach, Raum“ (der Alltag, wenn
+  er an ist, dann die Felder, oder „Keine Felder“) und ein Pfeil. Auf einem
+  breiten Bildschirm steht der Editor rechts von der Liste im selben Kasten;
+  auf dem Telefon ist er eine eigene Seite mit Pfeil zurück, „Sport
+  bearbeiten“ und Speichern, die Gruppen als Kästen untereinander. Der Editor
+  hat links Symbol und Farbe, rechts: den **Namen**; die **Felder** als Chips
+  in Reihenfolge mit „Feld hinzufügen“ (ein Tipp auf einen Chip öffnet seine
+  Zeile: Name, Art Text, Auswahl, Person oder Bereich, die Optionen einer
+  Auswahl, nach links oder rechts schieben, entfernen, wobei Termine ihre
+  Werte behalten; die Art eines gespeicherten Feldes lässt sich ändern, sein
+  Schlüssel bleibt und steht in kleiner grauer Schrift); **Alltag** (in Monat
+  und Liste zusammengefasst, nie in „Braucht dich“ nachgefragt); **Erledigt,
+  wenn es vorbei ist** (niemand muss es bestätigen); **Anwesenheit** (sagt
+  nichts, unterwegs oder zuhause); und **Erlaubt in**, nur wenn Kalender ihre
+  Arten beschränken, ein Schalter pro solchem Kalender (bei einer neuen Art
+  alle an; ein Kalender, den du nicht ändern darfst, wird gezeigt, ist aber
+  ausgegraut). Speichern sendet eine Änderung mit nur dem, was sich geändert
+  hat; eine Art aus einem Kalender zu nehmen folgt nach dem Neuladen. Ein
+  Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Wer mit
+  ungespeicherten Änderungen geht, wird einmal gefragt. Das Löschen einer Art
+  bleibt auf der Seite der Integration.
+- **Alltag**: „Das wiederholt sich fast jeden Tag. Monat und Liste fassen es
+  in einer Zeile zusammen.“ Eine Zeile pro Typ mit seinem Symbol auf einem
+  runden Abzeichen in seiner Farbe, seinem Namen und einem Schalter. Ein
+  Schalter bewegt sich sofort und springt mit der Meldung des Servers zurück,
+  wenn dieser ablehnt. Nach einer Änderung lädt die Integration neu; der
+  Reiter behält seinen Inhalt und wartet, bis die Kalender zurück sind.
+- **Seite**: „Öffnet mit“ Kalender oder Heute; „Wer die Einstellungen ändern
+  darf“: nur Administratoren oder Alle (alle, die Termine ändern dürfen), was
+  nur ein Administrator ändern kann (für andere wird die Wahl gezeigt, ist
+  aber ausgegraut); „Name in der Seitenleiste“, leer heisst „Kalender“,
+  gespeichert beim Verlassen des Feldes oder mit Enter; die Seitenleiste
+  ändert sich sofort und die Seite kommt an derselben Stelle zurück.
+  Administratoren haben ausserdem einen Link zur Seite der Integration für
+  das, was nur dort geht: Seitenleiste, Löschen, Import.
+
+Der Server entscheidet über die Rechte; wird dir das Recht entzogen, während
+der Reiter offen ist, sagt das der nächste Speichervorgang und der Reiter
+verschwindet.
+
 **Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
 
 - **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.
