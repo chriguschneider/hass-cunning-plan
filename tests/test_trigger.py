@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -925,6 +926,65 @@ async def test_automation_with_the_trigger(
 
     await _at(hass, freezer, "2027-01-12T08:55:00+00:00")
     assert [call.data for call in calls] == [{"uid": uid, "note": "front"}]
+
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": "all"}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+async def test_everything_works_with_the_standard_page_replaced(
+    hass: HomeAssistant, config_entry: MockConfigEntry, freezer
+) -> None:
+    """Only the page at /calendar changes (#130, ADR-0002 amendment)."""
+    hass.config_entries.async_update_entry(
+        config_entry, options={"replace_calendar": True}
+    )
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2027-01-12T08:00:00+00:00")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    panels = hass.data[frontend.DATA_PANELS]
+    assert panels["calendar"].component_name == "custom"
+
+    calls = async_mock_service(hass, "test", "automation")
+    uid = await _mowing(hass)
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": {
+                    "trigger": f"{DOMAIN}.event_started",
+                    "target": {"entity_id": ALEX},
+                    "options": {"event_type": "mowing"},
+                },
+                "actions": {
+                    "action": "test.automation",
+                    "data": {"uid": "{{ trigger.calendar_event.uid }}"},
+                },
+            }
+        },
+    )
+    await hass.async_block_till_done()
+
+    # The calendar component's own action still answers for our entities.
+    response = await hass.services.async_call(
+        "calendar",
+        "get_events",
+        {
+            "entity_id": ALEX,
+            "start_date_time": "2027-01-12 00:00:00",
+            "end_date_time": "2027-01-13 00:00:00",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert [e["summary"] for e in response[ALEX]["events"]] == ["Mowing"]
+
+    await _at(hass, freezer, "2027-01-12T09:00:00+00:00")
+    assert [call.data for call in calls] == [{"uid": uid}]
+    assert hass.states.get(ALEX).state == "on"
 
     await hass.services.async_call(
         "automation", "turn_off", {"entity_id": "all"}, blocking=True
