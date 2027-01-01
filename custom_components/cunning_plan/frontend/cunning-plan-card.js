@@ -3650,6 +3650,9 @@ export function fabState({ layout, canAdd, open }) {
 // The page in the sidebar sets `card.page`; a dashboard never does, so a
 // card on a dashboard stays as it was.
 
+/** Sent on a page when the card's `covering` or `canAdd` changed (#111). */
+export const PAGE_CHANGED_EVENT = 'cunning-plan-page-changed';
+
 /** `card.page` as the card keeps it: null (a dashboard) or `{ narrow }`. */
 export function pageMode(value) {
   if (!value || typeof value !== 'object') return null;
@@ -5700,6 +5703,9 @@ export const STYLES = `
   :host(.page) .calendar-view > .grid.scroll { height: 100%; display: flex; flex-direction: column; }
   :host(.page) .grid.scroll > * { flex: none; }
   :host(.page) .grid.scroll > .grid-scroll { flex: 1 1 auto; min-height: 0; }
+  /* Room the page keeps free under its floating button (issue #111). */
+  :host(.page) .calendar-main > .timeline, :host(.page) .calendar-main > .calendar-view:not(:has(> .grid.scroll)),
+  :host(.page) .grid.scroll > .grid-scroll { padding-bottom: var(--cunning-plan-fab-space, 0px); }
   /* Wide: a thin border and rounded corners; narrow: the full width, no frame. */
   :host(.page:not(.page-narrow)) ha-card { border: 1px solid var(--divider-color);
     border-radius: var(--ha-card-border-radius, 12px); }
@@ -5887,6 +5893,23 @@ export class CunningPlanCard extends Base {
   /** Whether the user may add events; the page shows its own button by it. */
   get canAdd() {
     return this._controllable().length > 0;
+  }
+
+  /** Whether a new or opened event, or a dialog, covers the card (issue #111). */
+  get covering() {
+    return Boolean(this._quick || this._opened || this._edit);
+  }
+
+  /**
+   * On a page, tell it when `covering` or `canAdd` changed: it hides its
+   * floating button and shows "New event" by them (issue #111).
+   */
+  _tellPage() {
+    if (!this._page) return;
+    const key = `${this.covering}|${this.canAdd}`;
+    if (key === this._pageToldKey) return;
+    this._pageToldKey = key;
+    this.dispatchEvent?.(new CustomEvent(PAGE_CHANGED_EVENT));
   }
 
   /** Open a new event, once the events are loaded. */
@@ -7206,6 +7229,7 @@ export class CunningPlanCard extends Base {
     this._fabBox.hidden = !fab.visible;
     // Room at the end, so that the last event can be scrolled out from under it.
     this.classList?.toggle('has-fab', fab.available);
+    this._tellPage();
     const messages = [];
     if (!this._config.entities.length) {
       messages.push(el(document, 'div', 'message', t(ctx.lang, 'no_entities')));
