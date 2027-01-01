@@ -52,10 +52,12 @@ from .const import (
     CONF_OPTIONS,
     CONF_PERSON,
     CONF_PRESENCE,
+    CONF_REPLACE_CALENDAR,
     CONF_SIDEBAR,
     CONF_SIDEBAR_TITLE,
     CONF_STORAGE_KEY,
     CONF_TYPES,
+    DEFAULT_REPLACE_CALENDAR,
     DEFAULT_SIDEBAR,
     DOMAIN,
     FIELD_KINDS,
@@ -184,6 +186,9 @@ class CunningPlanOptionsFlow(OptionsFlow):
                     **options,
                     CONF_SIDEBAR: bool(user_input.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)),
                     CONF_SIDEBAR_TITLE: title.strip() if isinstance(title, str) else "",
+                    CONF_REPLACE_CALENDAR: bool(
+                        user_input.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR)
+                    ),
                 }
             )
         return self.async_show_form(
@@ -201,6 +206,12 @@ class CunningPlanOptionsFlow(OptionsFlow):
                             "suggested_value": options.get(CONF_SIDEBAR_TITLE, "")
                         },
                     ): TextSelector(),
+                    vol.Required(
+                        CONF_REPLACE_CALENDAR,
+                        default=bool(
+                            options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR)
+                        ),
+                    ): BooleanSelector(),
                 }
             ),
         )

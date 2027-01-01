@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
@@ -22,8 +22,10 @@ from .const import (
     CONF_AUTO_DONE,
     CONF_KEY,
     CONF_PRESENCE,
+    CONF_REPLACE_CALENDAR,
     CONF_SIDEBAR,
     CONF_SIDEBAR_TITLE,
+    DEFAULT_REPLACE_CALENDAR,
     DEFAULT_SIDEBAR,
     DOMAIN,
     SUBENTRY_EVENT_TYPE,
@@ -59,6 +61,15 @@ ICONS_FILENAME = "cunning-plan-icons.js"
 # A key of the frontend's own panel names, so each user reads it in their
 # language ("Calendar", "Kalender").
 PANEL_DEFAULT_TITLE = "calendar"
+# With replace_calendar (#130) the page also lies at the standard calendar's
+# address, and the standard page moves to a second one, out of the sidebar.
+STANDARD_URL_PATH = "calendar"
+STANDARD_COMPONENT = "calendar"
+STANDARD_SECOND_URL_PATH = "cunning-plan-standard"
+# The standard panel as it was before we took its address, and the copy at
+# the second address; both only for this HA run, as the panels themselves.
+_STANDARD_ORIGINAL = f"{DOMAIN}_standard_panel"
+_STANDARD_COPY = f"{DOMAIN}_standard_copy"
 
 
 @dataclass
@@ -292,15 +303,142 @@ def panel_config(hass: HomeAssistant) -> dict[str, Any]:
 
 
 @callback
-def _our_panel(hass: HomeAssistant) -> frontend.Panel | None:
-    """The panel at our address, or None; a panel someone else put there is not ours."""
+def _our_panel(
+    hass: HomeAssistant, url_path: str = PANEL_URL_PATH
+) -> frontend.Panel | None:
+    """Our page at ``url_path``, or None; a panel someone else put there is not ours."""
     if _CARD_QUERY not in hass.data:
         # No setup ran in this HA run, so nothing of ours was added.
         return None
-    panel = hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_URL_PATH)
-    if panel is None or panel.config != panel_config(hass):
+    panel = hass.data.get(frontend.DATA_PANELS, {}).get(url_path)
+    if (
+        panel is None
+        or panel.component_name != "custom"
+        or panel.config != panel_config(hass)
+    ):
         return None
     return panel
+
+
+@callback
+def _async_register_page(
+    hass: HomeAssistant,
+    url_path: str,
+    title: str,
+    *,
+    show_in_sidebar: bool = True,
+    update: bool = False,
+) -> None:
+    """Register our page at ``url_path``, as ``panel_custom`` would.
+
+    One function for both addresses, because ``panel_custom`` has no
+    ``update`` (docs/upstream.md), and the two must stay equal.
+    """
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title=title,
+        sidebar_icon=PANEL_ICON,
+        frontend_url_path=url_path,
+        config=panel_config(hass),
+        require_admin=False,
+        update=update,
+        show_in_sidebar=show_in_sidebar,
+    )
+
+
+@callback
+def _async_register_like(
+    hass: HomeAssistant, panel: frontend.Panel, url_path: str, show_in_sidebar: bool
+) -> None:
+    """Register a copy of ``panel`` at ``url_path``, everything else kept."""
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name=panel.component_name,
+        sidebar_title=panel.sidebar_title,
+        sidebar_icon=panel.sidebar_icon,
+        sidebar_default_visible=panel.sidebar_default_visible,
+        frontend_url_path=url_path,
+        config=panel.config,
+        require_admin=panel.require_admin,
+        update=True,
+        config_panel_domain=panel.config_panel_domain,
+        show_in_sidebar=show_in_sidebar,
+    )
+
+
+@callback
+def _async_replace_standard(hass: HomeAssistant, title: str) -> bool:
+    """Put our page at /calendar and the standard page at the second address.
+
+    True when our page is at /calendar afterwards. The standard page is never
+    removed from /calendar, only replaced with ``update=True``: a link to an
+    address without a panel would lead nowhere.
+    """
+    panels = hass.data.get(frontend.DATA_PANELS, {})
+    if (ours := _our_panel(hass, STANDARD_URL_PATH)) is not None:
+        if ours.sidebar_title != title:
+            _async_register_page(hass, STANDARD_URL_PATH, title, update=True)
+        return True
+    standard = panels.get(STANDARD_URL_PATH)
+    if standard is None or standard.component_name != STANDARD_COMPONENT:
+        _LOGGER.warning(
+            "No standard calendar page at /%s; the calendar page stays at /%s",
+            STANDARD_URL_PATH,
+            PANEL_URL_PATH,
+        )
+        return False
+    if frontend.async_panel_exists(hass, STANDARD_SECOND_URL_PATH):
+        _LOGGER.warning(
+            "Another panel is registered at /%s; the calendar page stays at /%s",
+            STANDARD_SECOND_URL_PATH,
+            PANEL_URL_PATH,
+        )
+        return False
+    try:
+        _async_register_like(
+            hass, standard, STANDARD_SECOND_URL_PATH, show_in_sidebar=False
+        )
+        copy = panels[STANDARD_SECOND_URL_PATH]
+        _async_register_page(hass, STANDARD_URL_PATH, title, update=True)
+    except Exception:
+        # Home Assistant does not promise that the panel functions stay as
+        # they are (ADR-0010): put back what was there and keep our address.
+        _LOGGER.warning(
+            "Could not replace the standard calendar page; the calendar page"
+            " stays at /%s",
+            PANEL_URL_PATH,
+            exc_info=True,
+        )
+        panels[STANDARD_URL_PATH] = standard
+        if panels.get(STANDARD_SECOND_URL_PATH) is not None:
+            frontend.async_remove_panel(
+                hass, STANDARD_SECOND_URL_PATH, warn_if_unknown=False
+            )
+        return False
+    hass.data[_STANDARD_ORIGINAL] = standard
+    hass.data[_STANDARD_COPY] = copy
+    return True
+
+
+@callback
+def _async_restore_standard(hass: HomeAssistant) -> None:
+    """Put the standard page back at /calendar, exactly as it was.
+
+    The second address goes. Leaves /calendar alone when someone else took it
+    after us.
+    """
+    original: frontend.Panel | None = hass.data.pop(_STANDARD_ORIGINAL, None)
+    copy: frontend.Panel | None = hass.data.pop(_STANDARD_COPY, None)
+    if original is None:
+        return
+    if _our_panel(hass, STANDARD_URL_PATH) is not None:
+        _async_register_like(
+            hass, original, STANDARD_URL_PATH, show_in_sidebar=original.show_in_sidebar
+        )
+    panels = hass.data.get(frontend.DATA_PANELS, {})
+    if copy is not None and panels.get(STANDARD_SECOND_URL_PATH) is copy:
+        frontend.async_remove_panel(hass, STANDARD_SECOND_URL_PATH)
 
 
 async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -311,53 +449,51 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     builds it anew (docs/upstream.md).
     A name an administrator set with ``frontend/update_panel`` is kept apart
     by the frontend and keeps winning.
+
+    With ``replace_calendar`` the page is also at /calendar, and its own
+    address stays, out of the sidebar. Nothing that is already as it should be
+    is registered again, so a reload leaves every panel as it is.
     """
     if not entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR):
         _async_remove_panel(hass)
         return
     title = panel_title(entry.options)
-    if (panel := _our_panel(hass)) is not None:
-        # Kept over a reload with the panel; only added when it is missing.
-        _async_add_icons(hass)
-        if panel.sidebar_title != title:
-            # panel_custom has no update.
-            frontend.async_register_built_in_panel(
-                hass,
-                component_name="custom",
-                sidebar_title=title,
-                sidebar_icon=PANEL_ICON,
-                frontend_url_path=PANEL_URL_PATH,
-                config=panel_config(hass),
-                require_admin=False,
-                update=True,
-            )
-        return
-    if frontend.async_panel_exists(hass, PANEL_URL_PATH):
+    replace = bool(entry.options.get(CONF_REPLACE_CALENDAR, DEFAULT_REPLACE_CALENDAR))
+    panel = _our_panel(hass)
+    if panel is None and frontend.async_panel_exists(hass, PANEL_URL_PATH):
         _LOGGER.warning(
             "Another panel is registered at /%s; the calendar page is not added",
             PANEL_URL_PATH,
         )
+        _async_restore_standard(hass)
         _async_remove_icons(hass)
         return
     # Before the panel, so an open frontend has the set when it draws the
     # entry; the module redraws the entry when it comes later all the same.
+    # Kept over a reload with the panel; only added when it is missing.
     _async_add_icons(hass)
-    await panel_custom.async_register_panel(
-        hass,
-        frontend_url_path=PANEL_URL_PATH,
-        webcomponent_name=PANEL_ELEMENT,
-        sidebar_title=title,
-        sidebar_icon=PANEL_ICON,
-        module_url=panel_module_url(hass),
-        embed_iframe=False,
-        require_admin=False,
-        handle_safe_area=False,
-    )
+    if replace:
+        replaced = _async_replace_standard(hass, title)
+    else:
+        _async_restore_standard(hass)
+        replaced = False
+    show = not replaced
+    if panel is None:
+        _async_register_page(hass, PANEL_URL_PATH, title, show_in_sidebar=show)
+    elif panel.sidebar_title != title or panel.show_in_sidebar != show:
+        _async_register_page(
+            hass, PANEL_URL_PATH, title, show_in_sidebar=show, update=True
+        )
 
 
 @callback
 def _async_remove_panel(hass: HomeAssistant) -> None:
-    """Take the page and its symbol out of the sidebar, if it is ours and there."""
+    """Take the page and its symbol out of the sidebar, if it is ours and there.
+
+    The standard page goes back to /calendar first, so that address is never
+    without a panel.
+    """
+    _async_restore_standard(hass)
     if _our_panel(hass) is not None:
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
     _async_remove_icons(hass)

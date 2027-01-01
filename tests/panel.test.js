@@ -531,7 +531,7 @@ function addCard(canAdd = true) {
 }
 
 /** A page in Node: shadow root, class list and `tabs` given. */
-function page({ tabs, narrow = false, path = '', card = addCard(), language = 'en' } = {}) {
+function page({ tabs, narrow = false, path = '', prefix = '/cunning_plan', card = addCard(), language = 'en' } = {}) {
   vi.stubGlobal('document', { createElement: fakeNode });
   const panel = new CunningPlanPanel();
   panel.classList = fakeClassList();
@@ -542,7 +542,7 @@ function page({ tabs, narrow = false, path = '', card = addCard(), language = 'e
     return (built.calendar = fakeNode('div'));
   };
   if (tabs) panel.tabs = tabs;
-  panel.route = { prefix: '/cunning_plan', path };
+  panel.route = { prefix, path };
   panel.narrow = narrow;
   panel.hass = hass({ language });
   panel.connectedCallback();
@@ -696,6 +696,24 @@ describe('page tabs', () => {
     expect(built.calendar).toBe(calendar);
     expect(shown(calendar)).toBe(true);
     panel.route = { prefix: '/cunning_plan', path: '/nowhere' };
+    expect(panel.activeTab).toBe('calendar');
+  });
+
+  // With replace_calendar (#130) Home Assistant opens the page at /calendar.
+  it.each(['/cunning_plan', '/calendar'])('switches tabs at the address %s', (prefix) => {
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const { panel, root } = page({ tabs: THREE, path: '/today', prefix });
+    expect(panel.activeTab).toBe('today');
+    tabButtons(root)[0].fire('click');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', `${prefix}/calendar`);
+    tabButtons(root)[2].fire('click');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', `${prefix}/setup`);
+    panel.route = { prefix, path: '/today' };
+    expect(selected(root).id).toBe('tab-today');
+    // /calendar itself is the first tab, as /cunning_plan is.
+    panel.route = { prefix, path: '' };
     expect(panel.activeTab).toBe('calendar');
   });
 
