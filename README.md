@@ -188,7 +188,7 @@ below) and has its own address, `/cunning_plan/setup`. On a wide screen it
 shows boxes; on a phone a list of the sections, each with its icon, name, one
 gray line of what is set and an arrow. A tap opens the section on the full
 page, under the head, with a back arrow and the section's name; Back of the
-browser closes it. It has three sections so far:
+browser closes it. It has four sections so far:
 
 - **Event types**: the heading, "Add type" (outlined, with a plus) and one row
   per type: its icon in white on a round badge in its color, its name, below it
@@ -210,6 +210,28 @@ browser closes it. It has three sections so far:
   after the reload. An error of the server stands at its field and the input
   stays. Leaving with unsaved changes asks once. Deleting a type stays on the
   integration page.
+- **Calendars and people**: the heading, "Add" (outlined, with a plus) and one
+  row per calendar, ours and other ones (Google, CalDAV) in one order: the
+  person's picture or the symbol in a ring in the calendar's color, the name,
+  below it in gray "Person: Alex" or "No person, symbol only"; for another
+  calendar first what it is and can do ("Google calendar, create and delete",
+  "CalDAV calendar, read only"), read from the entity's platform and supported
+  features; at the right a dot in its color and an arrow. Calendars not shown
+  on the page stand below under "Not shown", pale. The editor (beside the list,
+  on a phone a page of its own) has, for all: **Show on the page**, **Move up**
+  and **Move down** (no dragging), **Person** (a list of the `person`
+  entities, or none), **Color** (or "No color") and **Symbol** (only used
+  without a person). For our own calendars also the **name**, the **event
+  types** (all, or only certain ones, a chip per type) and the **type for
+  events from Home Assistant's own dialog**; for other calendars the **name on
+  the page**, empty meaning the name of the entity, with a note that the
+  calendar itself is not changed. **Add** creates an empty calendar of our own
+  with name, person, color and symbol; administrators are pointed to the
+  integration page, where a Local Calendar can be imported. Our own calendars
+  are saved with `cunning_plan/calendar/save` (the integration reloads, the tab
+  waits until the new entity is there), the others, the order and "Show" with
+  `cunning_plan/settings/calendars`. A calendar you may not control is shown
+  but cannot be edited. Deleting a calendar stays on the integration page.
 - **Daily routine**: "These repeat nearly every day. Month and list sum them
   up in one line." One row per event type with its icon on a round badge in its
   color, its name and a switch. A switch moves at once and goes back with the
