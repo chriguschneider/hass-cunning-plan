@@ -5487,6 +5487,8 @@ describe('page mode (issue #107)', () => {
   it('is switched on by the property only, narrow or wide', () => {
     expect(pageMode(undefined)).toBeNull();
     expect(pageMode(null)).toBeNull();
+    expect(pageMode({ narrow: true, quips: true })).toEqual({ narrow: true, quips: true });
+    expect(pageMode({ narrow: true, quips: false })).toEqual({ narrow: true });
     expect(pageMode(false)).toBeNull();
     expect(pageMode({})).toEqual({ narrow: false });
     expect(pageMode({ narrow: 1, other: 'x' })).toEqual({ narrow: true });
@@ -6724,5 +6726,54 @@ describe('foreign calendars: change (#129)', () => {
     expect(sourceLeader(follower, { ...ctx, hass: hassWith(3) })).toBe(null);
     expect(sourceLeader({ ...follower, source: null }, ctx)).toBe(null);
     expect(sourceLeader(follower, { ...ctx, all: [] })).toBe(null);
+  });
+});
+
+// --- The expression of the daily routine (issue #178) ----------------------
+
+describe('Groundhog Day', () => {
+  const group = (day, isToday) => ({
+    day,
+    isToday,
+    events: ['07:00', '08:00'].map((time) => ({
+      summary: 'Wake',
+      type: 'wake',
+      start: new Date(`${day}T${time}:00+01:00`),
+      end: new Date(`${day}T${time}:30+01:00`),
+    })),
+  });
+  const quips = (day, isToday, extra) => {
+    const ctx = {
+      lang: 'en',
+      locale: 'en',
+      timeZone: 'Europe/Zurich',
+      today: '2027-01-12',
+      now: new Date('2027-01-12T06:00:00+01:00'),
+      types: { wake: { name: 'Wake', daily_routine: true } },
+      looks: {},
+      ...extra,
+    };
+    const button = renderRoutine(
+      fakeDocument(),
+      group(day, isToday).day,
+      routineSummary(group(day, isToday).events, ctx),
+      false,
+      ctx,
+    );
+    const found = [];
+    const walk = (node) => {
+      if (node.className === 'quip') found.push(node.textContent);
+      (node.children ?? []).forEach(walk);
+    };
+    walk(button);
+    return found;
+  };
+
+  it('stands only behind the line of today, and only where the page asks', () => {
+    expect(quips('2027-01-12', true, { quips: true })).toEqual(['\u00b7 Groundhog Day']);
+    expect(quips('2027-01-12', true, { quips: true, lang: 'de' })).toEqual(['\u00b7 Und täglich grüsst das Murmeltier']);
+    expect(quips('2027-01-13', false, { quips: true })).toEqual([]);
+    // A card on a dashboard never gets `quips`.
+    expect(quips('2027-01-12', true, {})).toEqual([]);
   });
 });

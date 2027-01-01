@@ -103,7 +103,9 @@ auf einen Blick, von oben nach unten:
 - **Ein Statusfeld**: „Heute noch 3 Termine“ und darunter „Als Nächstes:
   Fussball um 16:00, Mia“ (ein Termin mehrerer Personen zählt einmal). Kommt
   nichts mehr, sagt es, was gerade läuft („Jetzt: Klavier, Alex“), oder was
-  morgen ansteht („Morgen: 5 Termine“, „Morgen: nichts geplant“). Kann ein
+  morgen ansteht („Morgen: 5 Termine“, „Morgen: nichts geplant“). An einem Tag
+  ohne Termin ausser Alltag heisst es „Heute keine Termine“; „Heute nichts
+  mehr“ steht an einem Tag, der vorbei ist. Kann ein
   Kalender nicht gelesen werden, ist das Feld rot und nennt ihn.
 - **Braucht dich**: direkt unter dem Statusfeld, bei jeder Breite, die Frage
   „Hat das stattgefunden?“ für Termine, die vorbei sind und die niemand
@@ -114,7 +116,7 @@ auf einen Blick, von oben nach unten:
   übersprungene oder laufende). Jede Zeile hat das Bild, den Titel und „Heute,
   12:00 – 13:15“ (oder „Gestern“ oder das Datum). **Hat stattgefunden** beendet
   den Termin zur gezeigten Endzeit und lässt den geplanten Beginn stehen (ein
-  ganztägiger Termin wird als erledigt markiert); **Übersprungen** überspringt
+  ganztägiger Termin wird als erledigt markiert); **Ausgefallen** überspringt
   ihn ohne Grund. Ein Termin mehrerer Personen ist eine Zeile, und die Knöpfe
   gelten für alle, die noch nicht erfasst sind. Ein Tipp auf die Zeile öffnet
   den Termin im Kalender, wo die Zeit geändert werden kann. Die Zeile
@@ -123,7 +125,8 @@ auf einen Blick, von oben nach unten:
   ein Kreuz und ein Haken. Die Anzahl der Zeilen steht neben „Braucht dich“ und
   auf dem Reiter Heute, auch bei einem anderen offenen Reiter; sie zählt alle
   Zeilen, gezeigt werden aber nur die neuesten fünf, bis du „Alle anzeigen“ tippst. Gibt es keine,
-  wird der Block nicht gezeigt.
+  wird der Block nicht gezeigt; hast du die letzte Zeile beantwortet, bleibt er
+  mit „Alles beantwortet“ stehen, bis du den Reiter verlässt.
 - **Eine Kachel pro Person**: Kalender mit derselben Person teilen sich eine;
   ein Kalender ohne Person bekommt nur an einem Tag mit Termin eine. Sie zeigt
   den Termin von jetzt in der Farbe des Kalenders, gefüllt, sobald er läuft
@@ -238,6 +241,28 @@ Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es fünf Bereich
 Der Server entscheidet über die Rechte; wird dir das Recht entzogen, während
 der Reiter offen ist, sagt das der nächste Speichervorgang und der Reiter
 verschwindet.
+
+### Humor
+
+Die Seite setzt hinter ein paar nüchterne Aussagen einen kurzen Ausdruck; die
+Aussage steht immer auch da:
+
+| Wo | Ausdruck |
+|---|---|
+| „Heute noch 3 Termine“, wenn sich bei keiner Person zwei Termine überschneiden | Ein schlauer Plan |
+| „Heute keine Termine“ | Hakuna Matata |
+| „Alles beantwortet“ bei „Braucht dich“ | Ein Plan, der funktioniert |
+| Die Alltagszeile von heute in der Liste im Kalender | Und täglich grüsst das Murmeltier |
+
+Eine Überschneidung ist mindestens eine gemeinsame Minute zwischen jetzt und dem
+Ende von heute; ganztägige, übersprungene und erledigte Termine, Alltag,
+Kalender ohne Person und als einer gezeigte Termine zählen nicht. Karten auf
+Dashboards, Knöpfe, Fehler und Entitäten haben nie einen Ausdruck.
+
+Die letzte Einstellung unter **Seite**, **Ich verstehe keinen Humor** („Nur
+klare Worte, und keine toten Vögel.“), nimmt alle Ausdrücke weg. Sie ist am
+Anfang aus, liegt für den ganzen Haushalt auf dem Server und gilt sofort; andere
+offene Browser-Tabs folgen, wenn sie neu geladen werden.
 
 **Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
 

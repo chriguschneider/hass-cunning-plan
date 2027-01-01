@@ -1,4 +1,4 @@
-// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 8cbc018, unchanged.
+// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit a73b3e5, unchanged.
 // What only the calendar page needs is in cunning-plan-panel.js and cunning-plan-today.js.
 export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes and building blocks.
    Rules and pictures: README.md in this folder. The mockups use this very file.
@@ -220,6 +220,18 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .switch::after { content: ""; position: absolute; inset: -11px -2px; }
 .switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
 .switch[aria-checked="true"]::before { left: 20px; width: 18px; height: 18px; background: var(--on-accent); }
+
+/* Humour: the expression behind a title, and the joke beside its switch
+   (joke.svg). The script sets data-state="laughing" for 0.8 s, then "locked". */
+.quip { color: var(--secondary-text-color); font-weight: 400; }
+.joke { flex: none; width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.joke .censored { stroke-width: 2.8; stroke-linecap: butt; stroke-dasharray: 11; stroke-dashoffset: 11; transition: stroke-dashoffset 0.35s; }
+.joke :is(.grin, .straight) { transition: opacity 0.2s; }
+.joke .straight, .joke[data-state="locked"] .grin { opacity: 0; }
+.joke[data-state="locked"] .straight { opacity: 1; }
+.joke[data-state="locked"] .censored { stroke-dashoffset: 0; }
+.joke[data-state="laughing"] { animation: laugh 0.11s 7 alternate; }
+@keyframes laugh { from { transform: rotate(-7deg); } to { transform: rotate(7deg) translateY(-2px); } }
 
 .field { display: grid; gap: var(--s1); }
 .field > span:first-child { font-weight: 600; }

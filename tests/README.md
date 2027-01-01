@@ -20,6 +20,10 @@ unchanged (git blob `9011cf0`, added in repo-standard PR 28).
 `tests/icons.test.js` compares the path of `frontend/cunning-plan-icons.js`
 with it.
 
+`tests/fixtures/joke.svg` is `docs/home-assistant-design/joke.svg` of
+repo-standard at commit a73b3e5, unchanged. `tests/settings.test.js` compares
+the paths of the sheet in `frontend/cunning-plan-settings.js` with it.
+
 ### Calendar files
 
 Calendar files live in `tests/fixtures/`. They have the structure Home

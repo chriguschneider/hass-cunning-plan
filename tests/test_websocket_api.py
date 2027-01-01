@@ -278,6 +278,7 @@ async def test_settings_default(
         "first_tab": "calendar",
         "settings_access": "admin",
         "sidebar_title": "",
+        "no_humor": False,
         "can_edit": True,
         "can_edit_access": True,
     }
@@ -297,6 +298,30 @@ async def test_unknown_stored_values_count_as_the_default(
     assert settings["sidebar_title"] == ""
 
 
+async def test_humor_is_saved_without_a_reload_by_whoever_may_edit(
+    hass: HomeAssistant,
+    hass_ws_client,
+    hass_read_only_access_token: str,
+    config_entry: MockConfigEntry,
+) -> None:
+    await _loaded(hass, config_entry)
+    data = config_entry.runtime_data
+    client = await _client(hass, hass_ws_client)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        response = await _save(hass, client, no_humor=True)
+        assert response["success"], response
+        assert response["result"]["no_humor"] is True
+    reload.assert_not_called()
+    assert config_entry.runtime_data is data
+    assert config_entry.options["no_humor"] is True
+    assert (await _settings_of(client))["no_humor"] is True
+    assert not (await _save(hass, client, no_humor="yes"))["success"]
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    _refused(await _save(hass, reader, no_humor=False))
+    assert config_entry.options["no_humor"] is True
+
+
 async def test_an_administrator_saves_both(
     hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
 ) -> None:
@@ -308,6 +333,7 @@ async def test_an_administrator_saves_both(
         "first_tab": "today",
         "settings_access": "everyone",
         "sidebar_title": "",
+        "no_humor": False,
         "can_edit": True,
         "can_edit_access": True,
     }
