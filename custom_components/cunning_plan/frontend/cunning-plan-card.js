@@ -5099,11 +5099,17 @@ export function renderQuick(doc, model, ctx) {
         form.appendChild(labelled(doc, t(lang, 'newtype_color'), quickInput(doc, 'nt-color', 'color', nt.color, t(lang, 'newtype_color'))));
       }
       for (const sw of nt.allow) {
-        const box = quickInput(doc, 'nt-allow', 'checkbox', sw.entity, t(lang, 'newtype_allow', { name: sw.name }), sw.entity);
+        const text = t(lang, 'newtype_allow', { name: sw.name });
+        const box = quickInput(doc, 'nt-allow', 'checkbox', sw.entity, text, sw.entity);
+        // A check box is not a text field: drop the field class, keep the row tappable.
+        box.className = 'quick-box';
         box.setAttribute('role', 'switch');
         if (sw.on) box.setAttribute('checked', '');
         box.checked = sw.on;
-        form.appendChild(labelled(doc, t(lang, 'newtype_allow', { name: sw.name }), box));
+        const row = el(doc, 'label', 'quick-box-row');
+        row.appendChild(box);
+        row.appendChild(el(doc, 'span', 'quick-box-text', text));
+        form.appendChild(row);
       }
       form.appendChild(el(doc, 'div', 'message', t(lang, 'newtype_hint')));
       if (nt.busy) {
@@ -5712,6 +5718,10 @@ export const STYLES = `
   textarea.quick-input { min-height: 64px; resize: vertical; }
   .quick-check { display: flex; align-items: center; gap: 8px; }
   .quick-check .quick-input { min-height: 0; }
+  .quick-box-row { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .quick-box { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color); }
+  .quick-box-text { min-width: 0; overflow-wrap: anywhere; }
+  .quick .quick-box:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .quick .quick-more { display: flex; align-items: center; gap: 4px; align-self: flex-start; font-weight: 500;
     --mdc-icon-size: 20px; }
   .quick .quick-offer { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 8px;

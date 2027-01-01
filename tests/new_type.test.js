@@ -123,6 +123,16 @@ describe('new type from the quick view', () => {
     expect(render(off, admin).find((n) => n.attributes['data-q'] === 'nt-allow').attributes.checked).toBeUndefined();
   });
 
+  it('draws the check box as a row with its text, not as a text field', () => {
+    const quick = quickChange({ ...newQuick([ALEX, SAM], admin, start), chosen: [ALEX, SAM] }, { act: 'nt-open' }, admin);
+    const nodes = render(quick, admin);
+    const box = nodes.find((n) => n.attributes['data-q'] === 'nt-allow');
+    expect(box.className).not.toContain('quick-input');
+    const row = nodes.find((n) => n.tagName === 'label' && n.children.includes(box));
+    expect(row).toBeDefined();
+    expect(row.textContent).toBe('Also allow it for Sam');
+  });
+
   it('uses the pickers once they are loaded, and the plain fields before', () => {
     const quick = quickChange(newQuick([ALEX], admin, start), { act: 'nt-open' }, admin);
     expect(render(quick, admin).some((n) => n.attributes['data-q'] === 'nt-icon')).toBe(true);
