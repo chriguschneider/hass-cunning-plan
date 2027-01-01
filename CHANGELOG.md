@@ -12,6 +12,7 @@ release notes.
 ### Under the hood
 
 - The server now keeps where the guided setup stands (`setup_done`, `setup_step`, `setup_left_out` in the options; a new installation starts not done, an existing one counts as done) and has two administrator-only commands, `cunning_plan/setup/save` and `cunning_plan/setup/create` (several calendars and types in one go, one reload, what is there is skipped). The steps of Setup use them; requires restart.
+- The server keeps who sees the calendar page, one switch per user (`hidden_users` in the options; everybody by default, administrators always). A user who is switched off is refused by the commands only the page uses, keeps their cards on dashboards exactly as before, and the page's entry is taken out of their sidebar once (only that entry; order and other hidden pages stay, and it comes back when switched on, the integration is disabled or removed). New commands `cunning_plan/viewers`, `cunning_plan/viewers/save` (administrators) and `cunning_plan/entry`. Actions, calendar entities and Home Assistant's own calendar are not covered by the switch. The page does not offer the switch yet; requires restart.
 
 ### Added
 

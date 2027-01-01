@@ -161,6 +161,29 @@ There is no external service. The upstreams are Home Assistant core and the
   again with `update=True` gives back an equal panel, and an open page changes
   to the standard calendar by itself.
 
+## The sidebar of each user
+
+- **Measured:** 2027-01-01, live Home Assistant 2026.12.4 with frontend
+  20261125.7, with a user without administrator rights (as stated in #204).
+  Points marked *read* come from `ha-sidebar.ts` of frontend 20261125.7 and
+  `homeassistant/components/frontend/storage.py` (2026.10.4 and 2026.12.4).
+- **No public interface.** The frontend keeps per user `{panelOrder,
+  hiddenPanels}` under the key `sidebar` of its user store
+  (`async_user_store(hass, user_id)`, file `frontend.user_data_<user_id>`),
+  the list that "Edit sidebar" writes. `UserStore.async_set_item` saves at
+  once and tells the subscribed browsers.
+- Writing `hiddenPanels` there takes the entry out of that user's open
+  browser at once; it stays gone after a reload and a restart, order and other
+  hidden pages stay. Taking it out of the list brings it back at once.
+- *read:* while the server has no `hiddenPanels` for a user, their browser
+  uses `sidebarHiddenPanels` from its `localStorage`. An empty list `[]` on
+  the server still covers the browser's list.
+- *read:* a panel that is the user's default page stays in the sidebar
+  whatever the list says.
+- With "Replace the standard calendar" the entry at `/calendar` is the one in
+  the sidebar; its list entry is `calendar`, which is also the standard
+  calendar's, so only `cunning_plan` may ever be written.
+
 ## Changing events through the websocket commands
 
 - **Measured:** 2027-01-01, live Home Assistant 2026.12.4, with a temporary
