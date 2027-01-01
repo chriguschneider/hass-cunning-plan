@@ -307,7 +307,7 @@ describe('the questions', () => {
     expect(next.question.total).toBe(3);
     // A single question has no counter.
     const one = linksModel({ config: config(), hass: hass(), state: { events: events.slice(0, 2), failed: [] }, now });
-    expect(render(one, {}).textContent).not.toMatch(/ of /);
+    expect(render(one, {}).textContent).not.toMatch(/\d of \d/);
   });
 
   it('has "Link them" as the main button and "Not the same" plain, each with its call', () => {
@@ -383,6 +383,18 @@ describe('in the element', () => {
     element.section = 'links';
     await flush();
     expect(callApi).toHaveBeenCalledTimes(10);
+  });
+
+  it('has the title "Linked events" and says in a small line what is looked for', async () => {
+    const element = start({ callApi: calendars({}), callWS: vi.fn(), section: 'links' });
+    await flush();
+    const page = element._content.children[0];
+    expect(page.children[0].className).toBe('way-back wide');
+    expect(page.children[0].textContent).toContain('Linked events');
+    const intro = byClass(page, 'small').find((node) => node.textContent === 'The same event in one of our calendars and in another one, looked for in the next 30 days.');
+    expect(intro).toBeDefined();
+    expect(LINK_TEXTS.de.intro).toBe('Derselbe Termin in einem eigenen und in einem anderen Kalender, gesucht in den nächsten 30 Tagen.');
+    expect(LINK_TEXTS.de.name).toBe('Verknüpfte Termine');
   });
 
   it('counts the links and the open questions in the overview once they are read', async () => {

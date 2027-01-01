@@ -705,7 +705,7 @@ export function switchRow(doc, { label, note, on, disabled, focus, toggle, mark 
   return line;
 }
 
-function switchButton(doc, { label, on, disabled, focus, toggle }) {
+export function switchButton(doc, { label, on, disabled, focus, toggle }) {
   const button = el(doc, 'button', 'switch');
   button.type = 'button';
   button.setAttribute('role', 'switch');
@@ -765,7 +765,7 @@ export function group(doc, className, label) {
 }
 
 /** One line of a setting: its name, a gray note, and the control at the right. */
-function settingRow(doc, name, small, control, mark = null) {
+export function settingRow(doc, name, small, control, mark = null) {
   const line = el(doc, 'div', 'row setting');
   if (mark) line.append(mark);
   const words = el(doc, 'span', 'text');
@@ -777,7 +777,7 @@ function settingRow(doc, name, small, control, mark = null) {
 }
 
 /** A button row that leads on: an optional mark, the name, a gray line and a chevron. */
-function leadRow(doc, { mark = null, name, small, focus, open }) {
+export function leadRow(doc, { mark = null, name, small, focus, open }) {
   const row = el(doc, 'button', 'row');
   row.type = 'button';
   row.setAttribute('data-focus', focus);
@@ -790,7 +790,7 @@ function leadRow(doc, { mark = null, name, small, focus, open }) {
 }
 
 /** The answer of the last change, at the place `at` it belongs to. */
-function answer(doc, note, at) {
+export function answer(doc, note, at) {
   const mine = note?.at === at ? note : null;
   const node = el(doc, 'p', mine?.problem ? 'answer problem' : 'answer', mine?.text ?? '');
   node.setAttribute('role', mine?.problem ? 'alert' : 'status');
@@ -804,7 +804,7 @@ function wayBack(doc, model, h) {
   return head;
 }
 
-function box(doc, label) {
+export function box(doc, label) {
   const node = el(doc, 'section', 'box wide types');
   if (label) node.setAttribute('aria-label', label);
   return node;
@@ -1023,8 +1023,7 @@ export function renderTypes(doc, model, handlers = {}) {
   return [wayBack(doc, model, handlers), ...page(doc, model, handlers)];
 }
 
-// Only what the areas need besides design.css and the pickers' styles. The
-// calendars still use the list and editor side by side (until #193, task 6).
+// Only what the areas need besides design.css and the pickers' styles.
 export const TYPES_STYLE = `
   h3.sub { font-size: 16px; }
   .field { margin-bottom: 4px; }
@@ -1032,26 +1031,6 @@ export const TYPES_STYLE = `
   .field .input.lines { white-space: pre-line; padding-block: var(--s2); }
   .box.types > h3.sub { margin-bottom: var(--s2); }
   .box.types > .actions { margin-top: var(--s2); }
-  .types-layout { display: flex; align-items: stretch; }
-  .types-list { flex: 0 0 340px; min-width: 0; }
-  .types-editor { flex: 1 1 0; min-width: 0; display: grid; gap: var(--s3); align-content: start; }
-  .box.types.open { padding: 0; }
-  .types-layout > .types-list:not(:only-child) { padding: var(--s3) 0; border-right: 1px solid var(--divider-color); }
-  .types-layout > .types-list:not(:only-child) > * { margin-inline: var(--s3); }
-  .types-layout > .types-list:not(:only-child) > .row { margin: 0; padding-inline: var(--s3); border-radius: 0; }
-  .types-layout > .types-list:only-child { flex: 1 1 auto; }
-  .types-layout > .types-editor { padding: var(--s3) var(--s3) var(--s3) var(--s4); }
-  .types-body { display: grid; grid-template-columns: minmax(0, 484px) minmax(260px, 1fr); gap: var(--s4); align-items: start; }
-  .types-body > .looks { min-width: 0; }
-  .types-body > .form { min-width: 0; display: grid; gap: 12px; }
-  .narrow-editor { gap: 12px; width: 100%; max-width: 640px; justify-self: center; margin-inline: auto; }
-  .narrow-editor .types-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .narrow-editor .types-body > .form > .box { display: grid; gap: var(--s2); }
-  .editor-title { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
-  .editor-title > h3 { margin: 0; flex: 1; }
-  .label { font-size: 13px; color: var(--secondary-text-color); margin-bottom: var(--s2); }
-  .label.colors { margin-top: var(--s4); }
-  .narrow-editor .cp-colors { margin-top: var(--s4); }
   .types .cp-symbols input[type=search] { width: 100%; border: 0; border-radius: 99px; color: inherit; padding-left: 44px;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23888'%3E%3Cpath d='M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z'/%3E%3C/svg%3E") 14px center / 20px no-repeat var(--soft); }
   /* Three rows of 44 px: the box ends with a whole one. */
@@ -1060,13 +1039,7 @@ export const TYPES_STYLE = `
   .form .row { border-top: 0; padding-block: 2px; }
   .form .chips .chip:not(.add) { background: var(--soft); border-color: transparent; }
   .form .chips .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-  .form-actions { justify-content: flex-end; }
-  .button.quiet { background: none; font-weight: 600; }
-  .part > h3 { font-size: 13px; font-weight: 400; color: var(--secondary-text-color); margin-bottom: var(--s2); }
   .box > h3 { margin-bottom: var(--s2); }
-  .button.outlined { background: none; border: 1px solid var(--accent-text); color: var(--accent-text); font-weight: 600; }
-  .row.chosen { background: var(--accent-soft, var(--soft)); border-radius: var(--part); padding-inline: var(--s2); }
-  .types-list > .row { text-align: left; }
   .types .cut, .way-back .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .types .text > .cut { display: block; }
   .types .text { min-width: 0; }

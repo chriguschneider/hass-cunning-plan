@@ -1556,9 +1556,10 @@ describe('the event types in the element', () => {
     const element = start(server());
     element.route = { prefix: '/cunning_plan', path: '/setup/calendars' };
     expect(root(element).children[0].textContent).toContain('Calendars and people');
-    const box = byClass(root(element), 'calendars')[0];
-    expect(box.className).toContain('in-section');
-    expect(box.className).not.toContain('third');
+    // One box on its own page, with the way back above; nothing side by side.
+    expect(root(element).children[0].className).toBe('way-back wide');
+    expect(byClass(root(element), 'third')).toHaveLength(0);
+    expect(byClass(root(element), 'types-layout')).toHaveLength(0);
   });
 });
 
