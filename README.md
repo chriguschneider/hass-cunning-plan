@@ -312,7 +312,8 @@ open browser tabs follow when they are loaded again.
 
 **Configure** on the integration page has three settings for it:
 
-- **Show in the sidebar**: on by default; off takes the page away.
+- **Show in the sidebar**: on by default. Off, only the item in the sidebar
+  goes: the page stays at `/cunning_plan`, so whoever has it open keeps it.
 - **Name in the sidebar**: empty means "Calendar" in each user's language;
   anything else is shown as you type it. The head of the page keeps
   "Cunning Plan".
@@ -326,10 +327,11 @@ open browser tabs follow when they are loaded again.
   triggers, actions and Home Assistant's dialogs stay as they are. A user who
   has hidden "Calendar" in their sidebar does not see the page there either;
   they show it again in their profile, where the items of the sidebar are
-  ordered and hidden. To get the standard page back, switch this off, switch the
-  page off, or disable or remove the integration: the standard calendar is
-  put back at `/calendar` exactly as it was. While "Show in the sidebar" is
-  off this switch has no effect. If Home Assistant has no standard calendar
+  ordered and hidden. To get the standard page back, switch this off, switch
+  "Show in the sidebar" off, or disable or remove the integration: the
+  standard calendar is put back at `/calendar` exactly as it was. While "Show
+  in the sidebar" is off this switch is kept but has no effect; switched on
+  again, the page replaces the standard calendar again. If Home Assistant has no standard calendar
   page at that moment, a warning is logged and the page stays at
   `/cunning_plan`.
 
