@@ -6,7 +6,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "check": "node --check custom_components/cunning_plan/frontend/cunning-plan-card.js",
+    "check": "node -e \"const fs = require('fs'), cp = require('child_process'), dir = 'custom_components/cunning_plan/frontend/'; for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort()) { cp.execFileSync(process.execPath, ['--check', dir + file], { stdio: 'inherit' }); console.log('ok ' + file); }\"",
     "test": "vitest run"
   },
   "devDependencies": {

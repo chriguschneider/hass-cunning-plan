@@ -26,6 +26,12 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
   it. Plain ES modules without a build step or runtime dependency, as the
   card (ADR-0006). It is there after the installation; the options dialog of
   the integration can switch it off.
+- **The name of the menu item is "Calendar"**, in the language of the user
+  (the frontend's own panel name `calendar`). It can be renamed in the
+  options of the integration (`sidebar_title`; empty means "Calendar"), and a
+  new name updates the registered panel in place with the same config. It is
+  told apart from the standard calendar by its own symbol (#139). The head of
+  the page keeps "Cunning Plan". Decided by: owner (#110).
 - **The panel stays registered while the entry reloads.** Any moment without
   it throws an open page back to the user's default dashboard. It is removed
   only when switched off, disabled or removed. Nothing that changes in use
@@ -57,8 +63,6 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
 
 ## Not decided yet
 
-- The name of the menu item. Proposed: "Cunning Plan" next to the standard
-  calendar, "Calendar" once it replaces it. The pictures show the proposal.
 - Repeating events monthly or yearly.
 - A search.
 
@@ -66,7 +70,7 @@ Each of them needs a decision by the owner before it is built.
 
 ## Consequences
 
-- New public options: `sidebar`, `first_tab`, `settings_access`, `calendars`
+- New public options: `sidebar`, `sidebar_title`, `first_tab`, `settings_access`, `calendars`
   and, with the last step, `replace_calendar`.
 - Until the replacement is switched on, the sidebar has two calendars. A user
   can hide the standard one for himself.

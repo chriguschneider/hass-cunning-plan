@@ -83,6 +83,28 @@ Ein Termin ist *geplant*, *laufend*, *erledigt* oder *übersprungen*. Was
 wirklich geschah, wird neben dem Plan gespeichert und überschreibt ihn nie:
 Eine Nacht, geplant 21:00 – 07:00 und erfasst 21:25 – 06:50, behält beides.
 
+### Die Kalenderseite
+
+Nach der Installation hat die Seitenleiste einen Eintrag **Kalender** (in der
+Sprache jedes Benutzers, mit dem Symbol eines Kalenders mit Häkchen), neben
+dem Kalender von Home Assistant. Er öffnet die Karte auf einer ganzen Seite,
+für alle Benutzer: zuerst deine Cunning-Plan-Kalender, dann alle anderen
+Kalender, die nicht ausgeblendet sind, jeweils nach Namen. Sie öffnet die
+Woche, auf dem Telefon die nächsten Tage, und merkt sich auf jedem Gerät die
+Ansicht und die ausgeschalteten Kalender.
+
+**Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
+
+- **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.
+- **Name in der Seitenleiste**: leer heisst „Kalender“ in der Sprache jedes
+  Benutzers; alles andere wird so gezeigt, wie du es tippst. Der Kopf der
+  Seite heisst weiterhin „Cunning Plan“.
+
+Beides gilt sofort, ohne dass die Kalender neu geladen werden, und eine
+offene Seite bleibt offen. Ein Name, den ein Administrator dem Eintrag in
+Home Assistant selbst gegeben hat (`frontend/update_panel`), geht dieser
+Einstellung vor.
+
 ## Die Karte
 
 Die Karte im Karten-Auswahldialog ("Cunning Plan") hinzufügen oder in YAML:

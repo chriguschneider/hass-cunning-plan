@@ -130,6 +130,26 @@ An event is *planned*, *running*, *done* or *skipped*. What really happened
 is stored next to the plan, and the plan is never overwritten: a night
 planned 21:00 – 07:00 and recorded 21:25 – 06:50 keeps both.
 
+### The calendar page
+
+After the installation the sidebar has an item **Calendar** (in each user's
+language, with the symbol of a calendar with a check mark), next to Home
+Assistant's own calendar. It opens the card on a full page, for every user:
+your Cunning Plan calendars first, then every other calendar that is not
+hidden, each by name. It opens on the week, on a phone on the next days,
+and remembers the view and the calendars switched off on each device.
+
+**Configure** on the integration page has two settings for it:
+
+- **Show in the sidebar**: on by default; off takes the page away.
+- **Name in the sidebar**: empty means "Calendar" in each user's language;
+  anything else is shown as you type it. The head of the page keeps
+  "Cunning Plan".
+
+Both apply at once, without reloading the calendars, and an open page stays
+open. A name an administrator gave the item in Home Assistant itself
+(`frontend/update_panel`) wins over this setting.
+
 ## The card
 
 Add the card to a dashboard from the card picker ("Cunning Plan"), or in
