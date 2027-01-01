@@ -10,6 +10,7 @@ const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
 const {
   addDays,
+  CalendarWatch,
   calendarLooks,
   canControl,
   dayKey,
@@ -30,6 +31,8 @@ const {
   startOfDay,
   textColorOn,
   typeInfo,
+  watchedCalendars,
+  watchWanted,
 } = lib;
 
 export const TODAY_TAG = 'cunning-plan-today';
@@ -920,6 +923,7 @@ export class CunningPlanToday extends Base {
   set hass(hass) {
     const previous = this._hass;
     this._hass = hass;
+    this._watchConnection();
     if (shouldReload(previous, hass, this._shown())) this._load();
     else this._render();
   }
@@ -962,11 +966,47 @@ export class CunningPlanToday extends Base {
     // Once a minute the times move on; at midnight today does, with new events.
     clearInterval(this._timer);
     this._timer = setInterval(() => this._tick(), MINUTE_MS);
+    this._watchConnection();
     this._load();
   }
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._unwatchConnection();
+    this._watch?.drop();
+  }
+
+  /** Subscriptions do not survive a lost connection; the load after it makes them again. */
+  _watchConnection() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || connection === this._connection) return;
+    this._unwatchConnection();
+    if (!connection?.addEventListener) return;
+    this._connection = connection;
+    this._onReady = () => {
+      this._watch?.lost();
+      this._load();
+    };
+    this._onLost = () => this._watch?.lost();
+    connection.addEventListener('ready', this._onReady);
+    connection.addEventListener('disconnected', this._onLost);
+  }
+
+  _unwatchConnection() {
+    this._connection?.removeEventListener?.('ready', this._onReady);
+    this._connection?.removeEventListener?.('disconnected', this._onLost);
+    this._connection = null;
+  }
+
+  /** Subscribe to the shown foreign calendars for the loaded days (issue #126). */
+  _syncWatch(entities, span) {
+    this._watch ??= new CalendarWatch(() => this._load());
+    if (!this.isConnected || !span) {
+      this._watch.drop();
+      return;
+    }
+    const watched = watchedCalendars(entities, this._hass, this._setup.calendars);
+    this._watch.sync(this._hass?.connection, watchWanted(watched, [{ start: span.weekStart, end: span.end }]));
   }
 
   /**
@@ -1006,7 +1046,10 @@ export class CunningPlanToday extends Base {
     // New calendars or a new day: nothing old stays on the tab.
     if (key !== this._loadedKey) this._events = null;
     this._render();
-    if (!entities.length) return;
+    if (!entities.length) {
+      this._syncWatch([], null);
+      return;
+    }
     const query = `start=${encodeURIComponent(span.weekStart.toISOString())}&end=${encodeURIComponent(span.end.toISOString())}`;
     const [setup, results] = await Promise.all([
       hass.callWS?.({ type: `${DOMAIN}/config` }).then(
@@ -1035,6 +1078,7 @@ export class CunningPlanToday extends Base {
     });
     this._events = events;
     this._answered = new Set();
+    this._syncWatch(entities, span);
     this._render();
   }
 

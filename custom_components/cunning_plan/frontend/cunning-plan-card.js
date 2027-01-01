@@ -3929,6 +3929,135 @@ export function shouldReload(previous, next, entities) {
   });
 }
 
+// --- Foreign calendars: calendar/event/subscribe (issue #126) --------------
+// A foreign calendar's state often stays the same when an event in three
+// weeks changes. Core's subscription sends the whole list of a period with
+// every change, and also without one (docs/upstream.md), so only a list that
+// differs from the one before asks for a reload. The events themselves are
+// still read with GET /api/calendars, so there is one format.
+
+export const WATCH_MESSAGE = 'calendar/event/subscribe';
+// At most one reload this often, however many messages come.
+export const WATCH_RELOAD_MS = 2000;
+
+/**
+ * The shown calendars to subscribe to: those not ours (`ours`: the calendars
+ * of cunning_plan/config) and without `revision`, which does the job for ours.
+ * A calendar without a state is gone and gets none.
+ */
+export function watchedCalendars(entities, hass, ours = {}) {
+  return (entities ?? []).filter((entity) => {
+    const state = hass?.states?.[entity];
+    return Boolean(state) && !ours?.[entity] && state.attributes?.revision === undefined;
+  });
+}
+
+/** What to subscribe to: every calendar for every period `{ start, end }` (Dates). */
+export function watchWanted(entities, periods) {
+  return entities.flatMap((entity) =>
+    periods.filter(Boolean).map(({ start, end }) => ({ entity, start: start.toISOString(), end: end.toISOString() })),
+  );
+}
+
+/**
+ * The subscriptions of one card or tab. `sync` makes those wanted and ends the
+ * others, never two for the same calendar and period; `lost` forgets all after
+ * a lost connection (the connection does not make them again, `sync` does);
+ * `drop` ends all. `onChange` runs at most once per WATCH_RELOAD_MS.
+ */
+export class CalendarWatch {
+  constructor(onChange, { wait = WATCH_RELOAD_MS } = {}) {
+    this._onChange = onChange;
+    this._wait = wait;
+    this._subs = new Map();
+    this._timer = null;
+  }
+
+  /** The keys subscribed to or being subscribed to. */
+  get keys() {
+    return [...this._subs.keys()];
+  }
+
+  sync(connection, wanted) {
+    const keys = new Map((connection?.subscribeMessage ? wanted : []).map((w) => [`${w.entity}|${w.start}|${w.end}`, w]));
+    for (const [key, sub] of this._subs) {
+      if (!keys.has(key) || sub.connection !== connection) this._end(key);
+    }
+    for (const [key, { entity, start, end }] of keys) {
+      if (this._subs.has(key)) continue;
+      const sub = { connection, last: undefined, unsub: null, closed: false };
+      this._subs.set(key, sub);
+      let promise;
+      try {
+        promise = connection.subscribeMessage(
+          (message) => this._message(sub, message),
+          { type: WATCH_MESSAGE, entity_id: entity, start, end },
+          { resubscribe: false },
+        );
+      } catch {
+        promise = Promise.reject(new Error('subscribe'));
+      }
+      // A failed subscription (older Home Assistant, calendar gone) stays in
+      // the map, so it is not tried again for the same period: all works as
+      // before, without messages.
+      Promise.resolve(promise).then(
+        (unsub) => {
+          if (sub.closed) callQuietly(unsub);
+          else sub.unsub = unsub;
+        },
+        () => {},
+      );
+    }
+  }
+
+  lost() {
+    for (const sub of this._subs.values()) sub.closed = true;
+    this._subs.clear();
+    this._cancel();
+  }
+
+  drop() {
+    for (const key of [...this._subs.keys()]) this._end(key);
+    this._cancel();
+  }
+
+  _end(key) {
+    const sub = this._subs.get(key);
+    this._subs.delete(key);
+    sub.closed = true;
+    if (sub.unsub) callQuietly(sub.unsub);
+  }
+
+  _cancel() {
+    clearTimeout(this._timer);
+    this._timer = null;
+  }
+
+  _message(sub, message) {
+    // `events: null`: the calendar could not be read, nothing is known.
+    if (sub.closed || !Array.isArray(message?.events)) return;
+    const list = JSON.stringify(message.events);
+    const first = sub.last === undefined;
+    if (list === sub.last) return;
+    sub.last = list;
+    // The first message is the list the card has just read.
+    if (first || this._timer) return;
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      this._onChange();
+    }, this._wait);
+  }
+}
+
+/** Ends a subscription; a connection already gone may refuse, which is fine. */
+function callQuietly(unsub) {
+  try {
+    Promise.resolve(unsub?.()).catch(() => {});
+  } catch {
+    // The connection is closed already.
+  }
+}
+
 // --- Editing -------------------------------------------------------------
 // Writing side of ADR-0006: the dialog's form as plain data, and what each
 // button sends to the actions of ADR-0004. Form times are the floating local
@@ -6083,6 +6212,7 @@ export class CunningPlanCard extends Base {
     clearTimeout(this._retry);
     this._resizeObserver?.disconnect();
     this._unwatchConnection();
+    this._watch?.drop();
     this._stale = true;
   }
 
@@ -6256,12 +6386,20 @@ export class CunningPlanCard extends Base {
     this._unwatchConnection();
     if (!connection?.addEventListener) return;
     this._connection = connection;
-    this._onReady = () => this._load();
+    // Subscriptions do not survive a lost connection; the load after it makes
+    // them again, also those that failed while it was gone.
+    this._onReady = () => {
+      this._watch?.lost();
+      this._load();
+    };
+    this._onLost = () => this._watch?.lost();
     connection.addEventListener('ready', this._onReady);
+    connection.addEventListener('disconnected', this._onLost);
   }
 
   _unwatchConnection() {
     this._connection?.removeEventListener?.('ready', this._onReady);
+    this._connection?.removeEventListener?.('disconnected', this._onLost);
     this._connection = null;
   }
 
@@ -6272,6 +6410,8 @@ export class CunningPlanCard extends Base {
     this._render();
     if (!config.entities.length) {
       this._loading = false;
+      this._watchPeriods = [];
+      this._syncWatch();
       this._settle();
       return;
     }
@@ -6344,8 +6484,27 @@ export class CunningPlanCard extends Base {
     this._upcoming = upcoming ? normalize(upcoming, before.upcoming) : null;
     this._setEvents(normalize(results, before.events));
     this._loading = false;
+    // The next event's days, whole, so that the period stays the same all day.
+    const aheadDays = askAhead && {
+      start: startOfDay(today, timeZone),
+      end: startOfDay(addDays(today, NEXT_DAYS + 1), timeZone),
+    };
+    this._watchPeriods = [span, aheadDays];
+    this._syncWatch();
     this._render();
     this._settle();
+  }
+
+  /** Subscribe to the shown foreign calendars for the loaded periods (issue #126). */
+  _syncWatch() {
+    this._watch ??= new CalendarWatch(() => this._load());
+    if (!this.isConnected || !this._config) {
+      this._watch.drop();
+      return;
+    }
+    const shown = this._config.entities.filter((entity) => !this._hidden?.has(entity));
+    const entities = watchedCalendars(shown, this._hass, this._calendars);
+    this._watch.sync(this._hass?.connection, watchWanted(entities, this._watchPeriods ?? []));
   }
 
   /**
@@ -6903,6 +7062,7 @@ export class CunningPlanCard extends Base {
       if (this._hidden.has(calendar)) this._hidden.delete(calendar);
       else this._hidden.add(calendar);
       this._storePage?.();
+      this._syncWatch();
       this._render();
       return;
     }
