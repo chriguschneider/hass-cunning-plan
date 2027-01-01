@@ -3991,7 +3991,7 @@ export function quickModel(quick, ctx) {
         when: `${dayFormat(ctx, { weekday: 'short', day: 'numeric' }).format(utcDate(event.startDay))}, ${when}`,
         name: look.name || calendarName(event.entity, ctx),
         picture: look.picture ?? null,
-        initial: look.initial || firstLetter(look.name || calendarName(event.entity, ctx)),
+        initial: look.initial ?? '',
         icon: look.icon || DEFAULT_CALENDAR_ICON,
         color: look.color ?? null,
         chosen: Boolean(source) && offerKey(source) === offerKey(event),
