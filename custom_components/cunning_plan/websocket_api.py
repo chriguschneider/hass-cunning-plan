@@ -35,6 +35,7 @@ from .const import (
     CONF_KEY,
     CONF_KIND,
     CONF_NAME,
+    CONF_NO_HUMOR,
     CONF_OPTIONS,
     CONF_PERSON,
     CONF_PRESENCE,
@@ -128,6 +129,7 @@ def _settings(hass: HomeAssistant, entry: ConfigEntry, user: User) -> dict[str, 
         CONF_FIRST_TAB: _choice(options, CONF_FIRST_TAB, FIRST_TABS),
         CONF_SETTINGS_ACCESS: _choice(options, CONF_SETTINGS_ACCESS, SETTINGS_ACCESS),
         CONF_SIDEBAR_TITLE: _sidebar_title(options),
+        CONF_NO_HUMOR: options.get(CONF_NO_HUMOR) is True,
         "can_edit": may_edit_settings(hass, entry, user),
         # Who may change settings is itself for administrators only.
         "can_edit_access": user.is_admin,
@@ -407,6 +409,7 @@ def ws_settings_calendars(
         vol.Optional(CONF_FIRST_TAB): vol.In(FIRST_TABS),
         vol.Optional(CONF_SETTINGS_ACCESS): vol.In(SETTINGS_ACCESS),
         vol.Optional(CONF_SIDEBAR_TITLE): str,
+        vol.Optional(CONF_NO_HUMOR): bool,
     }
 )
 @callback
@@ -435,7 +438,7 @@ def ws_settings_save(
         )
         return
     options = dict(entry.options)
-    for key in (CONF_FIRST_TAB, CONF_SETTINGS_ACCESS):
+    for key in (CONF_FIRST_TAB, CONF_SETTINGS_ACCESS, CONF_NO_HUMOR):
         if key in msg:
             options[key] = msg[key]
     if CONF_SIDEBAR_TITLE in msg:

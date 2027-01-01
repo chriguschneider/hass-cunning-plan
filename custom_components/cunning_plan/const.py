@@ -53,6 +53,8 @@ DEFAULT_SIDEBAR = True
 # Which tab the page opens on; a missing or unknown value is the first.
 CONF_FIRST_TAB = "first_tab"
 FIRST_TABS = ["calendar", "today"]
+# No jokes on the page (ADR-0002, amendment for #178); missing means false.
+CONF_NO_HUMOR = "no_humor"
 # Who may change the page's settings; a missing or unknown value is the first.
 CONF_SETTINGS_ACCESS = "settings_access"
 SETTINGS_ACCESS_ADMIN = "admin"

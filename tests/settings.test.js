@@ -1,5 +1,6 @@
 // The tab Setup of the calendar page (issue #119) in Node: no browser.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   CunningPlanPanel,
   PAGE_TABS,
@@ -13,6 +14,7 @@ import {
   SETTINGS_TAG,
   SETTINGS_TEXTS,
   renderSettings,
+  JOKE_PATHS,
   routineMessage,
   routineRows,
   sectionFromRoute,
@@ -103,7 +105,7 @@ function fakeNode(tag) {
   };
 }
 
-const doc = { createElement: fakeNode };
+const doc = { createElement: fakeNode, createElementNS: (ns, tag) => fakeNode(tag) };
 
 function all(node, test, found = []) {
   if (test(node)) found.push(node);
@@ -1027,5 +1029,94 @@ describe('the editor in the element', () => {
     // A type that is gone (deleted on the integration page) closes the editor.
     element.config = typesConfig(TYPE_CALENDARS, { nap: PLAIN });
     expect(byClass(root(element), 'types-editor')).toHaveLength(0);
+  });
+});
+
+// --- No sense of humour (issue #178) ---------------------------------------
+
+describe('the switch "I have no sense of humour"', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const row = (root) => byClass(root, 'humour')[0];
+  const switchOf = (root) => byClass(row(root), 'switch')[0];
+
+  it('is the last setting of Page, off from the start', () => {
+    const page = draw(config()).children[4];
+    expect(page.children.at(-2)).toBe(row(page));
+    expect(page.children.at(-1).className).toBe('answer');
+    expect(row(page).textContent).toContain('I have no sense of humour');
+    expect(row(page).textContent).toContain('Plain words only, and no dead birds.');
+    expect(switchOf(page).attributes['aria-checked']).toBe('false');
+    expect(byClass(page, 'joke')).toHaveLength(0);
+    expect(row(page).children[0].attributes).toMatchObject({ class: 'joke', 'data-state': 'open' });
+    const humour = vi.fn();
+    switchOf(draw(config(), {}, { humour })).fire('click');
+    expect(humour).toHaveBeenCalledWith(true);
+    const on = draw(config({ no_humor: true }));
+    expect(switchOf(on).attributes['aria-checked']).toBe('true');
+    expect(row(on).children[0].attributes['data-state']).toBe('locked');
+  });
+
+  it('has the sheet of repo-standard', () => {
+    const source = readFileSync(new URL('fixtures/joke.svg', import.meta.url), 'utf8');
+    expect([...source.matchAll(/ d="([^"]+)"/g)].map((match) => match[1])).toEqual(JOKE_PATHS.map(([, d]) => d));
+  });
+
+  async function element(callWS, { less = false } = {}) {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('matchMedia', () => ({ matches: less }));
+    const node = new CunningPlanSettings();
+    node.attachShadow = () => (node.shadow = fakeNode('#shadow'));
+    node.onChanged = vi.fn();
+    node.hass = { ...hass(), callWS };
+    node.config = config();
+    node.connectedCallback();
+    return node;
+  }
+
+  it('saves at once, laughs, then locks the joke away', async () => {
+    const callWS = vi.fn(async () => ({ ...config().settings, no_humor: true }));
+    const node = await element(callWS);
+    switchOf(node.shadow).fire('click');
+    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/settings/save', no_humor: true });
+    expect(switchOf(node.shadow).attributes['aria-checked']).toBe('true');
+    const sheet = row(node.shadow).children[0];
+    expect(sheet.attributes['data-state']).toBe('laughing');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(node.onChanged).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(row(node.shadow).children[0]).toBe(sheet);
+    expect(sheet.attributes['data-state']).toBe('locked');
+    expect(node.shadow.textContent).toContain('The funniest joke in the world is locked away.');
+
+    callWS.mockResolvedValue({ ...config().settings, no_humor: false });
+    switchOf(node.shadow).fire('click');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sheet.attributes['data-state']).toBe('open');
+    expect(node.shadow.textContent).toContain('read one word at a time');
+    node.disconnectedCallback();
+  });
+
+  it('does not laugh for whoever wants less motion', async () => {
+    const node = await element(vi.fn(async () => ({ ...config().settings, no_humor: true })), { less: true });
+    switchOf(node.shadow).fire('click');
+    expect(row(node.shadow).children[0].attributes['data-state']).toBe('open');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(row(node.shadow).children[0].attributes['data-state']).toBe('locked');
+    node.disconnectedCallback();
+  });
+
+  it('goes back with a plain sentence when saving fails', async () => {
+    const node = await element(vi.fn(async () => Promise.reject({ code: 'unknown_error', message: 'No.' })));
+    switchOf(node.shadow).fire('click');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(switchOf(node.shadow).attributes['aria-checked']).toBe('false');
+    expect(row(node.shadow).children[0].attributes['data-state']).toBe('open');
+    expect(node.shadow.textContent).toContain('Not saved: No.');
+    node.disconnectedCallback();
   });
 });

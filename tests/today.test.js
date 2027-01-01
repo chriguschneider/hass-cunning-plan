@@ -259,7 +259,7 @@ describe('status field', () => {
     expect(model(tomorrow.slice(0, 1), { now: evening }).status.detail).toBe('Tomorrow: 1 event');
     expect(model([], { now: evening }).status).toEqual({
       kind: 'ok',
-      title: 'Nothing more today',
+      title: 'No events today',
       detail: 'Tomorrow: nothing planned',
     });
   });
@@ -355,7 +355,7 @@ describe('texts', () => {
     const one = model(day().filter((event) => event.summary === 'Football'), { language: 'de' });
     expect(one.status.title).toBe('Heute noch 1 Termin');
     const none = model([], { language: 'de', now: new Date('2027-01-13T20:00:00Z') });
-    expect(none.status).toEqual({ kind: 'ok', title: 'Heute nichts mehr', detail: 'Morgen: nichts geplant' });
+    expect(none.status).toEqual({ kind: 'ok', title: 'Heute keine Termine', detail: 'Morgen: nichts geplant' });
     const problem = model(day(), { language: 'de', errors: ['calendar.sam'] });
     expect(problem.status.title).toBe('Ein Kalender kann nicht gelesen werden');
     expect(render(m).textContent).toContain('Morgen');
@@ -909,8 +909,15 @@ describe('Needs you, element', () => {
       service_data: { uid: 'u1', time: '2027-01-12T12:15:00.000Z' },
       target: { entity_id: 'calendar.sam' },
     });
-    expect(byClass(element.shadow, 'needs')).toHaveLength(0);
+    expect(byClass(element.shadow, 'need')).toHaveLength(0);
+    expect(byClass(element.shadow, 'needs')[0].textContent).toContain('All answered');
     expect(counts).toEqual([1, 0]);
+    // Until the tab is left; no expression before the page says so.
+    expect(byClass(element.shadow, 'quip')).toHaveLength(0);
+    element.quips = true;
+    expect(byClass(byClass(element.shadow, 'needs')[0], 'quip')[0].textContent).toContain('A plan that came together');
+    element.leave();
+    expect(byClass(element.shadow, 'needs')).toHaveLength(0);
     element.disconnectedCallback();
   });
 
@@ -949,5 +956,103 @@ describe('Needs you, element', () => {
     expect(byClass(element.shadow, 'need')).toHaveLength(1);
     expect(element.needsCount).toBe(1);
     element.disconnectedCallback();
+  });
+});
+
+// --- Expressions (issue #178) ----------------------------------------------
+
+describe('expressions', () => {
+  function quipped(events, { quips = true, language = 'en', ...options } = {}) {
+    return todayModel({
+      entities: ENTITIES,
+      events,
+      calendars: CALENDARS,
+      types: NEEDS_TYPES,
+      hass: hass({ language }),
+      now: NOW,
+      errors: options.errors ?? [],
+      quips,
+      answeredOne: options.answeredOne,
+    });
+  }
+  const at = (entity, summary, start, end, extra) =>
+    timed(entity, summary, `2027-01-13T${start}`, `2027-01-13T${end}`, extra);
+  const shown = (m) => byClass(render(m), 'quip').map((node) => node.textContent);
+
+  it('says "A cunning plan" beside the events still to come', () => {
+    const events = [at('calendar.mia', 'Football', '16:00', '17:00')];
+    const m = quipped(events);
+    expect(m.status).toMatchObject({ title: '1 more event today', quip: 'A cunning plan' });
+    expect(shown(m)).toEqual(['\u00b7 A cunning plan']);
+    expect(render(m).textContent).toContain('1 more event today');
+    expect(quipped(events, { language: 'de' }).status.quip).toBe('Ein schlauer Plan');
+  });
+
+  it('says "Hakuna Matata" on a day without events besides daily routine', () => {
+    const empty = quipped([]);
+    expect(empty.status).toMatchObject({ title: 'No events today', quip: 'Hakuna Matata' });
+    const routine = [at('calendar.sam', 'School', '16:00', '17:00', { event_type: 'school' })];
+    expect(quipped(routine).status).toMatchObject({ title: 'No events today', quip: 'Hakuna Matata' });
+    // Over, or all day: there was something today.
+    const over = quipped([at('calendar.mia', 'Football', '09:00', '10:00')]);
+    expect(over.status.title).toBe('Nothing more today');
+    expect(over.status.quip).toBeUndefined();
+    const whole = quipped([allDay('calendar.family', 'Visit', '2027-01-13', '2027-01-14')]);
+    expect(whole.status.title).toBe('Nothing more today');
+    // A skipped event does not take place.
+    const off = quipped([at('calendar.mia', 'Football', '16:00', '17:00', { progress: 'skipped' })]);
+    expect(off.status.title).toBe('No events today');
+  });
+
+  it('has no "cunning plan" when two events of one person overlap', () => {
+    const pair = (a, b) => quipped([a, b]).status.quip;
+    const football = at('calendar.mia', 'Football', '16:00', '17:00');
+    expect(pair(football, at('calendar.mia', 'Piano', '16:59', '17:30'))).toBeUndefined();
+    // Two calendars of one person.
+    expect(
+      pair(at('calendar.alex_school', 'Choir', '16:00', '17:00'), at('calendar.alex_sport', 'Judo', '16:30', '17:30')),
+    ).toBeUndefined();
+    // Not counted: one after the other, another person, no person, all-day,
+    // skipped, done, daily routine, over already, and shown as one.
+    const fine = [
+      at('calendar.mia', 'Piano', '17:00', '18:00'),
+      at('calendar.sam', 'Piano', '16:00', '17:00'),
+      allDay('calendar.mia', 'Visit', '2027-01-13', '2027-01-14'),
+      at('calendar.mia', 'Piano', '16:00', '17:00', { progress: 'skipped' }),
+      at('calendar.mia', 'Piano', '16:00', '17:00', { progress: 'done' }),
+      at('calendar.mia', 'School', '16:00', '17:00', { event_type: 'school' }),
+      at('calendar.sam', 'Football', '16:00', '17:00'),
+    ];
+    for (const other of fine) expect(pair(football, other)).toBe('A cunning plan');
+    expect(
+      quipped([
+        at('calendar.family', 'A', '16:00', '17:00'),
+        at('calendar.family', 'B', '16:00', '17:00'),
+        at('calendar.mia', 'Over', '09:00', '10:00'),
+        at('calendar.mia', 'Over too', '09:00', '10:00'),
+        football,
+      ]).status.quip,
+    ).toBe('A cunning plan');
+  });
+
+  it('has none for a problem, with the switch on or by itself', () => {
+    const events = [at('calendar.mia', 'Football', '16:00', '17:00')];
+    expect(quipped(events, { errors: ['calendar.sam'] }).status.quip).toBeUndefined();
+    expect(shown(quipped(events, { quips: false }))).toEqual([]);
+    expect(shown(quipped([], { quips: false }))).toEqual([]);
+    expect(quipped([], { quips: false }).status.title).toBe('No events today');
+    expect(shown(quipped([], { quips: false, answeredOne: true }))).toEqual([]);
+  });
+
+  it('keeps "Needs you" with "All answered" once the last row was answered here', () => {
+    const m = quipped([], { answeredOne: true });
+    const box = byClass(render(m), 'needs')[0];
+    expect(box.textContent).toContain('All answered');
+    expect(byClass(box, 'quip')[0].textContent).toContain('A plan that came together');
+    expect(byClass(box, 'count')).toHaveLength(0);
+    expect(quipped([], { answeredOne: true, language: 'de' }).ctx.quips).toBe(true);
+    expect(byClass(render(quipped([])), 'needs')).toHaveLength(0);
+    // Not while a calendar cannot be read: rows may be missing.
+    expect(byClass(render(quipped([], { answeredOne: true, errors: ['calendar.sam'] })), 'needs')).toHaveLength(0);
   });
 });
