@@ -181,6 +181,12 @@ import {
   eventDetails,
   eventTargets,
   failureText,
+  FOREIGN_DELETE,
+  callErrorText,
+  callMessage,
+  deletePrompt,
+  deleteTargets,
+  foreignDeletable,
   findOpened,
   fixedTimesNote,
   linkOffers,
@@ -6396,5 +6402,120 @@ describe('CalendarWatch', () => {
       expect(connection.subs).toHaveLength(2);
       card.disconnectedCallback();
     });
+  });
+});
+
+describe('foreign calendars: delete (#128)', () => {
+  const FOREIGN = { [GOOGLE]: { name: 'Family', control: true } };
+  const hassWith = (features) => ({
+    ...PEOPLE_HASS,
+    states: {
+      ...PEOPLE_HASS.states,
+      [GOOGLE]: { state: 'off', attributes: { friendly_name: 'Family', supported_features: features } },
+    },
+  });
+  const ctxOf = (extra = {}) => ({
+    ...EN,
+    now: at('2027-01-12T08:30:00Z'),
+    today: '2027-01-12',
+    types: TYPES,
+    hass: hassWith(3),
+    calendars: OURS,
+    foreign: FOREIGN,
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+    views: [...VIEWS],
+    ...extra,
+  });
+  const plain = { event_type: undefined, progress: undefined };
+  const dance = (raw = {}) =>
+    on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Dance class', ...plain, ...raw });
+  const alexDance = () => on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Dance class' });
+  const opened = (events, extra = {}) => {
+    const all = indexAll(events);
+    const block = mergeEvents(all, LOOKS).find((b) => b.members.includes(all[0]));
+    const ctx = ctxOf({ all, ...extra });
+    return { all, block, ctx, details: eventDetails(block, ctx) };
+  };
+
+  it('offers Delete by the right and the support of the entity', () => {
+    const [event] = indexAll([dance()]);
+    expect(foreignDeletable(event, ctxOf())).toBe(true);
+    expect(foreignDeletable(event, ctxOf({ hass: hassWith(1) }))).toBe(false);
+    expect(foreignDeletable(event, ctxOf({ hass: hassWith(undefined) }))).toBe(false);
+    expect(foreignDeletable(event, ctxOf({ foreign: { [GOOGLE]: { control: false } } }))).toBe(false);
+    expect(foreignDeletable({ ...event, uid: undefined }, ctxOf())).toBe(false);
+    expect(opened([dance()]).details.actions).toEqual({ buttons: ['delete'], menu: [] });
+    expect(opened([dance()], { hass: hassWith(1) }).details.actions).toEqual({ buttons: [], menu: [] });
+    expect(opened([dance()], { foreign: {} }).details.actions.buttons).toEqual([]);
+  });
+
+  it('asks first and names the calendar, for one event and for a series', () => {
+    const { block, ctx } = opened([dance()]);
+    const targets = deleteTargets(block, ctx);
+    const picked = new Set([GOOGLE]);
+    expect(deletePrompt(block, targets, picked, false, ctx).text).toBe('Delete "Dance class" from calendar "Family"?');
+    expect(deletePrompt(block, targets, picked, true, ctx).text).toBe(
+      'Delete "Dance class" from calendar "Family"? This event repeats. Delete which ones?',
+    );
+  });
+
+  it('sends calendar/event/delete with uid, recurrence_id as it came, and the range', () => {
+    const [event] = indexAll([dance({ uid: 'g-9' })]);
+    Object.assign(event, { uid: 'g-9', recurrenceId: '20270112T140000Z' });
+    const foreign = new Set([GOOGLE]);
+    const sent = (scope) => actionCalls('delete', [event], { scope, foreign }).map(callMessage);
+    const base = { type: FOREIGN_DELETE, entity_id: GOOGLE, uid: 'g-9' };
+    expect(FOREIGN_DELETE).toBe('calendar/event/delete');
+    expect(sent('this')).toEqual([{ ...base, recurrence_id: '20270112T140000Z' }]);
+    expect(sent('future')).toEqual([{ ...base, recurrence_id: '20270112T140000Z', recurrence_range: 'THISANDFUTURE' }]);
+    expect(sent('all')).toEqual([base]);
+    // Ours still goes through the integration's action.
+    expect(actionCalls('delete', [event], { scope: 'all' })[0].service).toBe('delete_event');
+  });
+
+  it('lists the calendars of a merged event; a foreign row deletes only its own', () => {
+    const { block, ctx, details } = opened([alexDance(), dance()]);
+    const targets = deleteTargets(block, ctx);
+    expect(targets.map((m) => m.entity)).toEqual([ALEX, GOOGLE]);
+    expect(details.everyoneDelete).toBe(true);
+    const prompt = deletePrompt(block, targets, new Set([ALEX]), false, ctx);
+    expect(prompt.text).toBe('Delete "Dance class" from:');
+    expect(prompt.choices).toEqual([
+      { entity: ALEX, name: 'Alex', on: true },
+      { entity: GOOGLE, name: 'Family', on: false },
+    ]);
+    const both = deletePrompt(block, targets, new Set([ALEX, GOOGLE]), false, ctx);
+    expect(both.choices.map((c) => c.on)).toEqual([true, true]);
+    expect(details.rows.find((r) => r.entity === GOOGLE).actions).toEqual(['delete']);
+  });
+
+  it('says that the linked event of ours stays and is marked as skipped', () => {
+    const { all, block, ctx } = opened([dance({ uid: 'g-1' }), alexDance()]);
+    Object.assign(all[0], { uid: 'g-1' });
+    Object.assign(all[1], { source: { calendar: GOOGLE, uid: 'g-1', recurrence_id: null } });
+    const targets = deleteTargets(block, ctx).filter((m) => m.entity === GOOGLE);
+    expect(deletePrompt(block, targets, new Set([GOOGLE]), false, ctx).note).toBe(
+      'The linked event of Alex stays and is marked as skipped.',
+    );
+    // Deleting ours with it says nothing.
+    const both = deleteTargets(block, ctx);
+    expect(deletePrompt(block, both, new Set([ALEX, GOOGLE]), false, ctx).note).toBe('');
+  });
+
+  it('shows the message of a refusal, and its own text for unknown_error', () => {
+    const call = { entity: GOOGLE, service: FOREIGN_DELETE, data: { uid: 'g-1' } };
+    const ctx = ctxOf();
+    expect(failureText([{ call, error: { code: 'failed', message: 'Event not found' } }], 1, ctx)).toBe('Event not found');
+    expect(failureText([{ call, error: { code: 'unknown_error', message: 'Unknown error' } }], 1, ctx)).toBe(
+      'The calendar did not delete the event',
+    );
+    expect(callErrorText({ service: 'delete_event' }, { code: 'unknown_error', message: 'Unknown error' }, 'en')).toBe(
+      'Unknown error',
+    );
+    expect(failureText([{ call, error: { code: 'unknown_error' } }], 2, ctx)).toBe(
+      'Not changed in Family: The calendar did not delete the event',
+    );
   });
 });

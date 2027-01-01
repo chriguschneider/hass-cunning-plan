@@ -489,6 +489,17 @@ schliessen ihn. Von oben nach unten, was leer ist, fehlt:
   ("Bearbeiten für alle"): ein Aufruf pro Kalender, Starten und Beenden mit
   derselben Zeit. Scheitert ein Kalender, nennt die Karte ihn; die anderen
   bleiben erledigt.
+- **Löschen in einem fremden Kalender** (etwa Google): Ein geöffneter Termin
+  eines fremden Kalenders hat "Löschen", wenn du den Kalender steuern darfst
+  und er das Löschen unterstützt. Die Karte fragt zuerst und nennt den
+  Kalender; bei einer Serie wählst du nur diesen, diesen und alle folgenden
+  oder alle. Sie nutzt Home Assistants eigenes `calendar/event/delete`, und
+  nichts von uns wird dort geschrieben. Bei einem zusammengeführten Termin
+  listet "Löschen für alle" die Kalender, die fremden zuerst ausgeschaltet;
+  aus der Zeile einer Person geht nur dieser. Folgt ein Termin von uns dem
+  gelöschten, sagt die Karte, dass er bleibt und als übersprungen markiert
+  wird. Lehnt der Kalender ab, bleibt der Termin und die Karte zeigt dessen
+  Meldung; Google antwortet nur "Der Kalender hat den Termin nicht gelöscht".
 
 Ein mit einem fremden Kalender verknüpfter Termin zeigt seine Zeiten im
 Formular, aber sie kommen aus jenem Kalender und lassen sich in der Karte

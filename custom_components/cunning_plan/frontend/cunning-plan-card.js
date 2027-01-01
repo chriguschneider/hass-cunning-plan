@@ -119,6 +119,10 @@ export const TEXTS = {
     skip_reason: 'Reason (optional)',
     skip_confirm: 'Skip event',
     confirm_delete: 'Delete this event?',
+    delete_foreign: 'Delete "{title}" from calendar "{calendar}"?',
+    delete_from: 'Delete "{title}" from:',
+    delete_linked_note: 'The linked event of {people} stays and is marked as skipped.',
+    foreign_delete_failed: 'The calendar did not delete the event',
     scope_save: 'This event repeats. Change which ones?',
     scope_delete: 'This event repeats. Delete which ones?',
     scope_this: 'Only this one',
@@ -269,6 +273,10 @@ export const TEXTS = {
     skip_reason: 'Grund (optional)',
     skip_confirm: 'Termin überspringen',
     confirm_delete: 'Diesen Termin löschen?',
+    delete_foreign: '„{title}“ aus dem Kalender „{calendar}“ löschen?',
+    delete_from: '„{title}“ löschen aus:',
+    delete_linked_note: 'Der verknüpfte Termin von {people} bleibt und wird als übersprungen markiert.',
+    foreign_delete_failed: 'Der Kalender hat den Termin nicht gelöscht',
     scope_save: 'Dieser Termin wiederholt sich. Welche ändern?',
     scope_delete: 'Dieser Termin wiederholt sich. Welche löschen?',
     scope_this: 'Nur diesen',
@@ -2931,8 +2939,9 @@ export function actionTargets(action, targets, now, types) {
  * allow them: the first two stand as buttons, the rest behind "⋯". For a
  * skipped event Undo skip comes first.
  */
-export function detailActions(targets, now, types) {
-  if (!targets.length) return { buttons: [], menu: [] };
+export function detailActions(targets, now, types, foreignDelete = false) {
+  // Only foreign events to delete: Delete is all there is.
+  if (!targets.length) return { buttons: foreignDelete ? ['delete'] : [], menu: [] };
   const can = (action) => actionTargets(action, targets, now, types).length > 0;
   const progress = ['start', 'finish', 'skip'].filter(can);
   const undo = can('undo') ? ['undo'] : [];
@@ -2946,7 +2955,7 @@ export function detailActions(targets, now, types) {
  * the same `time` to each, so the events stay together; `data` and `scope`
  * are those of an edit or a deletion.
  */
-export function actionCalls(action, targets, { time, reason, data = {}, scope = null } = {}) {
+export function actionCalls(action, targets, { time, reason, data = {}, scope = null, foreign = null } = {}) {
   return targets.map((target) => {
     const one = { uid: target.uid };
     if (target.recurrenceId) one.recurrence_id = target.recurrenceId;
@@ -2961,7 +2970,12 @@ export function actionCalls(action, targets, { time, reason, data = {}, scope = 
       case 'undo':
         return { entity: target.entity, service: 'update_event', data: { ...one, progress: 'planned' } };
       case 'delete':
-        return { entity: target.entity, service: 'delete_event', data: withScope({}, target, scope) };
+        // `foreign`: the entities of other integrations, deleted by Home Assistant's command.
+        return {
+          entity: target.entity,
+          service: foreign?.has(target.entity) ? FOREIGN_DELETE : 'delete_event',
+          data: withScope({}, target, scope),
+        };
       default:
         return { entity: target.entity, service: 'update_event', data: withScope(data, target, scope) };
     }
@@ -3161,6 +3175,7 @@ export function eventDetails(event, ctx, state = {}) {
   }
 
   const targets = eventTargets(event, ctx);
+  const removable = deleteTargets(event, ctx);
   const rows = several
     ? members.map((member, i) => {
         const look = ctx.looks?.[member.entity] ?? {};
@@ -3179,7 +3194,7 @@ export function eventDetails(event, ctx, state = {}) {
             .filter(Boolean)
             .join(' · ');
           const own = lists[i].filter((entry) => entry.key === 'description');
-          openable = own.length > 0;
+          openable = own.length > 0 || (removable.includes(member) && !targets.includes(member));
           more = [{ value: summary }, ...own];
         } else {
           if (!member.allDay && plannedKey(member) !== plannedKey(event)) {
@@ -3192,7 +3207,9 @@ export function eventDetails(event, ctx, state = {}) {
         }
         const memberSkipped = member.progress === 'skipped';
         const mine = targets.includes(member);
-        const actions = mine ? (memberSkipped ? ['edit', 'undo'] : ['edit']) : [];
+        let actions = [];
+        if (mine) actions = memberSkipped ? ['edit', 'undo'] : ['edit'];
+        else if (removable.includes(member)) actions = ['delete'];
         return {
           entity: member.entity,
           name: look.name || calendarName(member.entity, ctx),
@@ -3229,8 +3246,9 @@ export function eventDetails(event, ctx, state = {}) {
     rows,
     links: linksOf(typedMembers, ctx, several).map((link) => (readOnly ? { ...link, call: null } : link)),
     offers: readOnly ? [] : linkOffers(event, ctx),
-    actions: detailActions(targets, ctx.now, ctx.types),
+    actions: detailActions(targets, ctx.now, ctx.types, removable.length > 0),
     everyone: targets.length > 1,
+    everyoneDelete: removable.length > 1,
   };
 }
 
@@ -3423,7 +3441,8 @@ export function renderDetails(doc, model, ctx) {
   const { buttons, menu } = model.actions;
   if (buttons.length) {
     const bar = el(doc, 'div', 'details-actions');
-    for (const action of buttons) bar.appendChild(actionButton(doc, action, actionLabel(action, lang, model.everyone), 'all'));
+    const every = (action) => (action === 'delete' ? (model.everyoneDelete ?? model.everyone) : model.everyone);
+    for (const action of buttons) bar.appendChild(actionButton(doc, action, actionLabel(action, lang, every(action)), 'all'));
     if (menu.length) {
       const toggle = el(doc, 'button', 'details-action details-more', '⋯');
       toggle.setAttribute('type', 'button');
@@ -3441,7 +3460,7 @@ export function renderDetails(doc, model, ctx) {
       list.setAttribute('id', DETAILS_MENU_ID);
       list.hidden = !model.menuOpen;
       if (model.menuOpen) {
-        for (const action of menu) list.appendChild(actionButton(doc, action, actionLabel(action, lang, model.everyone), 'all'));
+        for (const action of menu) list.appendChild(actionButton(doc, action, actionLabel(action, lang, every(action)), 'all'));
       }
       box.appendChild(list);
     }
@@ -3466,12 +3485,22 @@ function walkNodes(node) {
  */
 export function failureText(failed, total, ctx) {
   if (!failed.length) return '';
-  if (total === 1) return errorText(failed[0].error, ctx.lang);
+  if (total === 1) return callErrorText(failed[0].call, failed[0].error, ctx.lang);
   return failed
     .map(({ call, error }) =>
-      t(ctx.lang, 'failed_in', { calendar: calendarName(call.entity, ctx), error: errorText(error, ctx.lang) }),
+      t(ctx.lang, 'failed_in', { calendar: calendarName(call.entity, ctx), error: callErrorText(call, error, ctx.lang) }),
     )
     .join('\n');
+}
+
+/**
+ * The text of a failed call. When Google refuses a deletion Home Assistant
+ * answers only `unknown_error` (docs/upstream.md), which says nothing.
+ */
+export function callErrorText(call, error, lang) {
+  const code = error?.code ?? error?.error?.code;
+  if (call?.service === FOREIGN_DELETE && code === 'unknown_error') return t(lang, 'foreign_delete_failed');
+  return errorText(error, lang);
 }
 
 /** What finds an opened event again after a reload, when indexes change. */
@@ -4666,6 +4695,78 @@ export function writableForeign(entities, ctx) {
 }
 
 const FEATURE_CREATE_EVENT = 1;
+const FEATURE_DELETE_EVENT = 2;
+// Home Assistant's own command to delete from a foreign calendar (ADR-0011).
+export const FOREIGN_DELETE = 'calendar/event/delete';
+
+/**
+ * Whether the user may delete this event of a foreign calendar: it has a
+ * `uid`, the user may control the calendar and the entity supports deleting
+ * (`supported_features` bit 2, CalendarEntityFeature.DELETE_EVENT).
+ */
+export function foreignDeletable(member, ctx) {
+  return Boolean(
+    member?.uid &&
+      !isOwnCalendar(member.entity, ctx) &&
+      ctx.foreign?.[member.entity]?.control === true &&
+      (Number(ctx.hass?.states?.[member.entity]?.attributes?.supported_features) & FEATURE_DELETE_EVENT) !== 0,
+  );
+}
+
+/** The members of a shown event Delete may act on: ours that we may change, and deletable foreign ones. */
+export function deleteTargets(event, ctx) {
+  const own = eventTargets(event, ctx);
+  return membersOf(event).filter((member) => own.includes(member) || foreignDeletable(member, ctx));
+}
+
+/** The websocket message of a call; a foreign deletion is Home Assistant's own command. */
+export function callMessage(call) {
+  if (call.service === FOREIGN_DELETE) return { type: FOREIGN_DELETE, entity_id: call.entity, ...call.data };
+  return serviceMessage(call.service, call.entity, call.data);
+}
+
+/**
+ * What the delete dialog says for `targets`, of which `picked` (a Set of
+ * entities) are deleted. One foreign calendar names itself; a merged event
+ * lists its calendars as `choices`, foreign ones off at first. `note` says
+ * that a linked event of ours stays, for the foreign events that go.
+ */
+export function deletePrompt(event, targets, picked, scoping, ctx) {
+  const foreign = targets.filter((target) => !isOwnCalendar(target.entity, ctx));
+  const title = event.summary ?? '';
+  const scope = scoping ? ` ${t(ctx.lang, 'scope_delete')}` : '';
+  const result = { text: t(ctx.lang, scoping ? 'scope_delete' : 'confirm_delete'), choices: [], note: '' };
+  if (!foreign.length) return result;
+  if (targets.length > 1) {
+    result.text = t(ctx.lang, 'delete_from', { title }) + scope;
+    result.choices = targets.map((target) => ({
+      entity: target.entity,
+      name: calendarName(target.entity, ctx),
+      on: picked.has(target.entity),
+    }));
+  } else {
+    result.text = t(ctx.lang, 'delete_foreign', { title, calendar: calendarName(foreign[0].entity, ctx) }) + scope;
+  }
+  const going = targets.filter((target) => picked.has(target.entity));
+  const all = [...(ctx.all ?? []).flatMap(membersOf), ...targets];
+  const followers = new Set();
+  for (const member of going) {
+    if (isOwnCalendar(member.entity, ctx)) continue;
+    for (const other of all) {
+      if (
+        other.source &&
+        other.source.calendar === member.entity &&
+        other.source.uid === member.uid &&
+        (other.source.recurrence_id == null || other.source.recurrence_id === member.recurrenceId) &&
+        !going.some((gone) => gone.entity === other.entity && gone.uid === other.uid)
+      ) {
+        followers.add(calendarName(other.entity, ctx));
+      }
+    }
+  }
+  if (followers.size) result.note = t(ctx.lang, 'delete_linked_note', { people: [...followers].join(', ') });
+  return result;
+}
 
 /** Keys of the types every chosen calendar of ours allows, and the card shows (`ctx.only`). */
 export function commonTypes(allChosen, ctx) {
@@ -6690,9 +6791,24 @@ export class CunningPlanCard extends Base {
    */
   async _openDialog(event, { targets = event ? [event] : [], mode = 'edit' } = {}) {
     const calendars = this._controllable();
-    if (!calendars.length || this._edit) return;
-    if (event && !targets.every((target) => canControl(this._calendars, target.entity))) return;
+    const removing = mode === 'delete';
+    // Deleting also reaches foreign calendars, which need no calendar of ours.
+    const foreignCtx = { calendars: this._calendars, foreign: this._foreign ?? {}, hass: this._hass };
+    if ((!calendars.length && !removing) || this._edit) return;
+    if (
+      event &&
+      !targets.every(
+        (target) => canControl(this._calendars, target.entity) || (removing && foreignDeletable(target, foreignCtx)),
+      )
+    ) {
+      return;
+    }
     const ctx = this._editContext();
+    const foreign = new Set(targets.filter((target) => !isOwnCalendar(target.entity, ctx)).map((t) => t.entity));
+    // Of a merged event the foreign calendars are off at first.
+    const picked = new Set(
+      targets.length > 1 ? targets.filter((t) => !foreign.has(t.entity)).map((t) => t.entity) : targets.map((t) => t.entity),
+    );
     // Week, day and month preset a new event to the day shown (the chosen
     // one in the month), if not today.
     const today = this._today();
@@ -6712,6 +6828,8 @@ export class CunningPlanCard extends Base {
       error: '',
       busy: false,
       reason: '',
+      foreign,
+      picked,
     };
     // The delete question needs no form.
     if (mode !== 'delete' && !globalThis.customElements?.get('ha-form')) {
@@ -6801,6 +6919,7 @@ export class CunningPlanCard extends Base {
       dialog.open = true;
     }
     let heading = t(lang, edit.event ? 'edit_event' : 'new_event');
+    if (edit.start === 'delete' && edit.foreign?.size) heading = t(lang, 'delete');
     if (edit.targets.length > 1) heading = t(lang, 'for_everyone', { action: heading });
     for (const [name, value] of Object.entries(dialogTitle(heading))) this._dialog[name] = value;
     for (const [name, value] of Object.entries(dialogTitleAttributes(heading))) {
@@ -6876,25 +6995,25 @@ export class CunningPlanCard extends Base {
       );
     } else if (edit.mode === 'scope') {
       const pending = edit.pending;
-      extra.push(el(document, 'div', 'message', t(lang, pending.kind === 'delete' ? 'scope_delete' : 'scope_save')));
+      if (pending.kind === 'delete') extra.push(...this._deleteNodes(ctx, true));
+      else extra.push(el(document, 'div', 'message', t(lang, 'scope_save')));
       const choices = el(document, 'div', 'scopes');
       for (const scope of pending.scopes) {
-        choices.appendChild(
-          this._button(t(lang, `scope_${scope}`), () => this._applyScope(scope), {
-            danger: pending.kind === 'delete',
-          }),
-        );
+        const button = this._button(t(lang, `scope_${scope}`), () => this._applyScope(scope), {
+          danger: pending.kind === 'delete',
+        });
+        if (pending.kind === 'delete' && !edit.picked.size) button.setAttribute('disabled', '');
+        choices.appendChild(button);
       }
       extra.push(choices);
       right.appendChild(this._button(t(lang, 'back'), () => this._back(), { plain: true }));
     } else if (edit.mode === 'confirm') {
-      extra.push(el(document, 'div', 'message', t(lang, 'confirm_delete')));
-      right.append(
-        this._button(t(lang, 'back'), () => this._back(), { plain: true }),
-        this._button(t(lang, 'delete'), () => this._callTargets(actionCalls('delete', edit.targets)), {
-          danger: true,
-        }),
+      extra.push(...this._deleteNodes(ctx, false));
+      const gone = this._deleteButton(() =>
+        this._callTargets(this._deleteCalls(null)),
       );
+      if (!edit.picked.size) gone.setAttribute('disabled', '');
+      right.append(this._button(t(lang, 'back'), () => this._back(), { plain: true }), gone);
     }
     buttons.push(left, right);
     this._dialogExtra.replaceChildren(...extra);
@@ -6934,9 +7053,51 @@ export class CunningPlanCard extends Base {
     this._callTargets(actionCalls('update', edit.targets, { data: change.data }));
   }
 
+  _deleteButton(onClick) {
+    return this._button(t(displayContext(this._hass).lang, 'delete'), onClick, { danger: true });
+  }
+
+  /** The calls that delete the picked calendars' events; `scope` for a series. */
+  _deleteCalls(scope) {
+    const edit = this._edit;
+    const picked = edit.targets.filter((target) => edit.picked.has(target.entity));
+    return actionCalls('delete', picked, { scope, foreign: edit.foreign });
+  }
+
+  /** The question of a deletion: the text, a list of calendars for a merged event, the note of a linked one. */
+  _deleteNodes(ctx, scoping) {
+    const edit = this._edit;
+    const prompt = deletePrompt(edit.event, edit.targets, edit.picked, scoping, {
+      ...ctx,
+      looks: this._looks,
+      all: this._visible ?? [],
+    });
+    const nodes = [el(document, 'div', 'message', prompt.text)];
+    if (prompt.choices.length) {
+      const list = el(document, 'div', 'delete-choices');
+      for (const choice of prompt.choices) {
+        const row = el(document, 'label', 'delete-choice');
+        const box = document.createElement('input');
+        box.setAttribute('type', 'checkbox');
+        box.checked = choice.on;
+        if (edit.busy) box.setAttribute('disabled', '');
+        box.addEventListener('change', () => {
+          if (box.checked) edit.picked.add(choice.entity);
+          else edit.picked.delete(choice.entity);
+          this._renderDialog();
+        });
+        row.append(box, el(document, 'span', '', choice.name));
+        list.appendChild(row);
+      }
+      nodes.push(list);
+    }
+    if (prompt.note) nodes.push(el(document, 'div', 'message', prompt.note));
+    return nodes;
+  }
+
   _delete() {
     const edit = this._edit;
-    const scopes = scopeChoices(edit.event);
+    const scopes = scopeChoices(edit.targets.find((target) => target.recurrenceId) ?? edit.event);
     if (scopes.length) {
       edit.pending = { kind: 'delete', data: {}, scopes };
       this._setMode('scope');
@@ -6947,8 +7108,11 @@ export class CunningPlanCard extends Base {
 
   _applyScope(scope) {
     const { pending, targets } = this._edit;
-    const action = pending.kind === 'delete' ? 'delete' : 'update';
-    this._callTargets(actionCalls(action, targets, { data: pending.data, scope }));
+    if (pending.kind === 'delete') {
+      this._callTargets(this._deleteCalls(scope));
+      return;
+    }
+    this._callTargets(actionCalls('update', targets, { data: pending.data, scope }));
   }
 
   _lifecycle(action, confirmed = false) {
@@ -6970,7 +7134,13 @@ export class CunningPlanCard extends Base {
     edit.busy = true;
     edit.error = '';
     this._renderDialog();
+    const before = edit.mode;
     const failed = await this._runCalls(calls);
+    if (calls.some((call) => call.service === FOREIGN_DELETE)) {
+      // A foreign calendar may report the deletion late: one more reload after a while.
+      clearTimeout(this._lateLoad);
+      this._lateLoad = setTimeout(() => this._load(), FOREIGN_RELOAD_MS);
+    }
     if (this._edit !== edit) return;
     if (!failed.length) {
       this._closeDialog();
@@ -6978,12 +7148,15 @@ export class CunningPlanCard extends Base {
     }
     // The input stays; only the question for a series or a deletion goes.
     edit.busy = false;
-    if (edit.mode !== 'skip') edit.mode = 'edit';
-    edit.error = this._failureText(failed, calls.length);
     if (edit.event) {
       const left = edit.targets.filter((target) => failed.some((f) => f.call.entity === target.entity));
       if (left.length) edit.targets = left;
+      edit.picked = new Set([...edit.picked].filter((entity) => edit.targets.some((target) => target.entity === entity)));
     }
+    // A deletion that nobody of ours needs goes back to its question, not to a form.
+    const foreignOnly = edit.start === 'delete' && edit.targets.every((target) => edit.foreign?.has(target.entity));
+    if (edit.mode !== 'skip') edit.mode = foreignOnly ? before : 'edit';
+    edit.error = this._failureText(failed, calls.length);
     this._renderDialog();
   }
 
@@ -6992,7 +7165,7 @@ export class CunningPlanCard extends Base {
     const failed = [];
     for (const call of calls) {
       try {
-        await this._hass.callWS(serviceMessage(call.service, call.entity, call.data));
+        await this._hass.callWS(callMessage(call));
       } catch (error) {
         failed.push({ call, error });
       }
@@ -7551,8 +7724,9 @@ export class CunningPlanCard extends Base {
   _detailsAction(action, who) {
     const opened = this._opened;
     if (!opened?.block) return;
-    const all = eventTargets(opened.block, { looks: this._looks, calendars: this._calendars });
-    const targets = who === 'all' ? all : all.filter((member) => member.entity === who);
+    const ctx = { looks: this._looks, calendars: this._calendars, foreign: this._foreign ?? {}, hass: this._hass };
+    const pool = action === 'delete' ? deleteTargets(opened.block, ctx) : eventTargets(opened.block, ctx);
+    const targets = who === 'all' ? pool : pool.filter((member) => member.entity === who);
     if (!targets.length) return;
     opened.menuOpen = false;
     const now = new Date();
@@ -7825,6 +7999,7 @@ export class CunningPlanCard extends Base {
       hass: this._hass,
       types: this._types ?? {},
       calendars: this._calendars ?? {},
+      foreign: this._foreign ?? {},
       showCalendar: this._config.entities.length > 1,
       colorBy: this._config.color_by,
     };
