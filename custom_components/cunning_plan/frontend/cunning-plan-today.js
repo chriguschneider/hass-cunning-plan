@@ -535,7 +535,9 @@ function renderNext(doc, tile, model, open, className) {
 
 function renderRow(doc, tile, model, open) {
   const view = tile.nowView;
-  const target = view ? openTarget(tile.now.member, model.ctx.today) : null;
+  // The row opens the event on now, else the next one.
+  const member = tile.now?.member ?? tile.next?.member;
+  const target = member ? openTarget(member, model.ctx.today) : null;
   const row = target ? tapTarget(doc, 'button', 'row', target, open) : el(doc, 'div', 'row');
   setColor(row, tile.color);
   const words = el(doc, 'span', 'row-words');
