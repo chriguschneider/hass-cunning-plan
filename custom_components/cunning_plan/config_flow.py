@@ -65,6 +65,7 @@ from .const import (
 )
 from .definitions import (
     ERROR_FIELD_KEY_CHANGED,
+    calendar_data,
     event_type_data,
     field_key_changed,
     hex_to_rgb,
@@ -480,22 +481,12 @@ def _calendar_data(
     user_input: Mapping[str, Any],
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Turn the form into subentry data, or errors."""
-    types = list(dict.fromkeys(user_input.get(CONF_TYPES) or []))
-    default = user_input.get(CONF_DEFAULT_TYPE) or None
-    # An empty list allows every type, so any default is allowed then.
-    if default and types and default not in types:
-        return {}, {CONF_DEFAULT_TYPE: "default_type_not_allowed"}
-    data: dict[str, Any] = {CONF_NAME: user_input[CONF_NAME].strip(), CONF_TYPES: types}
-    if default:
-        data[CONF_DEFAULT_TYPE] = default
+    values = dict(user_input)
     # A cleared field is absent from the input and so from the data.
-    if person := user_input.get(CONF_PERSON):
-        data[CONF_PERSON] = person
-    if (color := user_input.get(CONF_COLOR)) is not None:
-        data[CONF_COLOR] = rgb_to_hex(color)
-    if icon := user_input.get(CONF_ICON):
-        data[CONF_ICON] = icon
-    return data, {}
+    if (color := values.get(CONF_COLOR)) is not None:
+        values[CONF_COLOR] = rgb_to_hex(color)
+    data, error = calendar_data(values)
+    return data, ({CONF_DEFAULT_TYPE: error} if error else {})
 
 
 def _calendar_form_values(data: Mapping[str, Any]) -> dict[str, Any]:

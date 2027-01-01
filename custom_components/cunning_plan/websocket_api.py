@@ -2,7 +2,8 @@
 
 ``cunning_plan/config`` reads types, calendars and the page's settings;
 ``cunning_plan/settings/save`` writes the settings and
-``cunning_plan/type/save`` an event type, for those who may.
+``cunning_plan/type/save`` an event type and ``cunning_plan/calendar/save``
+one of our calendars, for those who may.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from .const import (
     CONF_CALENDARS,
     CONF_COLOR,
     CONF_DAILY_ROUTINE,
+    CONF_DEFAULT_TYPE,
     CONF_FIELDS,
     CONF_FIRST_TAB,
     CONF_ICON,
@@ -51,6 +53,7 @@ from .const import (
 )
 from .definitions import (
     ERROR_FIELD_KEY_CHANGED,
+    calendar_data,
     event_type_data,
     field_key_changed,
     unique_key,
@@ -61,10 +64,12 @@ WS_CONFIG = f"{DOMAIN}/config"
 WS_SETTINGS_SAVE = f"{DOMAIN}/settings/save"
 WS_SETTINGS_CALENDARS = f"{DOMAIN}/settings/calendars"
 WS_TYPE_SAVE = f"{DOMAIN}/type/save"
+WS_CALENDAR_SAVE = f"{DOMAIN}/calendar/save"
 
 # Error codes of cunning_plan/type/save, next to the dialogs' error keys.
 ERR_UNKNOWN_TYPE = "unknown_type"
 ERR_UNKNOWN_CALENDAR = "unknown_calendar"
+ERR_UNKNOWN_PERSON = "unknown_person"
 
 _COLOR = vol.All(str, vol.Match(r"^#[0-9a-fA-F]{6}$"))
 
@@ -78,6 +83,7 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings_save)
     websocket_api.async_register_command(hass, ws_settings_calendars)
     websocket_api.async_register_command(hass, ws_type_save)
+    websocket_api.async_register_command(hass, ws_calendar_save)
 
 
 def _choice(options: Mapping[str, Any], key: str, allowed: list[str]) -> str:
@@ -619,6 +625,142 @@ def _calendars_to_allow(
             return None
         result.setdefault(calendar.subentry_id, calendar)
     return list(result.values())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CALENDAR_SAVE,
+        # Only to change a calendar; without it a new, empty one is created.
+        vol.Optional("entity_id"): str,
+        vol.Optional(CONF_NAME): vol.All(str, vol.Strip, vol.Length(min=1)),
+        # An empty list allows every type.
+        vol.Optional(CONF_TYPES): vol.Any(None, [str]),
+        # None clears the value.
+        vol.Optional(CONF_DEFAULT_TYPE): vol.Any(None, str),
+        vol.Optional(CONF_PERSON): vol.Any(None, str),
+        vol.Optional(CONF_COLOR): vol.Any(None, _COLOR),
+        vol.Optional(CONF_ICON): vol.Any(None, str),
+    }
+)
+@callback
+def ws_calendar_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or change one of our calendars; answer with its subentry id.
+
+    The same checks as the dialog (``definitions.py``). A refused message
+    stores nothing. The file and the entity id belong to the subentry id, so
+    a new name changes neither. The entry reloads once, after the answer.
+    """
+    if (entry := _loaded_entry(hass)) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
+        )
+        return
+    user = connection.user
+    if not may_edit_settings(hass, entry, user):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
+        )
+        return
+
+    subentry: ConfigSubentry | None = None
+    values: dict[str, Any] = {}
+    if (entity_id := msg.get("entity_id")) is not None:
+        entity = hass.data.get(DATA_ENTITIES, {}).get(entity_id)
+        subentry = entry.subentries.get(entity.unique_id) if entity else None
+        # A calendar the user may not read is not even named.
+        if (
+            subentry is None
+            or subentry.subentry_type != SUBENTRY_CALENDAR
+            or not user.permissions.check_entity(entity_id, POLICY_READ)
+        ):
+            connection.send_error(
+                msg["id"], ERR_UNKNOWN_CALENDAR, f"Unknown calendar: {entity_id}"
+            )
+            return
+        if not user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            connection.send_error(
+                msg["id"],
+                websocket_api.ERR_UNAUTHORIZED,
+                f"Not allowed to change {entity_id}",
+            )
+            return
+        # What the message leaves out stays as it is.
+        values = dict(subentry.data)
+    elif CONF_NAME not in msg:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_INVALID_FORMAT, "A new calendar needs a name"
+        )
+        return
+    for key in (
+        CONF_NAME,
+        CONF_TYPES,
+        CONF_DEFAULT_TYPE,
+        CONF_PERSON,
+        CONF_COLOR,
+        CONF_ICON,
+    ):
+        if key in msg:
+            values[key] = msg[key]
+    data, error = calendar_data(values)
+    if error:
+        connection.send_error(msg["id"], error, f"Calendar refused: {error}")
+        return
+
+    known = {
+        sub.data.get(CONF_KEY)
+        for sub in entry.subentries.values()
+        if sub.subentry_type == SUBENTRY_EVENT_TYPE
+    }
+    # Only what this message sets is checked: a type deleted earlier stays
+    # in a calendar's list until someone changes it (ADR-0003).
+    for key in (CONF_TYPES, CONF_DEFAULT_TYPE):
+        for type_key in _as_list(msg.get(key)):
+            if type_key not in known:
+                connection.send_error(
+                    msg["id"], ERR_UNKNOWN_TYPE, f"Unknown type: {type_key}"
+                )
+                return
+    if (person := msg.get(CONF_PERSON)) and (
+        person.split(".", 1)[0] != "person" or hass.states.get(person) is None
+    ):
+        connection.send_error(
+            msg["id"], ERR_UNKNOWN_PERSON, f"Unknown person: {person}"
+        )
+        return
+
+    runtime = entry.runtime_data
+    held = runtime.reloading
+    runtime.reloading = True
+    try:
+        if subentry is None:
+            subentry = ConfigSubentry(
+                data=MappingProxyType(data),
+                subentry_type=SUBENTRY_CALENDAR,
+                title=data[CONF_NAME],
+                unique_id=None,
+            )
+            changed = hass.config_entries.async_add_subentry(entry, subentry)
+        else:
+            changed = hass.config_entries.async_update_subentry(
+                entry, subentry, title=data[CONF_NAME], data=data
+            )
+    finally:
+        runtime.reloading = held
+    connection.send_result(msg["id"], {"subentry_id": subentry.subentry_id})
+    if changed and not held:
+        runtime.reloading = True
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+def _as_list(value: Any) -> list[str]:
+    """A type key or a list of them as a list; None as empty."""
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
 
 
 def _type_config(key: str, data: Any) -> dict[str, Any]:
