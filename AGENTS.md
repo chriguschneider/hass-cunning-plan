@@ -297,8 +297,11 @@ is shipped.
   (`single_config_entry`).
 - **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
   `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
-  `tests/card.test.js`). The URL carries `?v=VERSION`, so browsers fetch the
-  new card after an update.
+  `tests/card.test.js`). The URL carries `?v=VERSION&h=HASH`, `HASH` being a
+  hash of the card file's content read once per HA run, so browsers fetch the
+  new card after an update, even one that kept the version. The page's
+  module URL has the same query, because the page imports the card beside
+  itself with its own query and must hit the dashboards' URL.
 - **Untrusted text.** The card writes states with `textContent`, never
   `innerHTML`.
 - **Changelog: say what the user must do.** Every changelog entry ends with

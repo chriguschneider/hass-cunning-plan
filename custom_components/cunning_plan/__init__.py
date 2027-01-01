@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -39,16 +40,17 @@ PLATFORMS: list[Platform] = [Platform.CALENDAR]
 
 CARD_FILENAME = "cunning-plan-card.js"
 CARD_URL_BASE = f"/{DOMAIN}/frontend"
-# The file is read from disk on every request; ?v= makes browsers fetch it
-# again after an update instead of running a cached old card.
-CARD_URL = f"{CARD_URL_BASE}/{CARD_FILENAME}?v={VERSION}"
+FRONTEND_DIR = Path(__file__).parent / "frontend"
 _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
+# The query of the card and the page, computed once per HA run like the
+# static path: a panel config that changed over a reload would no longer be
+# recognised as ours (_our_panel).
+_CARD_QUERY = f"{DOMAIN}_card_query"
 
 # The page in the sidebar (ADR-0010), served from the same folder as the card.
 PANEL_URL_PATH = DOMAIN
 PANEL_ELEMENT = "cunning-plan-panel"
 PANEL_FILENAME = "cunning-plan-panel.js"
-PANEL_MODULE_URL = f"{CARD_URL_BASE}/{PANEL_FILENAME}?v={VERSION}"
 # The own symbol (#139), defined by the icon set of ICONS_FILENAME. The
 # sidebar is drawn on every page before any panel module loads, so the set is
 # the one module besides the card that goes through add_extra_js_url.
@@ -112,7 +114,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) -> bool:
     """Set up Cunning Plan from a config entry."""
     await _async_register_card(hass)
-    entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
+    url = card_url(hass)
+    entry.async_on_unload(lambda: remove_extra_js_url(hass, url))
     await _async_sync_panel(hass, entry)
 
     entry.runtime_data = CunningPlanData(
@@ -165,6 +168,37 @@ async def async_remove_entry(
     await hass.async_add_executor_job(remove_all_files, hass)
 
 
+def card_hash(path: Path) -> str:
+    """A short hash of the card file's content; reads the disk, so not on the loop."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def card_query(digest: str) -> str:
+    """The query of the card's and the page's URL.
+
+    The files are read from disk on every request and served without cache
+    headers, so browsers may keep an old copy. ``v`` and ``h`` make them fetch
+    it again after an update, also when the card changed and the version not.
+    """
+    return f"?v={VERSION}&h={digest}"
+
+
+@callback
+def card_url(hass: HomeAssistant) -> str:
+    """The card's URL for this HA run, once ``_async_register_card`` ran."""
+    return f"{CARD_URL_BASE}/{CARD_FILENAME}{hass.data[_CARD_QUERY]}"
+
+
+@callback
+def panel_module_url(hass: HomeAssistant) -> str:
+    """The page's module URL, with the card's query.
+
+    The page imports the card beside itself with its own query, so both must
+    match or the browser loads the card a second time, perhaps an old copy.
+    """
+    return f"{CARD_URL_BASE}/{PANEL_FILENAME}{hass.data[_CARD_QUERY]}"
+
+
 async def _async_register_card(hass: HomeAssistant) -> None:
     """Serve frontend/ and load the card on every dashboard.
 
@@ -172,18 +206,23 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     the path is added once per HA run. The module URL is added on every setup
     and removed on every unload, so a reload neither loses nor doubles it.
     """
+    if _CARD_QUERY not in hass.data:
+        digest = await hass.async_add_executor_job(
+            card_hash, FRONTEND_DIR / CARD_FILENAME
+        )
+        hass.data[_CARD_QUERY] = card_query(digest)
     if not hass.data.get(_STATIC_PATH_REGISTERED):
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(
                     CARD_URL_BASE,
-                    str(Path(__file__).parent / "frontend"),
+                    str(FRONTEND_DIR),
                     cache_headers=False,
                 )
             ]
         )
         hass.data[_STATIC_PATH_REGISTERED] = True
-    add_extra_js_url(hass, CARD_URL)
+    add_extra_js_url(hass, card_url(hass))
 
 
 async def _async_update_listener(
@@ -220,7 +259,8 @@ def panel_title(options: Mapping[str, Any]) -> str:
     return PANEL_DEFAULT_TITLE
 
 
-def panel_config() -> dict[str, Any]:
+@callback
+def panel_config(hass: HomeAssistant) -> dict[str, Any]:
     """The panel's config, exactly as ``panel_custom`` builds it.
 
     Nothing in it changes in use: another config builds an open page anew
@@ -232,7 +272,7 @@ def panel_config() -> dict[str, Any]:
             "embed_iframe": False,
             "trust_external": False,
             "handle_safe_area": True,
-            "module_url": PANEL_MODULE_URL,
+            "module_url": panel_module_url(hass),
         }
     }
 
@@ -240,8 +280,11 @@ def panel_config() -> dict[str, Any]:
 @callback
 def _our_panel(hass: HomeAssistant) -> frontend.Panel | None:
     """The panel at our address, or None; a panel someone else put there is not ours."""
+    if _CARD_QUERY not in hass.data:
+        # No setup ran in this HA run, so nothing of ours was added.
+        return None
     panel = hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_URL_PATH)
-    if panel is None or panel.config != panel_config():
+    if panel is None or panel.config != panel_config(hass):
         return None
     return panel
 
@@ -270,7 +313,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 sidebar_title=title,
                 sidebar_icon=PANEL_ICON,
                 frontend_url_path=PANEL_URL_PATH,
-                config=panel_config(),
+                config=panel_config(hass),
                 require_admin=False,
                 update=True,
             )
@@ -291,7 +334,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
         webcomponent_name=PANEL_ELEMENT,
         sidebar_title=title,
         sidebar_icon=PANEL_ICON,
-        module_url=PANEL_MODULE_URL,
+        module_url=panel_module_url(hass),
         embed_iframe=False,
         require_admin=False,
         handle_safe_area=True,
