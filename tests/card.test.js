@@ -6,6 +6,7 @@ import {
   cardHeader,
   pageClasses,
   pageMode,
+  PAGE_CHANGED_EVENT,
   PAGE_STORAGE_KEY,
   pageHiddenCalendars,
   readPageState,
@@ -5537,6 +5538,31 @@ describe('page mode (issue #107)', () => {
       const readOnly = pageCard({ control: false });
       await readOnly.release();
       expect(readOnly.card.canAdd).toBe(false);
+    });
+
+    it('tells the page when it is covered or may add, and a dashboard never (#111)', async () => {
+      const { card, release } = pageCard();
+      await release();
+      const sent = [];
+      card.dispatchEvent = (ev) => sent.push(ev.type);
+      card._tellPage();
+      expect(sent).toEqual([PAGE_CHANGED_EVENT]);
+      expect(PAGE_CHANGED_EVENT).toBe('cunning-plan-page-changed');
+      // Nothing changed: nothing sent.
+      card._tellPage();
+      expect(sent).toHaveLength(1);
+      card._opened = { index: 0 };
+      expect(card.covering).toBe(true);
+      card._tellPage();
+      expect(sent).toHaveLength(2);
+      card._opened = null;
+      card._quick = {};
+      card._tellPage();
+      expect(sent).toHaveLength(2);
+      card._quick = null;
+      card.page = null;
+      card._tellPage();
+      expect(sent).toHaveLength(2);
     });
 
     it('openNew waits until the events are loaded', async () => {

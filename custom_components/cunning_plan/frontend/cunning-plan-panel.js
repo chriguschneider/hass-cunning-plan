@@ -681,8 +681,12 @@ export class CunningPlanPanel extends Base {
     for (const [key, section] of this._panels) section.hidden = key !== this._active;
   }
 
-  /** The card first (whether one may add events depends on it), then the frame. */
+  /**
+   * The content of the tab, the card (whether one may add events depends on
+   * it), then the frame.
+   */
   _update() {
+    if (this._root) this._renderPanels();
     this._updateCard();
     this._renderFrame();
   }
@@ -716,7 +720,6 @@ export class CunningPlanPanel extends Base {
       this._fab.setAttribute('aria-label', label);
       this._fab.setAttribute('title', label);
       this._fab.hidden = !layout.fab;
-      this._renderPanels();
     }
   }
 

@@ -104,6 +104,12 @@ There is no external service. The upstreams are Home Assistant core and the
   while our files under `/cunning_plan/frontend` are still served. The page
   gets `route` as `{"prefix": "/cunning_plan", "path": "/today"}`; a change of
   the path sets `route` again on the same element.
+- **Changing the address from the page** (*read:* `src/common/navigate.ts`
+  of the frontend): Home Assistant's own links call `history.pushState`
+  (`replaceState` with `replace`) and then fire `location-changed` on
+  `window` with `{ replace }`; the app answers by setting `route` again. The
+  page's tabs do the same (#111). `hass.themes.darkMode` says whether the
+  dark theme is shown (*read:* `src/types.ts`, `Themes`).
 - **Registering at run time** shows the menu item in open browsers at once.
   Registering an address twice raises `ValueError` ("Overwriting panel"),
   unless `update=True`. `panel_custom.async_register_panel` has no `update`.

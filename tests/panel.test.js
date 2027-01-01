@@ -1,14 +1,34 @@
-// The calendar page in the sidebar (issue #110) in Node: no browser.
-import { describe, expect, it, vi } from 'vitest';
+// The calendar page in the sidebar (issues #110, #111) in Node: no browser.
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  CARD_CHANGED_EVENT,
   CunningPlanPanel,
+  PAGE_TABS,
   PAGE_TITLE,
   PANEL_TAG,
+  STYLE,
+  TAB_ICONS,
+  badgeCount,
   calendarIdsKey,
   cardUrl,
+  frameLayout,
+  iconUrl,
+  isDark,
+  navigateTo,
+  orderTabs,
   pageCalendars,
   pageConfig,
+  panelLanguage,
+  panelText,
+  tabFromRoute,
+  tabKeyTarget,
+  tabLabel,
+  tabPath,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
+import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+
+const FRONTEND = new URL('../custom_components/cunning_plan/frontend/', import.meta.url);
 
 const calendar = (name) => ({ state: 'off', attributes: { friendly_name: name } });
 
@@ -165,5 +185,423 @@ describe('CunningPlanPanel', () => {
       'calendar.school',
       'calendar.sleep_alex',
     ]);
+  });
+});
+
+// --- The frame: head, tabs and New event (issue #111) ---------------------
+
+// A document just big enough for the page: nodes that move between parents,
+// listeners and attributes. innerHTML is refused, as in the card's tests.
+function fakeNode(tag) {
+  const node = {
+    tagName: tag,
+    className: '',
+    id: '',
+    hidden: false,
+    parent: null,
+    children: [],
+    attributes: {},
+    listeners: {},
+    text: undefined,
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return this.attributes[name] ?? null;
+    },
+    addEventListener(type, fn) {
+      (this.listeners[type] ??= []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] ?? []).filter((f) => f !== fn);
+    },
+    fire(type, ev = {}) {
+      for (const fn of this.listeners[type] ?? []) fn({ preventDefault() {}, ...ev });
+    },
+    dispatchEvent(ev) {
+      this.fire(ev.type, ev);
+      return true;
+    },
+    _take(child) {
+      if (child.parent) child.parent.children = child.parent.children.filter((c) => c !== child);
+      child.parent = this;
+    },
+    append(...nodes) {
+      for (const child of nodes) {
+        this._take(child);
+        this.children.push(child);
+      }
+    },
+    appendChild(child) {
+      this.append(child);
+      return child;
+    },
+    insertBefore(child, before) {
+      this._take(child);
+      const index = this.children.indexOf(before);
+      if (index < 0) this.children.push(child);
+      else this.children.splice(index, 0, child);
+    },
+    replaceChildren(...nodes) {
+      for (const child of this.children) child.parent = null;
+      this.children = [];
+      this.append(...nodes);
+    },
+    focus() {
+      focused = this;
+    },
+    get textContent() {
+      return this.text ?? this.children.map((c) => c.textContent).join('');
+    },
+    set textContent(value) {
+      this.text = String(value);
+      this.children = [];
+    },
+  };
+  Object.defineProperty(node, 'innerHTML', {
+    get() {
+      throw new Error('innerHTML read');
+    },
+    set() {
+      throw new Error('innerHTML written');
+    },
+  });
+  return node;
+}
+
+let focused = null;
+
+function fakeClassList() {
+  const names = new Set();
+  return {
+    names,
+    toggle(name, on) {
+      if (on) names.add(name);
+      else names.delete(name);
+    },
+    contains: (name) => names.has(name),
+  };
+}
+
+function all(node, test, found = []) {
+  if (test(node)) found.push(node);
+  for (const child of node.children ?? []) all(child, test, found);
+  return found;
+}
+
+const byClass = (root, name) => all(root, (n) => String(n.className).split(' ').includes(name));
+const byTag = (root, tag) => all(root, (n) => n.tagName === tag);
+
+/** Shown: neither the node nor one of its parents is hidden. */
+function shown(node) {
+  for (let n = node; n; n = n.parent) if (n.hidden) return false;
+  return true;
+}
+
+const built = {};
+const simpleTab = (key, extra = {}) => ({
+  key,
+  icon: TAB_ICONS[key],
+  build: () => (built[key] = fakeNode('div')),
+  ...extra,
+});
+
+function addCard(canAdd = true) {
+  return {
+    ...fakeCard(),
+    canAdd,
+    covering: false,
+    openNew: vi.fn(async () => {}),
+    listeners: {},
+    addEventListener(type, fn) {
+      this.listeners[type] = fn;
+    },
+    removeEventListener() {},
+  };
+}
+
+/** A page in Node: shadow root, class list and `tabs` given. */
+function page({ tabs, narrow = false, path = '', card = addCard(), language = 'en' } = {}) {
+  vi.stubGlobal('document', { createElement: fakeNode });
+  const panel = new CunningPlanPanel();
+  panel.classList = fakeClassList();
+  panel.attachShadow = () => (panel.shadow = fakeNode('#shadow'));
+  // The card is loaded by the calendar tab's content in a browser.
+  panel._buildCalendar = () => {
+    panel._useCard(card);
+    return (built.calendar = fakeNode('div'));
+  };
+  if (tabs) panel.tabs = tabs;
+  panel.route = { prefix: '/cunning_plan', path };
+  panel.narrow = narrow;
+  panel.hass = hass({ language });
+  panel.connectedCallback();
+  return { panel, card, root: panel.shadow };
+}
+
+const tabButtons = (root) => all(root, (n) => n.attributes?.role === 'tab');
+const selected = (root) => tabButtons(root).find((b) => b.attributes['aria-selected'] === 'true');
+const tablist = (root) => all(root, (n) => n.attributes?.role === 'tablist')[0];
+const header = (root) => byTag(root, 'header')[0];
+const bar = (root) => byTag(root, 'nav')[0];
+const mainButton = (root) => byClass(root, 'main-button')[0];
+const fab = (root) => byClass(root, 'fab')[0];
+
+const TWO = [simpleTab('calendar', { add: true, full: true, build: (p) => p._buildCalendar() }), simpleTab('today', { add: true })];
+const THREE = [simpleTab('setup'), ...TWO];
+
+describe('page tabs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has Calendar, in the order with Setup last', () => {
+    expect(PAGE_TABS.map((tab) => tab.key)).toEqual(['calendar']);
+    expect(PAGE_TABS[0].icon).toBe('mdi:calendar-month');
+    expect(orderTabs(THREE).map((tab) => tab.key)).toEqual(['calendar', 'today', 'setup']);
+    expect(TAB_ICONS).toEqual({ calendar: 'mdi:calendar-month', today: 'mdi:calendar-check', setup: 'mdi:cog' });
+  });
+
+  it('names the tabs and the button in English and German', () => {
+    expect(['calendar', 'today', 'setup', 'new_event'].map((key) => panelText('en', key))).toEqual([
+      'Calendar',
+      'Today',
+      'Setup',
+      'New event',
+    ]);
+    expect(['calendar', 'today', 'setup', 'new_event'].map((key) => panelText('de', key))).toEqual([
+      'Kalender',
+      'Heute',
+      'Einrichten',
+      'Neuer Termin',
+    ]);
+    expect(panelLanguage({ locale: { language: 'de-CH' } })).toBe('de');
+    expect(panelLanguage({ language: 'fr' })).toBe('en');
+  });
+
+  it('finds the tab of an address, and the first for an unknown one', () => {
+    expect(tabFromRoute({ path: '/today' }, THREE)).toBe('today');
+    expect(tabFromRoute({ path: '/setup/' }, THREE)).toBe('setup');
+    expect(tabFromRoute({ path: '' }, orderTabs(THREE))).toBe('calendar');
+    expect(tabFromRoute({ path: '/series' }, orderTabs(THREE))).toBe('calendar');
+    expect(tabFromRoute(null, TWO)).toBe('calendar');
+    expect(tabPath('/cunning_plan', 'today')).toBe('/cunning_plan/today');
+    expect(tabPath(undefined, 'setup')).toBe('/cunning_plan/setup');
+  });
+
+  it('moves with the arrow keys around, Home and End', () => {
+    expect(tabKeyTarget('ArrowRight', 0, 3)).toBe(1);
+    expect(tabKeyTarget('ArrowRight', 2, 3)).toBe(0);
+    expect(tabKeyTarget('ArrowLeft', 0, 3)).toBe(2);
+    expect(tabKeyTarget('Home', 2, 3)).toBe(0);
+    expect(tabKeyTarget('End', 0, 3)).toBe(2);
+    expect(tabKeyTarget('Enter', 0, 3)).toBeNull();
+  });
+
+  it('says the number in the label, only above zero', () => {
+    expect(tabLabel('Today', 2)).toBe('Today, 2');
+    expect(tabLabel('Today', 0)).toBe('Today');
+    expect(badgeCount('3')).toBe(3);
+    expect(badgeCount(-1)).toBe(0);
+    expect(badgeCount(undefined)).toBe(0);
+  });
+
+  it('places head, tabs and New event by width', () => {
+    const wide = frameLayout({ narrow: false, tabs: TWO, active: 'calendar', canAdd: true });
+    expect(wide).toEqual({ menu: false, headTabs: true, bar: false, mainButton: true, fab: false });
+    const narrow = frameLayout({ narrow: true, tabs: TWO, active: 'calendar', canAdd: true });
+    expect(narrow).toEqual({ menu: true, headTabs: false, bar: true, mainButton: false, fab: true });
+    expect(frameLayout({ narrow: true, tabs: TWO, active: 'calendar', canAdd: true, covering: true }).fab).toBe(false);
+    expect(frameLayout({ narrow: false, tabs: THREE, active: 'setup', canAdd: true }).mainButton).toBe(false);
+    expect(frameLayout({ narrow: false, tabs: TWO, active: 'today', canAdd: false }).mainButton).toBe(false);
+    const one = frameLayout({ narrow: true, tabs: PAGE_TABS, active: 'calendar', canAdd: true });
+    expect(one.bar).toBe(false);
+    expect(frameLayout({ narrow: false, tabs: PAGE_TABS, active: 'calendar', canAdd: true }).headTabs).toBe(false);
+  });
+
+  it('shows no tab bar with one tab, and one with two', () => {
+    const one = page({ tabs: [TWO[0]] });
+    expect(shown(tablist(one.root))).toBe(false);
+    const oneNarrow = page({ tabs: [TWO[0]], narrow: true });
+    expect(shown(bar(oneNarrow.root))).toBe(false);
+
+    const two = page({ tabs: TWO });
+    expect(shown(tablist(two.root))).toBe(true);
+    expect(tablist(two.root).parent).toBe(header(two.root));
+    expect(tabButtons(two.root).map((b) => b.attributes['aria-label'])).toEqual(['Calendar', 'Today']);
+  });
+
+  it('has a wide head with icon, name, tabs and New event', () => {
+    const { root, panel } = page({ tabs: TWO });
+    const head = header(root);
+    const logo = byClass(head, 'logo')[0];
+    expect(logo.attributes.src).toMatch(/cunning-plan-icon\.svg$/);
+    expect(byTag(head, 'h1')[0].textContent).toBe('Cunning Plan');
+    expect(shown(byTag(head, 'ha-menu-button')[0])).toBe(false);
+    expect(shown(mainButton(root))).toBe(true);
+    expect(mainButton(root).textContent).toBe('New event');
+    expect(shown(fab(root))).toBe(false);
+    expect(panel.classList.contains('narrow')).toBe(false);
+  });
+
+  it('has a narrow head with menu, icon and name, and the tabs at the bottom', () => {
+    const { root, panel } = page({ tabs: TWO, narrow: true, language: 'de' });
+    const head = header(root);
+    expect(shown(byTag(head, 'ha-menu-button')[0])).toBe(true);
+    expect(byTag(head, 'h1')[0].textContent).toBe('Cunning Plan');
+    expect(shown(mainButton(root))).toBe(false);
+    expect(tablist(root).parent).toBe(bar(root));
+    expect(shown(bar(root))).toBe(true);
+    expect(byClass(tablist(root), 'tab-name').map((n) => n.textContent)).toEqual(['Kalender', 'Heute']);
+    expect(shown(fab(root))).toBe(true);
+    expect(fab(root).attributes['aria-label']).toBe('Neuer Termin');
+    expect(panel.classList.contains('has-bar')).toBe(true);
+    expect(panel.classList.contains('has-fab')).toBe(true);
+  });
+
+  it('goes from address to tab and back, and keeps the calendar', () => {
+    const pushState = vi.fn();
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState: vi.fn(), state: null });
+    vi.stubGlobal('dispatchEvent', dispatchEvent);
+    const { panel, root } = page({ tabs: TWO, path: '/today' });
+    expect(panel.activeTab).toBe('today');
+    expect(selected(root).id).toBe('tab-today');
+    tabButtons(root)[0].fire('click');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/calendar');
+    expect(dispatchEvent.mock.calls.at(-1)[0].type).toBe('location-changed');
+    expect(panel.activeTab).toBe('calendar');
+    const calendar = built.calendar;
+    // Back: Home Assistant sets the route again.
+    panel.route = { prefix: '/cunning_plan', path: '/today' };
+    expect(selected(root).id).toBe('tab-today');
+    expect(shown(calendar)).toBe(false);
+    panel.route = { prefix: '/cunning_plan', path: '/calendar' };
+    expect(built.calendar).toBe(calendar);
+    expect(shown(calendar)).toBe(true);
+    panel.route = { prefix: '/cunning_plan', path: '/nowhere' };
+    expect(panel.activeTab).toBe('calendar');
+  });
+
+  it('opens New event on the calendar from another tab', async () => {
+    vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
+    const { panel, root, card } = page({ tabs: TWO });
+    panel.route = { prefix: '/cunning_plan', path: '/today' };
+    expect(shown(mainButton(root))).toBe(true);
+    mainButton(root).fire('click');
+    expect(panel.activeTab).toBe('calendar');
+    await vi.waitFor(() => expect(card.openNew).toHaveBeenCalledTimes(1));
+  });
+
+  it('hides New event without the right to add, and on Setup', () => {
+    const { root } = page({ tabs: TWO, card: addCard(false) });
+    expect(shown(mainButton(root))).toBe(false);
+    const narrow = page({ tabs: TWO, narrow: true, card: addCard(false) });
+    expect(shown(fab(narrow.root))).toBe(false);
+    const setup = page({ tabs: THREE, path: '/setup' });
+    expect(shown(mainButton(setup.root))).toBe(false);
+  });
+
+  it('hides the floating button while an event covers the page', () => {
+    const { root, card } = page({ tabs: TWO, narrow: true });
+    expect(shown(fab(root))).toBe(true);
+    card.covering = true;
+    card.listeners[CARD_CHANGED_EVENT]();
+    expect(shown(fab(root))).toBe(false);
+    card.covering = false;
+    card.listeners[CARD_CHANGED_EVENT]();
+    expect(shown(fab(root))).toBe(true);
+    expect(CARD_CHANGED_EVENT).toBe(PAGE_CHANGED_EVENT);
+  });
+
+  it('shows a number on a tab and in its label', () => {
+    let count = 2;
+    const tabs = [TWO[0], simpleTab('today', { badge: () => count })];
+    const { panel, root } = page({ tabs });
+    const today = tabButtons(root)[1];
+    expect(today.attributes['aria-label']).toBe('Today, 2');
+    const badge = byClass(today, 'badge')[0];
+    expect(badge.textContent).toBe('2');
+    expect(shown(badge)).toBe(true);
+    count = 0;
+    panel.hass = hass();
+    expect(today.attributes['aria-label']).toBe('Today');
+    expect(shown(badge)).toBe(false);
+  });
+
+  it('is a tablist with arrow keys, Home and End', () => {
+    vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
+    const { panel, root } = page({ tabs: THREE });
+    const list = tablist(root);
+    expect(tabButtons(root).map((b) => b.attributes.tabindex)).toEqual(['0', '-1', '-1']);
+    list.fire('keydown', { key: 'ArrowRight' });
+    expect(panel.activeTab).toBe('today');
+    expect(focused.id).toBe('tab-today');
+    list.fire('keydown', { key: 'End' });
+    expect(panel.activeTab).toBe('setup');
+    list.fire('keydown', { key: 'ArrowRight' });
+    expect(panel.activeTab).toBe('calendar');
+    list.fire('keydown', { key: 'Home' });
+    list.fire('keydown', { key: 'ArrowLeft' });
+    expect(panel.activeTab).toBe('setup');
+    expect(selected(root).attributes.tabindex).toBe('0');
+  });
+
+  it('sets the history through location-changed', () => {
+    const pushState = vi.fn();
+    const replaceState = vi.fn();
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState, state: null });
+    vi.stubGlobal('dispatchEvent', dispatchEvent);
+    navigateTo('/cunning_plan/today');
+    navigateTo('/cunning_plan/calendar', { replace: true });
+    expect(pushState).toHaveBeenCalledWith(null, '', '/cunning_plan/today');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/cunning_plan/calendar');
+    expect(dispatchEvent.mock.calls.map((c) => c[0].detail)).toEqual([{ replace: false }, { replace: true }]);
+  });
+});
+
+describe('page colors', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sets the primary color on its own root, light and dark', () => {
+    expect(STYLE).toContain('--page-accent: var(--ha-family-accent, #44739e);');
+    expect(STYLE).toContain('--page-accent-text: var(--ha-family-accent-text, #44739e);');
+    expect(STYLE).toContain('--primary-color: var(--page-accent);');
+    expect(STYLE).toMatch(/:host\(\.dark\) \{\s*--page-accent-text: var\(--ha-family-accent-text, #84d1fd\);/);
+    expect(isDark({ themes: { darkMode: true } })).toBe(true);
+    expect(isDark({ themes: { darkMode: false } })).toBe(false);
+    const { panel } = page({ tabs: TWO });
+    expect(panel.classList.contains('dark')).toBe(false);
+    panel.hass = hass({ themes: { darkMode: true } });
+    expect(panel.classList.contains('dark')).toBe(true);
+  });
+
+  it('leaves the color of a card on a dashboard alone', () => {
+    const card = readFileSync(new URL('cunning-plan-card.js', FRONTEND), 'utf8');
+    expect(card).not.toMatch(/--primary-color\s*:/);
+    expect(card).not.toContain('--page-accent');
+  });
+
+  it('keeps to the sizes of the design and never scrolls sideways', () => {
+    expect(STYLE).toContain('max-width: 1240px');
+    expect(STYLE).toMatch(/\.logo \{[^}]*width: 34px; height: 34px;/);
+    expect(STYLE).toMatch(/header h1 \{[^}]*font-size: 18px;[^}]*font-weight: 600;/);
+    expect(STYLE).toMatch(/\.fab \{[^}]*width: 54px;[^}]*height: 54px;[^}]*border-radius: 16px;/);
+    expect(STYLE).toMatch(/\.tab \{[^}]*min-height: 44px;/);
+    expect(STYLE).toMatch(/\.badge \{[^}]*background: #ff9800;[^}]*tabular-nums/);
+    expect(STYLE).toMatch(/main \{[^}]*overflow-x: hidden;/);
+    // Every side of the phone through --safe-area-inset-*, the bar too.
+    for (const side of ['top', 'right', 'bottom', 'left']) expect(STYLE).toContain(`--safe-area-inset-${side}`);
+    expect(STYLE).toMatch(/nav\.bar \{[^}]*--safe-area-inset-bottom/);
+  });
+});
+
+describe('page icon', () => {
+  it('is a copy of docs/images/icon.svg beside the page', () => {
+    const copy = readFileSync(new URL('cunning-plan-icon.svg', FRONTEND), 'utf8');
+    const source = readFileSync(new URL('../docs/images/icon.svg', import.meta.url), 'utf8');
+    expect(copy).toBe(source);
+    expect(iconUrl('http://ha.local:8123/cunning_plan/frontend/cunning-plan-panel.js?v=1')).toBe(
+      'http://ha.local:8123/cunning_plan/frontend/cunning-plan-icon.svg?v=1',
+    );
   });
 });
