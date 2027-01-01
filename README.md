@@ -500,6 +500,16 @@ leaving out what is empty:
   comes first. With several people they act on everyone ("Edit for
   everyone"): one call per calendar, start and finish with the same time.
   If one calendar fails, the card names it; the others stay done.
+- **Delete in a foreign calendar** (such as Google): an opened event of a
+  foreign calendar has "Delete" if you may control the calendar and it supports
+  deleting. The card asks first and names the calendar; for a series you choose
+  only this one, this and all following, or all. It uses Home Assistant's own
+  `calendar/event/delete`, and nothing of ours is written there. With a merged
+  event, "Delete for everyone" lists the calendars, the foreign ones switched
+  off at first; from a person's row only that one goes. If one of our events
+  follows the deleted one, the card says it stays and is marked as skipped. If
+  the calendar refuses, the event stays and the card shows its message; Google
+  answers only "The calendar did not delete the event".
 
 An event linked to a foreign calendar shows its times in the form, but they
 come from that calendar and cannot be changed in the card. An event only of a
