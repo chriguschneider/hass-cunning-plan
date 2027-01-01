@@ -438,7 +438,7 @@ export function calendarsKey(model) {
 
 // --- Drawing ------------------------------------------------------------------
 
-function ring(doc, row) {
+export function ring(doc, row) {
   const node = el(doc, 'span', 'round ring');
   if (row.color) node.style?.setProperty?.('border-color', row.color);
   if (row.picture) {

@@ -173,7 +173,7 @@ describe('the list', () => {
   });
 
   it('is a section of Setup with a one-line summary', () => {
-    expect(SECTIONS.map((s) => s.key)).toEqual(['types', 'calendars', 'routine', 'page']);
+    expect(SECTIONS.map((s) => s.key)).toEqual(['types', 'calendars', 'links', 'routine', 'page']);
     expect(sectionSummary('calendars', config(), 'en')).toBe('4 calendars');
     expect(sectionSummary('calendars', { calendars: {} }, 'en')).toBe('No calendars yet');
     expect(sectionSummary('calendars', { calendars: OWN, foreign: {} }, 'de')).toBe('2 Kalender');

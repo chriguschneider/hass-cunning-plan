@@ -8,7 +8,7 @@
 // address as the page loads it (`?v=`), so the browser runs the module it has.
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
-const { displayContext, errorText, textColorOn } = lib;
+const { displayContext, errorText, serviceMessage, textColorOn } = lib;
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
 const { SYMBOL_STYLES } = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
 const {
@@ -48,6 +48,9 @@ const {
   validateCalendarDraft,
 } = calendarLib;
 
+const linksLib = await import(besideUrl(import.meta.url, 'cunning-plan-links.js'));
+const { LINKS_STYLE, linkCalendars, linkFailure, linkText, linksKey, linksModel, loadLinkEvents, renderLinks } = linksLib;
+
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
 
@@ -66,6 +69,7 @@ export const SETTINGS_TEXTS = {
   en: {
     types_name: 'Event types',
     calendars_name: 'Calendars and people',
+    links_name: 'Linked with other calendars',
     routine_name: 'Daily routine',
     routine_text: 'These repeat nearly every day. Month and list sum them up in one line.',
     routine_none: 'No event types yet',
@@ -91,6 +95,7 @@ export const SETTINGS_TEXTS = {
   de: {
     types_name: 'Terminarten',
     calendars_name: 'Kalender und Personen',
+    links_name: 'Mit anderen Kalendern verknüpft',
     routine_name: 'Alltag',
     routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen.',
     routine_none: 'Noch keine Typen',
@@ -124,6 +129,7 @@ export function settingsText(lang, key, vars = {}) {
 export const SECTIONS = Object.freeze([
   { key: 'types', icon: 'mdi:shape' },
   { key: 'calendars', icon: 'mdi:calendar-account' },
+  { key: 'links', icon: 'mdi:link-variant' },
   { key: 'routine', icon: 'mdi:repeat' },
   { key: 'page', icon: 'mdi:page-layout-header' },
 ]);
@@ -157,6 +163,8 @@ export function routineRows(config, pending = {}) {
 export function sectionSummary(key, config, lang) {
   if (key === 'types') return typesSectionSummary(config, lang);
   if (key === 'calendars') return calendarsSectionSummary(config, lang);
+  // The links are read only when the section opens, so the list cannot count them.
+  if (key === 'links') return linkText(lang, 'summary');
   if (key === 'routine') {
     const rows = routineRows(config);
     if (!rows.length) return settingsText(lang, 'routine_none');
@@ -210,12 +218,13 @@ export async function waitForConfig(
  * cunning_plan/config; `draft` the text typed in the name field; `section`
  * the open section of the narrow list; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null }) {
+export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   return {
     types: typesModel({ config, lang, narrow, editor }),
     calendars: calendarsModel({ config, hass, lang, narrow, editor: calendarEditor, note: calendarNote }),
+    links: linksModel({ config, hass, state: links, now, narrow }),
     lang,
     narrow: Boolean(narrow),
     section: narrow ? section : null,
@@ -235,9 +244,9 @@ export function settingsModel({ config, hass, narrow = false, section = null, pe
 
 /** Everything of a model that is drawn except the typed text, as one comparable text. */
 export function drawnKey(model) {
-  const { page, types, calendars, ...rest } = model;
+  const { page, types, calendars, links, ...rest } = model;
   const { title, ...shown } = page;
-  return JSON.stringify([rest, shown, typesKey(types), calendarsKey(calendars)]);
+  return JSON.stringify([rest, shown, typesKey(types), calendarsKey(calendars), linksKey(links)]);
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -395,6 +404,7 @@ function renderPage(doc, model, { pick, title, integration }) {
 function renderSection(doc, model, key, handlers) {
   if (key === 'types') return renderTypes(doc, model.types, handlers.types ?? {});
   if (key === 'calendars') return renderCalendars(doc, model.calendars, handlers.calendars ?? {});
+  if (key === 'links') return renderLinks(doc, model.links, handlers.links ?? {});
   return key === 'routine' ? renderRoutine(doc, model, handlers) : renderPage(doc, model, handlers);
 }
 
@@ -451,7 +461,7 @@ export function renderSettings(doc, model, handlers = {}) {
   head.append(back, el(doc, 'h2', null, current?.name ?? ''));
   root.append(head);
   const node = renderSection(doc, model, model.section, handlers);
-  if (model.section !== 'types' && model.section !== 'calendars') node.className = 'box wide';
+  if (!['types', 'calendars', 'links'].includes(model.section)) node.className = 'box wide';
   root.append(node);
   return root;
 }
@@ -493,6 +503,8 @@ export class CunningPlanSettings extends Base {
     // The open calendar editor: { draft, original, errors, query, waiting, note }.
     this._calEditor = null;
     this._leaving = null;
+    // The links section: { events, failed, answered, busy, asking, problems }, or null until it is shown.
+    this._links = null;
     // Set by the page: told of a change (with the fresh config if there is one),
     // of a refusal because the right is gone, and asked to move or follow a link.
     this.onChanged = null;
@@ -556,7 +568,7 @@ export class CunningPlanSettings extends Base {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE;
+      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE + LINKS_STYLE;
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
@@ -662,8 +674,78 @@ export class CunningPlanSettings extends Base {
     this._render(true);
   }
 
+  /** The links read the next 30 days when the section is shown, not before. */
+  _syncLinks() {
+    const shown = Boolean(this._config) && (!this._narrow || this._section === 'links');
+    if (!shown) {
+      // Shown again later, it reads again.
+      if (this._links && !this._links.loading) this._links = null;
+      return;
+    }
+    if (!this._links) this._loadLinks();
+  }
+
+  async _loadLinks(keep = false) {
+    const hass = this._hass;
+    if (!hass?.callApi || !this._config) return;
+    const seq = (this._linksSeq = (this._linksSeq ?? 0) + 1);
+    const before = keep ? this._links : null;
+    this._links = {
+      events: before?.events ?? null,
+      failed: before?.failed ?? [],
+      answered: before?.answered ?? 0,
+      busy: before?.busy ?? [],
+      asking: before?.asking ?? null,
+      problems: before?.problems ?? {},
+      loading: true,
+    };
+    const { events, failed } = await loadLinkEvents(hass, linkCalendars(this._config));
+    if (seq !== this._linksSeq || !this._links) return;
+    this._links = { ...this._links, events, failed, loading: false };
+    this._render();
+  }
+
+  /** Run the calls of one question or row; a failure keeps it and says why. */
+  async _runLink(key, calls, { answers = false } = {}) {
+    const hass = this._hass;
+    const state = this._links;
+    if (!hass?.callWS || !state?.events || state.busy.includes(key)) return;
+    const { [key]: dropped, ...problems } = state.problems;
+    state.problems = problems;
+    state.busy = [...state.busy, key];
+    this._render();
+    try {
+      for (const call of calls) await hass.callWS(serviceMessage(call.service, call.entity, call.data));
+    } catch (error) {
+      state.busy = state.busy.filter((item) => item !== key);
+      state.problems = { ...state.problems, [key]: linkFailure(error, this._lang()) };
+      if (isDenied(error)) this.onDenied?.();
+      this._render();
+      return;
+    }
+    state.busy = state.busy.filter((item) => item !== key);
+    state.asking = null;
+    if (answers) state.answered += 1;
+    if (this._links !== state) return;
+    await this._loadLinks(true);
+  }
+
+  _linkHandlers() {
+    return {
+      ask: (key) => {
+        if (!this._links) return;
+        this._links.asking = key;
+        this._render();
+      },
+      separate: (row) => this._runLink(row.key, [row.call]),
+      link: (question) => this._runLink(question.key, [question.link], { answers: true }),
+      keep: (question) => this._runLink(question.key, [question.keep], { answers: true }),
+    };
+  }
+
   _render(force = false) {
     if (!this._content || !this._hass) return;
+    this._syncLinks();
     this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
     this._content.className = this._narrow ? 'narrow' : '';
     const model = settingsModel({
@@ -678,6 +760,7 @@ export class CunningPlanSettings extends Base {
       editor: this._editor,
       calendarEditor: this._calEditor,
       calendarNote: this._notes.calendars ?? null,
+      links: this._links,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
     const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
@@ -706,6 +789,7 @@ export class CunningPlanSettings extends Base {
         },
         types: this._typeHandlers(),
         calendars: this._calendarHandlers(),
+        links: this._linkHandlers(),
         integration: () => this.onIntegration?.(),
         open: (section) => this.onNavigate?.(section),
         back: () => this.onNavigate?.(null),

@@ -683,6 +683,10 @@ export function normalizeEvent(raw, entity, timeZone) {
     // events of typed calendars.
     source: raw.source && typeof raw.source === 'object' && raw.source.uid ? raw.source : null,
     group: typeof raw.group === 'string' && raw.group ? raw.group : null,
+    // Events somebody said are not this one (ADR-0008, amendment 2027-01-01).
+    notSame: Array.isArray(raw.not_same)
+      ? raw.not_same.filter((item) => item && typeof item.calendar === 'string' && typeof item.uid === 'string')
+      : [],
     // Where the person should be (#83); absent keys mean an older integration.
     presence: raw.presence === 'away' || raw.presence === 'home' ? raw.presence : null,
     presenceOverride: typeof raw.presence_override === 'string' ? raw.presence_override : null,
@@ -2983,10 +2987,22 @@ function isSourceOf(event, all) {
   );
 }
 
+/** True when either event names the other in its `not_same` (by entity id and uid). */
+function markedApart(events, other) {
+  const names = (list, entity, uid) => list.some((item) => item.calendar === entity && item.uid === uid);
+  return events.some(
+    (event) =>
+      names(event.notSame ?? [], other.entity, other.uid) || names(other.notSame ?? [], event.entity, event.uid),
+  );
+}
+
 /**
  * The events an opened one may be linked with: of another shown calendar, at
  * exactly the same planned time, under another title, and neither linked yet.
- * Each comes with the call; a series links the whole series.
+ * Each comes with the call; a series links the whole series. `apart` is true
+ * for a pair somebody marked as not the same: the opened event still offers
+ * it (the way back), the questions of Setup leave it out. `keep` is the call
+ * that marks a pair as not the same.
  */
 export function linkOffers(event, ctx) {
   const all = ctx.all ?? [];
@@ -3018,6 +3034,13 @@ export function linkOffers(event, ctx) {
       return {
         text: t(ctx.lang, 'same_time', { calendar: calendarName(other.entity, ctx), title: other.summary }),
         call: { entity: lead.entity, service: 'link_event', data },
+        keep: {
+          entity: lead.entity,
+          service: 'keep_apart',
+          data: { uid: lead.uid, with_calendar: other.entity, with_uid: other.uid },
+        },
+        apart: markedApart(members, other),
+        other,
       };
     });
 }
