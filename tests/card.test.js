@@ -2780,6 +2780,21 @@ describe('grid with a panel: what a block shows', () => {
     expect(blockContent({ ...block, width: 22, people: 2 })).toMatchObject({ time: null, titleLines: 1 });
   });
 
+  it('shows the symbol instead of a few letters in a block too narrow for four letters (#136)', () => {
+    const block = { height: 46, title: 'Swimming', ...times, people: 1 };
+    // 14 px icon and 4 characters of 6.5 px beside it, and the 11 px of the sides: 51 px.
+    expect(blockContent({ ...block, width: 51, symbol: true }).symbol).toBeUndefined();
+    const narrow = blockContent({ ...block, width: 50, symbol: true });
+    expect(narrow).toMatchObject({ symbol: true, time: null, pictures: 1, more: 0 });
+    // Not high enough for the picture below the symbol, or no room for its width.
+    expect(blockContent({ ...block, height: 32, width: 50, symbol: true }).pictures).toBe(0);
+    expect(blockContent({ ...block, width: 25, symbol: true }).pictures).toBe(0);
+    // Without a symbol the first letters stay; so does the old answer for wide blocks.
+    expect(blockContent({ ...block, width: 50 }).symbol).toBeUndefined();
+    expect(blockContent({ ...block, height: 10, width: 30, symbol: true }).lines).toBe(0);
+    expect(blockContent({ ...block, height: 10, width: 30, symbol: true }).symbol).toBeUndefined();
+  });
+
   it('wraps a title only between words', () => {
     for (const title of ['Kindergarten', 'School ', 'Sleep']) {
       expect(blockContent({ height: 60, width: 45, title, ...times }).titleLines).toBe(1);
@@ -2875,7 +2890,7 @@ describe('grid with a panel: what a block shows', () => {
       colorBy: 'calendar',
     };
     const events = mergeEvents(
-      indexAll([ALEX, SAM, KIM].map((who) => on(who, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'School' }))),
+      indexAll([ALEX, SAM, KIM].map((who) => on(who, '2027-01-12T08:20', '2027-01-12T11:50', { summary: 'Up' }))),
       LOOKS,
     );
     for (const layout of ['narrow', 'off']) {
@@ -2936,11 +2951,13 @@ describe('grid with a panel: drawing', () => {
     const block = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
     expect(walk(block).find((n) => n.className === 'block-time').text).toBe('08:20 – 11:50');
     expect(walk(block).filter((n) => n.className.startsWith('avatar'))).toHaveLength(3);
-    // A week in a narrow card: seven columns of about 40 px.
+    // A week in a narrow card: seven columns of about 40 px, too narrow for
+    // four letters, so the symbol stands for the title (#136).
     const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
     const narrow = walk(renderTimeGrid(fakeDocument(), week, school(), { ...ctx, grid: gridScale('narrow', 330) }));
     const small = narrow.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
-    expect(walk(small).find((n) => n.className === 'block-time').text).toBe('08:20');
+    expect(small.attributes).toHaveProperty('data-symbol');
+    expect(walk(small).some((n) => n.className === 'block-time')).toBe(false);
     expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThan(3);
     for (const name of ['Alex', 'Sam', 'Kim']) expect(small.attributes['aria-label']).toContain(name);
     // A one-line block in the day view has its time behind the title.
@@ -2949,6 +2966,25 @@ describe('grid with a panel: drawing', () => {
     const head = wake.children.find((n) => n.className === 'block-head');
     expect(head.children.map((n) => n.className).slice(-3)).toEqual(['block-icon', 'block-title', 'block-time']);
     expect(head.children.at(-1).text).toBe('06:45 – 07:00');
+  });
+
+  it('draws three events at the same time as symbols that keep the whole label (#136)', () => {
+    const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
+    const titles = ['Swimming', 'Piano', 'Football'];
+    const events = indexAll(titles.map((summary) => on(ALEX, '2027-01-12T15:00', '2027-01-12T16:30', { summary })));
+    const nodes = walk(renderTimeGrid(fakeDocument(), week, events, { ...ctx, grid: gridScale('narrow', 390) }));
+    const blocks = nodes.filter((n) => n.className === 'block');
+    expect(blocks).toHaveLength(3);
+    for (const title of titles) {
+      expect(blocks.filter((b) => b.attributes['aria-label'].includes(title))).toHaveLength(1);
+    }
+    for (const block of blocks) {
+      expect(block.attributes).toHaveProperty('data-symbol');
+      expect(block.attributes.role).toBe('button');
+      expect(walk(block).some((n) => n.className === 'block-title' || n.className === 'block-time')).toBe(false);
+      expect(walk(block).some((n) => n.className === 'block-icon block-symbol')).toBe(true);
+    }
+    expect(STYLES).toContain('--mdc-icon-size: 18px');
   });
 
   it('keeps the pictures off the text line they share', () => {
