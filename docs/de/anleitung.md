@@ -156,29 +156,50 @@ für die Übersicht und `/setup/types`, `/setup/calendars`, `/setup/links`,
 `/setup/routine` und `/setup/name` für die Seiten (das alte `/setup/page` zeigt
 die Übersicht). Die Bereiche:
 
-- **Terminarten**: die Überschrift, „Art hinzufügen“ (mit Rand und Plus) und
-  eine Zeile pro Art: ihr Symbol in Weiss auf einem runden Abzeichen in ihrer
-  Farbe, ihr Name, darunter in Grau „Alltag · Fach, Raum“ (der Alltag, wenn
-  er an ist, dann die Felder, oder „Keine Felder“) und ein Pfeil. Auf einem
-  breiten Bildschirm steht der Editor rechts von der Liste im selben Kasten;
-  auf dem Telefon ist er eine eigene Seite mit Pfeil zurück, „Sport
-  bearbeiten“ und Speichern, die Gruppen als Kästen untereinander. Der Editor
-  hat links Symbol und Farbe, rechts: den **Namen**; die **Felder** als Chips
-  in Reihenfolge mit „Feld hinzufügen“ (ein Tipp auf einen Chip öffnet seine
-  Zeile: Name, Art Text, Auswahl, Person oder Bereich, die Optionen einer
-  Auswahl, nach links oder rechts schieben, entfernen, wobei Termine ihre
-  Werte behalten; die Art eines gespeicherten Feldes lässt sich ändern, sein
-  Schlüssel bleibt und steht in kleiner grauer Schrift); **Alltag** (in Monat
-  und Liste zusammengefasst, nie in „Braucht dich“ nachgefragt); **Erledigt,
-  wenn es vorbei ist** (niemand muss es bestätigen); **Anwesenheit** (sagt
-  nichts, unterwegs oder zuhause); und **Erlaubt in**, nur wenn Kalender ihre
-  Arten beschränken, ein Schalter pro solchem Kalender (bei einer neuen Art
-  alle an; ein Kalender, den du nicht ändern darfst, wird gezeigt, ist aber
-  ausgegraut). Speichern sendet eine Änderung mit nur dem, was sich geändert
-  hat; eine Art aus einem Kalender zu nehmen folgt nach dem Neuladen. Ein
-  Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Wer mit
-  ungespeicherten Änderungen geht, wird einmal gefragt. Das Löschen einer Art
-  bleibt auf der Seite der Integration.
+- **Terminarten**: eine Liste, die nur weiterführt, und eine Seite pro Art,
+  auf jeder Breite gleich. Jede Seite hat ihre eigene Adresse und beginnt mit
+  einem Pfeil zurück zur Seite darüber: `/setup/types` die Liste,
+  `/setup/types/new`, `/setup/types/<key>` eine Art,
+  `/setup/types/<key>/looks`, `/setup/types/<key>/field/new` und
+  `/setup/types/<key>/field/<field key>`. Eine Adresse, die keine Art und kein
+  Feld nennt, zeigt die Liste.
+  - Die **Liste** hat eine Zeile pro Art: ihr Symbol in Weiss auf einem runden
+    Abzeichen in ihrer Farbe, ihr Name, darunter in Grau „Alltag · Fach · Raum
+    · unterwegs“ (der Alltag, wenn er an ist, die Felder, und unterwegs oder
+    zuhause; „Keine Felder“, wenn nichts davon zutrifft) und ein Pfeil. Unter
+    den Zeilen **Terminart hinzufügen**.
+  - **Eine Art** hat im ersten Kasten eine Zeile **Name, Symbol und Farbe**,
+    die dorthin führt, dann **Alltag** („In Monat und Liste zusammengefasst,
+    nie in „Braucht dich“ nachgefragt“), **Erledigt, wenn es vorbei ist**
+    („Niemand muss es bestätigen“) und **Anwesenheit** (unterwegs, sagt nichts
+    oder zuhause). Der Kasten **Felder** listet die Felder (Name und Art, jedes
+    führt zu seiner Seite) mit **Feld hinzufügen**. Den Kasten **Erlaubt in**
+    gibt es nur, wenn Kalender ihre Arten beschränken: ein Schalter pro solchem
+    Kalender (ein Kalender, den du nicht ändern darfst, wird gezeigt, ist aber
+    ausgegraut). Administratoren sehen zudem **Diese Terminart in Home
+    Assistant löschen**, das die Seite der Integration öffnet.
+  - Die Einstellungen einer Art wirken sofort: ein Tipp bewegt den Schalter,
+    sendet eine Änderung mit nur dem, was sich geändert hat, wartet auf das
+    Neuladen und sagt „Gespeichert“; lehnt der Server ab, geht das
+    Bedienelement zurück und seine Meldung erscheint. Einen Kalender
+    einschalten sendet `cunning_plan/type/save`, ausschalten
+    `cunning_plan/calendar/save`. Die letzte Art eines Kalenders und die
+    Standardart eines Kalenders lassen sich nicht herausnehmen.
+  - **Name, Symbol und Farbe** und **Neue Terminart** sind Formulare: der Name,
+    die Symbolauswahl und die Farben, bei einer neuen Art zudem Erlaubt in
+    (alle an) und der Hinweis, dass Felder und der Rest nach dem Speichern
+    eingestellt werden. Vor **Speichern** wird nichts gespeichert; eine neue
+    Art öffnet danach ihre Seite.
+  - Ein **Feld** ist ebenfalls ein Formular: sein Name (ein gespeichertes Feld
+    zeigt „Schlüssel für Automationen: teacher“; der Schlüssel ändert sich nie),
+    seine Art (Text, Auswahl, Person oder Bereich) und bei einer Auswahl die
+    Optionen, eine pro Zeile. Ein gespeichertes Feld hat zudem
+    **Reihenfolge** (nach oben oder unten, sofort gespeichert) und **Feld
+    entfernen**, das vorher nachfragt; Termine behalten ihre Werte.
+  - Ein Formular mit ungespeicherten Änderungen fragt, bevor der Pfeil zurück,
+    Abbrechen, ein anderer Tab oder „Zurück“ des Browsers es verwirft. Ein
+    Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Das Löschen
+    einer Art bleibt auf der Seite der Integration.
 - **Kalender und Personen**: die Überschrift, „Hinzufügen“ (mit Rand und
   Plus) und eine Zeile pro Kalender, eigene und fremde (Google, CalDAV) in
   einer Reihenfolge: das Bild der Person oder das Symbol in einem Ring in der

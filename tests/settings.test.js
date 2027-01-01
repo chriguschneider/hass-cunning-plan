@@ -27,11 +27,18 @@ import {
 import {
   EDITOR_TEXTS,
   draftFromType,
+  formErrors,
+  formTypeDraft,
   hasErrors,
   newDraft,
+  newForm,
+  parentPath,
   removalMessages,
   renderTypes,
+  resolveTypePage,
   serverErrors,
+  typePageFromRoute,
+  typePath,
   typeSaveMessage,
   typeSummary,
   typesModel,
@@ -429,9 +436,8 @@ describe('drawing', () => {
     }
     expect(back).toHaveBeenCalledTimes(2);
     const types = draw(config(), { section: 'types' });
-    expect(types.children).toHaveLength(2);
+    expect(types.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types']);
     expect(types.children[0].textContent).toContain('Event types');
-    expect(types.children[1].className).toContain('in-section');
   });
 
   it('draws the routine with the color of each type and a switch, and the answer', () => {
@@ -782,7 +788,7 @@ describe('element', () => {
   });
 });
 
-// --- Event types (issue #121) ----------------------------------------------------
+// --- Event types (issues #121 and #197) ------------------------------------------
 
 const SPORT = {
   key: 'sport',
@@ -808,40 +814,204 @@ function typesConfig(calendars = TYPE_CALENDARS, types = { sport: SPORT, nap: PL
   return { ...config({}, types), calendars };
 }
 
-describe('the list of event types', () => {
-  it('says the routine, then the fields, or that there are none', () => {
-    expect(typeSummary(SPORT, 'en')).toBe('Daily routine · Subject, Room');
-    expect(typeSummary({ ...SPORT, daily_routine: false }, 'en')).toBe('Subject, Room');
+const byFocus = (root, key) => all(root, (n) => n.attributes?.['data-focus'] === key)[0];
+
+/** The nodes of one page of the area, in one box to search. */
+function typesPage(cfg, page, { form = null, busy = null, note = null, admin = true, handlers = {} } = {}) {
+  const root = fakeNode('div');
+  root.append(...renderTypes(doc, typesModel({ config: cfg, hass: hass(), lang: 'en', page, form, busy, note, admin }), handlers));
+  return root;
+}
+
+describe('the pages of the event types', () => {
+  it('reads the page from the address, and the list for anything else', () => {
+    const at = (path) => typePageFromRoute({ prefix: '/cunning_plan', path });
+    expect(at('/setup/types')).toEqual({ view: 'list' });
+    expect(at('/setup/types/new')).toEqual({ view: 'new' });
+    expect(at('/setup/types/sport')).toEqual({ view: 'type', key: 'sport' });
+    expect(at('/setup/types/sport/looks')).toEqual({ view: 'looks', key: 'sport' });
+    expect(at('/setup/types/sport/field/new')).toEqual({ view: 'field', key: 'sport', field: null });
+    expect(at('/setup/types/sport/field/room')).toEqual({ view: 'field', key: 'sport', field: 'room' });
+    expect(at('/setup/types/sport/other')).toEqual({ view: 'list' });
+    expect(at('/setup/types/sport/field/room/more')).toEqual({ view: 'list' });
+    expect(at('/setup/routine')).toEqual({ view: 'list' });
+    expect(sectionFromRoute({ path: '/setup/types/sport/field/room' })).toBe('types');
+    for (const page of [at('/setup/types/new'), at('/setup/types/sport'), at('/setup/types/sport/looks'), at('/setup/types/sport/field/new'), at('/setup/types/sport/field/room')]) {
+      expect(at(`/setup/${typePath(page)}`)).toEqual(page);
+    }
+    expect(parentPath(at('/setup/types'))).toBe(null);
+    expect(parentPath(at('/setup/types/new'))).toBe('types');
+    expect(parentPath(at('/setup/types/sport'))).toBe('types');
+    expect(parentPath(at('/setup/types/sport/looks'))).toBe('types/sport');
+    expect(parentPath(at('/setup/types/sport/field/room'))).toBe('types/sport');
+  });
+
+  it('shows the list for an address that names nothing', () => {
+    const cfg = typesConfig();
+    expect(resolveTypePage({ view: 'type', key: 'gone' }, cfg)).toEqual({ view: 'list' });
+    expect(resolveTypePage({ view: 'looks', key: 'gone' }, cfg)).toEqual({ view: 'list' });
+    expect(resolveTypePage({ view: 'field', key: 'sport', field: 'gone' }, cfg)).toEqual({ view: 'list' });
+    expect(resolveTypePage({ view: 'field', key: 'sport', field: null }, cfg)).toEqual({ view: 'field', key: 'sport', field: null });
+    const out = typesPage(cfg, { view: 'type', key: 'gone' });
+    expect(out.children[0].textContent).toContain('Event types');
+    expect(byFocus(out, 'add-type')).toBeDefined();
+  });
+
+  it('joins the gray line of a type with dots, or says it has no fields', () => {
+    expect(typeSummary(SPORT, 'en')).toBe('Daily routine · Subject · Room · away');
+    expect(typeSummary({ ...SPORT, daily_routine: false, presence: 'home' }, 'en')).toBe('Subject · Room · at home');
+    expect(typeSummary(SPORT, 'de')).toBe('Alltag · Subject · Room · unterwegs');
     expect(typeSummary(PLAIN, 'en')).toBe('No fields');
-    expect(typeSummary({ ...PLAIN, daily_routine: true }, 'en')).toBe('Daily routine · No fields');
+    expect(typeSummary(PLAIN, 'de')).toBe('Keine Felder');
+    expect(typeSummary({ ...PLAIN, daily_routine: true }, 'en')).toBe('Daily routine');
     expect(typesSectionSummary(typesConfig(), 'en')).toBe('2 event types');
     expect(Object.keys(EDITOR_TEXTS.de).sort()).toEqual(Object.keys(EDITOR_TEXTS.en).sort());
   });
 
-  it('draws the heading, the button and one row per type with the chosen one marked', () => {
-    const model = typesModel({ config: typesConfig(), lang: 'en', narrow: false, editor: { key: 'nap', draft: draftFromType(PLAIN, typesConfig()), original: draftFromType(PLAIN, typesConfig()) } });
-    const out = renderTypes(doc, model, {});
-    expect(out.textContent).toContain('Event types');
-    expect(out.textContent).toContain('Add type');
-    const rows = byClass(out, 'row').filter((node) => node.attributes['data-focus']?.startsWith('type-'));
-    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['Daily routine · Subject, Room', 'No fields']);
-    expect(rows.map((row) => row.className)).toEqual(['row', 'row chosen']);
-    expect(rows[0].children[0].style).toBeDefined();
+  it('draws the list: the way back, one row per type that leads on, and the add button', () => {
+    const open = vi.fn();
+    const back = vi.fn();
+    const out = typesPage(typesConfig(), { view: 'list' }, { handlers: { open, back } });
+    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types']);
+    expect(out.children[0].textContent).toContain('Event types');
+    const rows = all(out.children[1], (n) => n.tagName === 'button' && n.className === 'row');
+    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['Daily routine · Subject · Room · away', 'No fields']);
+    expect(rows.map((row) => row.children.map((n) => n.className))).toEqual([
+      ['round', 'text', 'symbol'],
+      ['round', 'text', 'symbol'],
+    ]);
+    expect(rows[0].children[2].attributes.icon).toBe('mdi:chevron-right');
+    rows[0].fire('click');
+    expect(open).toHaveBeenLastCalledWith({ view: 'type', key: 'sport' });
+    const add = byFocus(out, 'add-type');
+    expect(add.className).toBe('button');
+    expect(add.textContent).toContain('Add event type');
+    expect(add.children[0].attributes.icon).toBe('mdi:plus');
+    expect(byClass(out, 'actions')[0].children).toEqual([add]);
+    add.fire('click');
+    expect(open).toHaveBeenLastCalledWith({ view: 'new' });
+    byFocus(out, 'back').fire('click');
+    expect(back).toHaveBeenCalledWith(null);
+    expect(typesPage(typesConfig({}, {}), { view: 'list' }).textContent).toContain('No event types yet');
   });
 
-  it('puts the editor beside the list when wide and on a page of its own when narrow', () => {
-    const editor = { key: 'sport', draft: draftFromType(SPORT, typesConfig()), original: draftFromType(SPORT, typesConfig()) };
-    const wide = renderTypes(doc, typesModel({ config: typesConfig(), lang: 'en', narrow: false, editor }), {});
-    expect(byClass(wide, 'types-layout')[0].children.map((n) => n.className)).toEqual(['types-list', 'types-editor']);
-    const narrow = renderTypes(doc, typesModel({ config: typesConfig(), lang: 'en', narrow: true, editor }), {});
-    expect(byClass(narrow, 'types-list')).toHaveLength(0);
-    const head = byClass(narrow, 'way-back')[0];
-    expect(head.children.map((n) => n.tagName.toLowerCase())).toEqual(['button', 'h2', 'button']);
-    expect(head.textContent).toContain('Edit Sport');
-    expect(head.textContent).toContain('Save');
-    expect(byClass(narrow, 'box').length).toBeGreaterThan(3);
-    const list = renderTypes(doc, typesModel({ config: typesConfig(), lang: 'en', narrow: true, editor: null }), {});
-    expect(byClass(list, 'types-list')).toHaveLength(1);
+  it('draws one type: the looks, the three settings in order, the fields, where it is allowed, and the delete link', () => {
+    const open = vi.fn();
+    const integration = vi.fn();
+    const out = typesPage(typesConfig(), { view: 'type', key: 'sport' }, { handlers: { open, integration } });
+    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box wide types', 'box wide types', 'actions wide']);
+    expect(out.children[0].textContent).toContain('Sport');
+    const [, settings, fields, allowed, more] = out.children;
+    expect(settings.children.map((node) => node.className)).toEqual(['row', 'row setting', 'row setting', 'row setting', 'answer']);
+    const looks = settings.children[0];
+    expect(looks.tagName).toBe('button');
+    expect(looks.children[0].className).toBe('round');
+    expect(looks.textContent).toContain('Name, symbol and color');
+    expect(byClass(looks, 'small')[0].textContent).toBe('Sport');
+    looks.fire('click');
+    expect(open).toHaveBeenLastCalledWith({ view: 'looks', key: 'sport' });
+    expect(settings.children[1].textContent).toContain('Daily routine');
+    expect(settings.children[1].textContent).toContain('Summed up in month and list, never asked about in Needs you');
+    expect(settings.children[2].textContent).toContain('Done when it is over');
+    expect(settings.children[2].textContent).toContain('Nobody has to confirm it');
+    expect(settings.children[3].textContent).toContain('What it says about being at home');
+    const select = byClass(settings.children[3], 'select')[0];
+    expect(select.tagName).toBe('span');
+    expect(select.children.map((n) => n.tagName)).toEqual(['select', 'ha-icon']);
+    expect(select.children[0].attributes['aria-label']).toBe('Presence');
+    expect(select.children[0].children.map((n) => n.textContent)).toEqual(['Away', 'Says nothing', 'At home']);
+    expect(select.children[0].value).toBe('away');
+    expect(select.children[1].attributes.icon).toBe('mdi:chevron-down');
+
+    expect(byClass(fields, 'sub')[0].textContent).toBe('Fields');
+    const rows = all(fields, (n) => n.tagName === 'button' && n.className === 'row');
+    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['Text', 'Area']);
+    rows[1].fire('click');
+    expect(open).toHaveBeenLastCalledWith({ view: 'field', key: 'sport', field: 'room' });
+    byFocus(fields, 'add-field').fire('click');
+    expect(open).toHaveBeenLastCalledWith({ view: 'field', key: 'sport', field: null });
+    expect(byFocus(fields, 'add-field').textContent).toContain('Add field');
+
+    expect(allowed.textContent).toContain('Allowed in');
+    expect(allowed.textContent).toContain('Only calendars that allow certain event types are listed.');
+    const switches = byRole(allowed, 'switch');
+    expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Alex', 'School']);
+    expect(switches.map((node) => node.attributes['aria-checked'])).toEqual(['true', 'false']);
+    // The user may not change School: it is shown and disabled.
+    expect(switches.map((node) => node.attributes['aria-disabled'])).toEqual([undefined, 'true']);
+    expect(byClass(allowed, 'ring')).toHaveLength(2);
+
+    expect(more.children[0].className).toBe('button plain');
+    expect(more.textContent).toContain('Delete this event type in Home Assistant');
+    more.children[0].fire('click');
+    expect(integration).toHaveBeenCalled();
+  });
+
+  it('says a type has no fields yet, leaves out Allowed in where no calendar limits, and the delete link for others than admins', () => {
+    const cfg = typesConfig({ 'calendar.front_lawn': TYPE_CALENDARS['calendar.front_lawn'] });
+    const out = typesPage(cfg, { view: 'type', key: 'nap' }, { admin: false });
+    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box wide types']);
+    expect(out.textContent).toContain('No fields yet. A field is something each event can carry, such as a teacher.');
+    expect(out.textContent).not.toContain('Allowed in');
+    expect(out.textContent).not.toContain('Delete this event type');
+    expect(byFocus(out, 'delete-type')).toBeUndefined();
+  });
+
+  it('draws the looks and a new type as forms, the new one with Allowed in and the note', () => {
+    const cfg = typesConfig();
+    const looks = typesPage(cfg, { view: 'looks', key: 'sport' });
+    expect(looks.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types']);
+    expect(looks.children[0].textContent).toContain('Name, symbol and color');
+    expect(byFocus(looks, 'name').value).toBe('Sport');
+    expect(looks.textContent).toContain('Symbol');
+    expect(looks.textContent).toContain('Color');
+    expect(looks.textContent).not.toContain('Allowed in');
+    expect(byFocus(looks, 'save').className).toBe('button main');
+    expect(byFocus(looks, 'cancel').textContent).toContain('Cancel');
+
+    const fresh = typesPage(cfg, { view: 'new' });
+    expect(fresh.children[0].textContent).toContain('New event type');
+    expect(byFocus(fresh, 'name').value).toBe('');
+    const switches = byRole(fresh, 'switch');
+    expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Alex', 'School']);
+    expect(switches.map((node) => node.attributes['aria-checked'])).toEqual(['true', 'false']);
+    expect(fresh.textContent).toContain('Fields and the rest you set after saving.');
+    const de = fakeNode('div');
+    de.append(...renderTypes(doc, typesModel({ config: cfg, hass: hass(), lang: 'de', page: { view: 'new' } }), {}));
+    expect(byFocus(de, 'save').textContent).toContain('Speichern');
+  });
+
+  it('draws a field: name, kind, options for a choice, and for a stored one the key, order and remove', () => {
+    const cfg = typesConfig();
+    const stored = typesPage(cfg, { view: 'field', key: 'sport', field: 'subject' });
+    expect(stored.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box wide types']);
+    expect(stored.children[0].textContent).toContain('Subject');
+    expect(stored.textContent).toContain('Key for automations: subject');
+    const kinds = all(stored, (n) => n.tagName === 'select')[0];
+    expect(kinds.children.map((n) => n.textContent)).toEqual(['Text', 'Choice', 'Person', 'Area']);
+    expect(all(stored, (n) => n.tagName === 'textarea')).toHaveLength(0);
+    const order = stored.children[2];
+    expect(order.textContent).toContain('Order');
+    expect(order.textContent).toContain('Place among the fields');
+    const up = byFocus(order, 'field-up');
+    const down = byFocus(order, 'field-down');
+    expect([up.attributes['aria-label'], down.attributes['aria-label']]).toEqual(['Move up', 'Move down']);
+    expect([up.children[0].attributes.icon, down.children[0].attributes.icon]).toEqual(['mdi:chevron-up', 'mdi:chevron-down']);
+    // The first field cannot go up.
+    expect([up.attributes['aria-disabled'], down.attributes['aria-disabled']]).toEqual(['true', undefined]);
+    expect(byFocus(order, 'field-remove').className).toBe('button danger');
+    expect(order.textContent).toContain('Events keep their values. It asks first.');
+    const last = typesPage(cfg, { view: 'field', key: 'sport', field: 'room' });
+    expect(byFocus(last, 'field-down').attributes['aria-disabled']).toBe('true');
+    expect(byFocus(last, 'field-up').attributes['aria-disabled']).toBeUndefined();
+
+    const fresh = typesPage(cfg, { view: 'field', key: 'sport', field: null });
+    expect(fresh.children).toHaveLength(2);
+    expect(fresh.children[0].textContent).toContain('New field');
+    expect(fresh.textContent).not.toContain('Key for automations');
+    const choice = typesPage(cfg, { view: 'field', key: 'sport', field: null }, { form: { view: 'field', key: 'sport', field: null, draft: { key: null, name: 'Boat', kind: 'choice', options: ['Dinghy'] }, original: null, errors: {} } });
+    expect(all(choice, (n) => n.tagName === 'textarea')[0].value).toBe('Dinghy');
+    expect(choice.textContent).toContain('Options, one per line');
   });
 });
 
@@ -908,10 +1078,27 @@ describe('what a save sends', () => {
     const removed = stored();
     removed.fields.splice(0, 1);
     expect(typeSaveMessage(removed, stored()).fields).toEqual([{ key: 'room', name: 'Room', kind: 'area', options: [] }]);
-    const kind = stored();
-    kind.fields[0].kind = 'choice';
-    kind.fields[0].options = ['Ball', 'Swim'];
-    expect(typeSaveMessage(kind, stored()).fields[0]).toEqual({ key: 'subject', name: 'Subject', kind: 'choice', options: ['Ball', 'Swim'] });
+  });
+
+  it('builds the whole type from a form of the looks or of one field', () => {
+    const cfg = typesConfig();
+    const looks = newForm({ view: 'looks', key: 'sport' }, cfg);
+    looks.draft.color = '#2e7d32';
+    const { full, stored: before } = formTypeDraft(looks, cfg);
+    expect(typeSaveMessage(full, before)).toEqual({ type: 'cunning_plan/type/save', key: 'sport', color: '#2e7d32' });
+    const field = newForm({ view: 'field', key: 'sport', field: 'room' }, cfg);
+    field.draft.name = 'Place';
+    const whole = formTypeDraft(field, cfg);
+    expect(whole.index).toBe(1);
+    expect(typeSaveMessage(whole.full, whole.stored).fields.map((f) => [f.key, f.name])).toEqual([
+      ['subject', 'Subject'],
+      ['room', 'Place'],
+    ]);
+    const added = newForm({ view: 'field', key: 'sport', field: null }, cfg);
+    Object.assign(added.draft, { name: 'Coach', kind: 'person' });
+    const next = formTypeDraft(added, cfg);
+    expect(next.index).toBe(2);
+    expect(typeSaveMessage(next.full, next.stored).fields.at(-1)).toEqual({ name: 'Coach', kind: 'person', options: [] });
   });
 
   it('checks a name, and the options of a choice, before asking', () => {
@@ -921,6 +1108,9 @@ describe('what a save sends', () => {
     expect(errors.name).toBe('Give the type a name.');
     expect(errors.fields).toEqual({ 0: 'A choice needs at least one option.', 1: 'Give the field a name.' });
     expect(hasErrors(validateDraft(stored(), typesConfig(), 'en'))).toBe(false);
+    // A form shows each where it has a place for it.
+    expect(formErrors(errors, 'field', 1)).toEqual({ field: 'Give the field a name.', general: 'Give the type a name.' });
+    expect(formErrors(errors, 'looks')).toEqual({ name: 'Give the type a name.', general: 'A choice needs at least one option.' });
   });
 
   it('puts each refusal of the server at its place', () => {
@@ -935,47 +1125,14 @@ describe('what a save sends', () => {
     expect(serverErrors({ code: 'invalid_format', message: "length of value must be at least 1 for dictionary value @ data['name']" }, draft, 'en').name).toMatch(/^Not saved/);
     expect(serverErrors({ code: 'unknown_type', message: 'Unknown type: x' }, draft, 'en').general).toBe('Not saved: Unknown type: x');
   });
-});
 
-describe('Allowed in', () => {
-  const switches = (out) => byRole(out, 'switch').filter((node) => node.attributes['data-focus']?.startsWith('allow-'));
-  const open = (draft, cfg) => renderTypes(doc, typesModel({ config: cfg, lang: 'en', narrow: false, editor: { key: draft.key, draft, original: draft } }), {});
-
-  it('is not there when no calendar limits its types', () => {
-    const cfg = typesConfig({ 'calendar.front_lawn': TYPE_CALENDARS['calendar.front_lawn'] });
-    const out = open(newDraft(cfg), cfg);
-    expect(switches(out)).toHaveLength(0);
-    expect(out.textContent).not.toContain('Allowed in');
-  });
-
-  it('has one switch for each limited calendar, all on for a new type, with the note', () => {
-    const cfg = typesConfig();
-    const out = open(newDraft(cfg), cfg);
-    expect(switches(out).map((node) => node.attributes['aria-label'])).toEqual(['Alex', 'School']);
-    // The user may not change School: it is shown, off and disabled, and never sent.
-    expect(switches(out).map((node) => node.attributes['aria-checked'])).toEqual(['true', 'false']);
-    expect(switches(out).map((node) => node.attributes['aria-disabled'])).toEqual([undefined, 'true']);
-    expect(out.textContent).toContain('These calendars allow only certain types');
-  });
-
-  it('shows where a stored type is allowed, without the note', () => {
-    const cfg = typesConfig();
-    const out = open(draftFromType(SPORT, cfg), cfg);
-    expect(switches(out).map((node) => node.attributes['aria-checked'])).toEqual(['true', 'false']);
-    expect(out.textContent).not.toContain('These calendars allow only certain types');
-  });
-
-  it('adds through type/save and takes out through calendar/save', () => {
+  it('adds to a calendar through type/save and takes out through calendar/save', () => {
     const cfg = typesConfig();
     const draft = draftFromType(PLAIN, cfg);
     const original = draftFromType(PLAIN, cfg);
     draft.allow['calendar.alex'] = false;
     expect(typeSaveMessage(draft, original)).toBe(null);
     expect(removalMessages(draft, original, cfg)).toEqual([{ type: 'cunning_plan/calendar/save', entity_id: 'calendar.alex', types: ['sport'] }]);
-    const sport = draftFromType(SPORT, cfg);
-    const before = draftFromType(SPORT, cfg);
-    sport.allow['calendar.alex'] = false;
-    expect(removalMessages(sport, before, cfg)[0].types).toEqual(['nap']);
     const other = typesConfig({ ...TYPE_CALENDARS, 'calendar.school': { name: 'School', types: ['nap'], control: true } });
     const allowed = draftFromType(SPORT, other);
     const was = draftFromType(SPORT, other);
@@ -983,321 +1140,425 @@ describe('Allowed in', () => {
     expect(typeSaveMessage(allowed, was)).toEqual({ type: 'cunning_plan/type/save', key: 'sport', allow_in: ['calendar.school'] });
   });
 
-  it('refuses to take a type out of the only type of a limited calendar', () => {
+  it('refuses to take out the only type of a limited calendar, or its default type', () => {
     const cfg = typesConfig({ 'calendar.school': { name: 'School', types: ['nap'], control: true } });
     const draft = draftFromType(PLAIN, cfg);
     draft.allow['calendar.school'] = false;
     expect(validateDraft(draft, cfg, 'en').allow).toBe('A calendar needs at least one allowed type.');
+    const withDefault = typesConfig({ 'calendar.alex': { name: 'Alex', types: ['sport', 'nap'], default_type: 'sport', control: true } });
+    const sport = draftFromType(SPORT, withDefault);
+    sport.allow['calendar.alex'] = false;
+    expect(validateDraft(sport, withDefault, 'en').allow).toBe('This type is the default of a calendar. Choose another default first.');
   });
 });
 
-describe('the editor in the element', () => {
+describe('the event types in the element', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
-  function start(callWS, cfg = typesConfig(), { narrow = false } = {}) {
+  const CALS = {
+    ...TYPE_CALENDARS,
+    'calendar.garden': { name: 'Garden', types: ['nap'], control: true },
+  };
+
+  /** A server that keeps what it is sent, and tells the config it has. */
+  function server(initial = typesConfig(CALS)) {
+    const state = { stored: structuredClone(initial), refuse: null, sent: [] };
+    state.callWS = vi.fn(async (msg) => {
+      if (msg.type === 'cunning_plan/config') return structuredClone(state.stored);
+      state.sent.push(msg);
+      if (state.refuse) throw state.refuse;
+      const stored = state.stored;
+      if (msg.type === 'cunning_plan/type/save') {
+        const key = msg.key ?? msg.name.toLowerCase();
+        const type = { fields: [], ...stored.types[key], key };
+        for (const prop of ['name', 'icon', 'color', 'auto_done', 'daily_routine', 'presence']) if (prop in msg) type[prop] = msg[prop];
+        if (msg.fields) type.fields = msg.fields.map((field) => ({ key: field.key ?? field.name.toLowerCase(), ...field }));
+        stored.types = { ...stored.types, [key]: type };
+        for (const entity of msg.allow_in ?? []) stored.calendars[entity].types = [...stored.calendars[entity].types, key];
+        return { key };
+      }
+      if (msg.type === 'cunning_plan/calendar/save') {
+        stored.calendars[msg.entity_id].types = msg.types;
+        return { subentry_id: 'x' };
+      }
+      return {};
+    });
+    return state;
+  }
+
+  function start(srv, path = '/setup/types', { admin = true } = {}) {
+    vi.useFakeTimers();
     vi.stubGlobal('document', doc);
     const element = new CunningPlanSettings();
     element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
     element.onChanged = vi.fn();
     element.onDenied = vi.fn();
+    element.onIntegration = vi.fn();
+    // As the page does: a new address comes back as the route.
+    element.onNavigate = vi.fn((to) => {
+      element.route = { prefix: '/cunning_plan', path: to === 'overview' ? '/setup' : `/setup/${to}` };
+    });
     element.connectedCallback();
-    element.hass = hass({ callWS });
-    element.narrow = narrow;
-    element.config = cfg;
-    element.section = 'types';
+    element.hass = hass({ callWS: srv.callWS, user: { is_admin: admin } });
+    element.config = structuredClone(srv.stored);
+    element.route = { prefix: '/cunning_plan', path };
     return element;
   }
   const root = (element) => element._content.children[0];
-  const focus = (element, key) => all(root(element), (n) => n.attributes?.['data-focus'] === key)[0];
-  const tick = async () => {
-    for (let i = 0; i < 6; i++) await Promise.resolve();
+  const focus = (element, key) => byFocus(root(element), key);
+  const checked = (element, key) => focus(element, key).attributes['aria-checked'];
+  const settle = () => vi.advanceTimersByTimeAsync(50);
+  const type = (element, key, text) => {
+    focus(element, key).value = text;
+    focus(element, key).fire('input');
   };
 
-  it('opens a type from its row and fills the editor', () => {
-    const element = start(vi.fn());
+  it('opens a type from the list and its looks from the type, each at its own address', () => {
+    const srv = server();
+    const element = start(srv);
     focus(element, 'type-sport').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    expect(root(element).children[0].textContent).toContain('Sport');
+    focus(element, 'looks').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport/looks');
     expect(focus(element, 'name').value).toBe('Sport');
-    expect(focus(element, 'type-sport').className).toBe('row chosen');
-    expect(byClass(root(element), 'types-editor')).toHaveLength(1);
+    focus(element, 'back').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    focus(element, 'back').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types');
+    focus(element, 'back').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('overview');
+    expect(srv.sent).toEqual([]);
   });
 
-  it('creates a type from its name only, shows a missing name at the field', async () => {
-    const callWS = vi.fn(async () => ({ key: 'sailing' }));
-    const element = start(callWS, typesConfig({}));
-    focus(element, 'add-type').fire('click');
-    focus(element, 'save').fire('click');
-    expect(byClass(root(element), 'problem')[0].textContent).toBe('Give the type a name.');
-    expect(callWS).not.toHaveBeenCalled();
-    focus(element, 'name').value = 'Sailing';
-    focus(element, 'name').fire('input');
-    expect(callWS).not.toHaveBeenCalled();
-    // The typed text is kept when the page draws again.
-    element.hass = hass({ callWS });
-    expect(focus(element, 'name').value).toBe('Sailing');
+  it('shows the list for an unknown type and the delete link only to administrators', () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/gone/looks');
+    expect(focus(element, 'add-type')).toBeDefined();
+    element.route = { prefix: '/cunning_plan', path: '/setup/types/sport' };
+    focus(element, 'delete-type').fire('click');
+    expect(element.onIntegration).toHaveBeenCalled();
+    const other = start(server(), '/setup/types/sport', { admin: false });
+    expect(focus(other, 'delete-type')).toBeUndefined();
   });
 
-  it('sends one type/save, waits for the reload, keeps the chosen type, then takes it out of a calendar', async () => {
-    vi.useFakeTimers();
-    let reloading = false;
-    let stored = typesConfig();
-    const callWS = vi.fn(async (msg) => {
-      if (msg.type === 'cunning_plan/type/save') {
-        stored = typesConfig(stored.calendars, { ...stored.types, sport: { ...SPORT, name: 'Swimming' } });
-        reloading = true;
-        setTimeout(() => (reloading = false), 1500);
-        return { key: 'sport' };
-      }
-      if (msg.type === 'cunning_plan/calendar/save') {
-        const cals = { ...stored.calendars, [msg.entity_id]: { ...stored.calendars[msg.entity_id], types: msg.types } };
-        stored = typesConfig(cals, stored.types);
-        return { subentry_id: 'x' };
-      }
-      if (reloading) throw { code: 'unknown_command', message: 'gone' };
-      return stored;
+  for (const [name, act, sent, before, after] of [
+    ['Daily routine', (element) => focus(element, 'routine').fire('click'), { daily_routine: false }, 'true', 'false'],
+    ['Done when it is over', (element) => focus(element, 'auto-done').fire('click'), { auto_done: true }, 'false', 'true'],
+  ]) {
+    it(`sends exactly one message for the switch ${name}, moves it at once, and says Saved`, async () => {
+      const srv = server();
+      const element = start(srv, '/setup/types/sport');
+      const key = name === 'Daily routine' ? 'routine' : 'auto-done';
+      expect(checked(element, key)).toBe(before);
+      act(element);
+      expect(checked(element, key)).toBe(after);
+      expect(focus(element, key).attributes['aria-disabled']).toBe('true');
+      expect(root(element).textContent).toContain('Saving and reloading the calendars…');
+      await settle();
+      expect(srv.sent).toEqual([{ type: 'cunning_plan/type/save', key: 'sport', ...sent }]);
+      expect(checked(element, key)).toBe(after);
+      expect(focus(element, key).attributes['aria-disabled']).toBeUndefined();
+      const answer = byRole(root(element), 'status').find((node) => node.textContent.includes('Saved'));
+      expect(answer.children[0].attributes.icon).toBe('mdi:check');
+      expect(element.onChanged).toHaveBeenCalledWith(expect.objectContaining({ types: expect.any(Object) }));
     });
-    const element = start(callWS);
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'name').value = 'Swimming';
-    focus(element, 'name').fire('input');
+
+    it(`puts the switch ${name} back when the server refuses`, async () => {
+      const srv = server();
+      srv.refuse = { code: 'invalid_format', message: 'No' };
+      const element = start(srv, '/setup/types/sport');
+      const key = name === 'Daily routine' ? 'routine' : 'auto-done';
+      act(element);
+      await settle();
+      expect(srv.sent).toHaveLength(1);
+      expect(checked(element, key)).toBe(before);
+      expect(byClass(root(element), 'problem')[0].textContent).toBe('Not saved: No');
+    });
+  }
+
+  it('sends the presence from the select, and puts it back when refused', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport');
+    const select = () => all(root(element), (n) => n.tagName === 'select')[0];
+    select().value = 'home';
+    select().fire('change');
+    expect(select().value).toBe('home');
+    expect(select().attributes.disabled).toBe('disabled');
+    await settle();
+    select().value = '';
+    select().fire('change');
+    await settle();
+    expect(srv.sent).toEqual([
+      { type: 'cunning_plan/type/save', key: 'sport', presence: 'home' },
+      { type: 'cunning_plan/type/save', key: 'sport', presence: null },
+    ]);
+    srv.refuse = { code: 'invalid_format', message: 'No' };
+    select().value = 'away';
+    select().fire('change');
+    await settle();
+    expect(select().value).toBe('');
+    expect(srv.sent).toHaveLength(3);
+  });
+
+  it('allows a type in a calendar with type/save and takes it out with calendar/save', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport');
+    expect(checked(element, 'allow-calendar.garden')).toBe('false');
+    focus(element, 'allow-calendar.garden').fire('click');
+    expect(checked(element, 'allow-calendar.garden')).toBe('true');
+    await settle();
+    expect(srv.sent).toEqual([{ type: 'cunning_plan/type/save', key: 'sport', allow_in: ['calendar.garden'] }]);
     focus(element, 'allow-calendar.alex').fire('click');
-    focus(element, 'save').fire('click');
-    await vi.advanceTimersByTimeAsync(10);
-    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/type/save', key: 'sport', name: 'Swimming' });
-    // While the calendars are away the chosen type and the busy editor stay.
-    expect(focus(element, 'type-sport').className).toBe('row chosen');
-    expect(byClass(root(element), 'types-editor')[0].attributes['aria-busy']).toBe('true');
-    expect(root(element).textContent).toContain('Saving and reloading the calendars…');
-    expect(callWS.mock.calls.some(([msg]) => msg.type === 'cunning_plan/calendar/save')).toBe(false);
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/calendar/save', entity_id: 'calendar.alex', types: ['nap'] });
-    expect(focus(element, 'type-sport').className).toBe('row chosen');
+    await settle();
+    expect(srv.sent.at(-1)).toEqual({ type: 'cunning_plan/calendar/save', entity_id: 'calendar.alex', types: ['nap'] });
+    expect(srv.sent).toHaveLength(2);
+    expect(checked(element, 'allow-calendar.alex')).toBe('false');
+    expect(root(element).textContent).toContain('Saved');
+  });
+
+  it('refuses to take out the last type of a calendar or its default, without asking the server', async () => {
+    const srv = server(typesConfig({ ...CALS, 'calendar.alex': { name: 'Alex', types: ['sport', 'nap'], default_type: 'sport', control: true } }));
+    const element = start(srv, '/setup/types/nap');
+    focus(element, 'allow-calendar.garden').fire('click');
+    await settle();
+    expect(checked(element, 'allow-calendar.garden')).toBe('true');
+    expect(byClass(root(element), 'problem')[0].textContent).toBe('A calendar needs at least one allowed type.');
+    element.route = { prefix: '/cunning_plan', path: '/setup/types/sport' };
+    focus(element, 'allow-calendar.alex').fire('click');
+    await settle();
+    expect(checked(element, 'allow-calendar.alex')).toBe('true');
+    expect(byClass(root(element), 'problem')[0].textContent).toMatch(/default of a calendar/);
+    expect(srv.sent).toEqual([]);
+  });
+
+  it('saves the looks only with Save, then goes to the type', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/looks');
+    type(element, 'name', 'Swimming');
+    await settle();
+    expect(srv.sent).toEqual([]);
+    // The typed text stays when the page draws again.
+    element.hass = hass({ callWS: srv.callWS });
     expect(focus(element, 'name').value).toBe('Swimming');
-    expect(byClass(root(element), 'types-editor')[0].attributes['aria-busy']).toBeUndefined();
-    expect(element.onChanged).toHaveBeenCalled();
-  });
-
-  it('keeps the input and says where the server refused', async () => {
-    const callWS = vi.fn(async () => {
-      throw { code: 'choice_without_options', message: 'A choice needs options' };
-    });
-    const element = start(callWS);
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'add-field').fire('click');
-    focus(element, 'field-name').value = 'Coach';
-    focus(element, 'field-name').fire('input');
-    focus(element, 'kind-choice').fire('click');
-    const options = all(root(element), (n) => n.tagName === 'textarea')[0];
-    options.value = 'Sam';
-    options.fire('input');
     focus(element, 'save').fire('click');
-    await tick();
-    const problem = byClass(root(element), 'problem')[0];
-    expect(problem.textContent).toBe('A choice needs at least one option.');
-    expect(all(root(element), (n) => n.tagName === 'textarea')[0].value).toBe('Sam');
-    expect(focus(element, 'name').value).toBe('Sport');
+    expect(root(element).textContent).toContain('Saving and reloading the calendars…');
+    await settle();
+    expect(srv.sent).toEqual([{ type: 'cunning_plan/type/save', key: 'sport', name: 'Swimming' }]);
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    expect(root(element).children[0].textContent).toContain('Swimming');
+    expect(root(element).textContent).toContain('Saved');
   });
 
-  it('edits the fields: add, rename, move, remove, with the key in small text', () => {
-    const element = start(vi.fn());
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'chip-0').fire('click');
-    expect(root(element).textContent).toContain('Key: subject');
-    focus(element, 'field-right').fire('click');
-    expect(element._editor.draft.fields.map((f) => f.key)).toEqual(['room', 'subject']);
-    expect(element._editor.open).toBe(1);
-    focus(element, 'field-name').value = 'Topic';
-    focus(element, 'field-name').fire('input');
-    expect(element._editor.draft.fields[1]).toMatchObject({ key: 'subject', name: 'Topic' });
-    expect(root(element).textContent).toContain('Events keep their values.');
-    focus(element, 'field-remove').fire('click');
-    expect(element._editor.draft.fields.map((f) => f.key)).toEqual(['room']);
-    focus(element, 'add-field').fire('click');
-    expect(element._editor.draft.fields).toHaveLength(2);
+  it('shows a missing name at the field and the server refusal in the form', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/looks');
+    type(element, 'name', ' ');
+    focus(element, 'save').fire('click');
+    expect(byClass(root(element), 'wrong')[0].textContent).toContain('Give the type a name.');
+    expect(srv.sent).toEqual([]);
+    type(element, 'name', 'Swimming');
+    srv.refuse = { code: 'invalid_format', message: "bad value @ data['name']" };
+    focus(element, 'save').fire('click');
+    await settle();
+    expect(byClass(root(element), 'wrong')[0].textContent).toMatch(/^Name/);
+    expect(focus(element, 'name').value).toBe('Swimming');
+    expect(element.onNavigate).not.toHaveBeenCalledWith('types/sport');
   });
 
-  it('asks once before leaving with unsaved changes', () => {
-    const element = start(vi.fn());
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'type-nap').fire('click');
-    // Nothing changed: no question.
-    expect(focus(element, 'name').value).toBe('Nap');
-    focus(element, 'name').value = 'Siesta';
-    focus(element, 'name').fire('input');
-    focus(element, 'type-sport').fire('click');
-    expect(root(element).textContent).toContain('Discard the changes?');
-    expect(focus(element, 'name').value).toBe('Siesta');
-    focus(element, 'keep').fire('click');
-    expect(root(element).textContent).not.toContain('Discard the changes?');
-    focus(element, 'cancel').fire('click');
-    expect(root(element).textContent).toContain('Discard the changes?');
-    focus(element, 'discard').fire('click');
-    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
-    // A second way out keeps asking; only the button drops the changes.
-    focus(element, 'type-nap').fire('click');
-    focus(element, 'name').value = 'Again';
-    focus(element, 'name').fire('input');
+  it('creates a type with its calendars, and then goes to its page', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types');
     focus(element, 'add-type').fire('click');
-    focus(element, 'cancel').fire('click');
-    focus(element, 'cancel').fire('click');
-    expect(byRole(root(element), 'alertdialog')).toHaveLength(1);
-    expect(focus(element, 'name').value).toBe('Again');
-    focus(element, 'discard').fire('click');
-    expect(byRole(root(element), 'alertdialog')).toHaveLength(0);
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/new');
+    expect(checked(element, 'allow-calendar.alex')).toBe('true');
+    expect(checked(element, 'allow-calendar.garden')).toBe('true');
+    focus(element, 'allow-calendar.garden').fire('click');
+    type(element, 'name', 'Sailing');
+    focus(element, 'save').fire('click');
+    await settle();
+    expect(srv.sent).toEqual([{ type: 'cunning_plan/type/save', name: 'Sailing', allow_in: ['calendar.alex'] }]);
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sailing');
+    expect(root(element).children[0].textContent).toContain('Sailing');
+    expect(focus(element, 'routine')).toBeDefined();
   });
 
-  it('asks on the narrow page too, and a second tap on the arrow keeps the changes', () => {
-    const element = start(vi.fn(), typesConfig(), { narrow: true });
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'name').value = 'Mine';
-    focus(element, 'name').fire('input');
-    focus(element, 'back').fire('click');
-    focus(element, 'back').fire('click');
-    expect(element._editor.draft.name).toBe('Mine');
-    expect(byClass(root(element), 'ask-layer')).toHaveLength(1);
-  });
-
-  it('holds a change of the tab until the changes are discarded', () => {
-    const element = start(vi.fn());
-    const go = vi.fn();
-    focus(element, 'type-sport').fire('click');
-    expect(element.guard(go)).toBe(false);
-    focus(element, 'name').value = 'Mine';
-    focus(element, 'name').fire('input');
-    expect(element.guard(go)).toBe(true);
-    expect(go).not.toHaveBeenCalled();
-    focus(element, 'discard').fire('click');
-    expect(go).toHaveBeenCalledOnce();
-    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
-  });
-
-  it('puts the address back on Back of the browser, and goes there after Discard', () => {
-    const location = { pathname: '/cunning_plan/setup', search: '' };
+  it('asks before the way back, Cancel, a tab change and Back of the browser drop a form', () => {
+    const location = { pathname: '/cunning_plan/setup/types/sport/looks', search: '' };
     const pushState = vi.fn();
     vi.stubGlobal('location', location);
     vi.stubGlobal('history', { pushState, back: vi.fn(), state: null });
-    const told = vi.fn();
-    vi.stubGlobal('dispatchEvent', told);
-    const element = start(vi.fn());
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/looks');
     element.onPath = vi.fn();
-    const back = () => {
-      location.pathname = '/cunning_plan/calendar';
-      const ev = { stopImmediatePropagation: vi.fn() };
-      element._popState(ev);
-      return ev;
-    };
-    // Nothing unsaved: Back goes on to Home Assistant.
-    expect(back().stopImmediatePropagation).not.toHaveBeenCalled();
-    location.pathname = '/cunning_plan/setup';
-    element.hass = hass({ callWS: vi.fn() });
-    focus(element, 'type-sport').fire('click');
-    focus(element, 'name').value = 'Mine';
-    focus(element, 'name').fire('input');
-    // Home Assistant may have drawn the new address already: it is not remembered.
+    // Nothing typed: no question.
+    focus(element, 'cancel').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    element.route = { prefix: '/cunning_plan', path: '/setup/types/sport/looks' };
+    element.onNavigate.mockClear();
+    type(element, 'name', 'Mine');
+    focus(element, 'back').fire('click');
+    expect(byRole(root(element), 'alertdialog')).toHaveLength(1);
+    expect(root(element).textContent).toContain('Discard the changes?');
+    focus(element, 'keep').fire('click');
+    expect(focus(element, 'name').value).toBe('Mine');
+    focus(element, 'cancel').fire('click');
+    expect(byRole(root(element), 'alertdialog')).toHaveLength(1);
+    focus(element, 'keep').fire('click');
+    const go = vi.fn();
+    expect(element.guard(go)).toBe(true);
+    focus(element, 'keep').fire('click');
     location.pathname = '/cunning_plan/calendar';
-    element.hass = hass({ callWS: vi.fn() });
-    expect(back().stopImmediatePropagation).toHaveBeenCalled();
-    expect(told).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'location-changed' }));
-    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup');
-    expect(element.onPath).not.toHaveBeenCalled();
+    const ev = { stopImmediatePropagation: vi.fn() };
+    element._popState(ev);
+    expect(ev.stopImmediatePropagation).toHaveBeenCalled();
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/setup/types/sport/looks');
+    expect(element.onNavigate).not.toHaveBeenCalled();
     focus(element, 'discard').fire('click');
     expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/calendar');
+    expect(element._editor).toBe(null);
+    expect(go).not.toHaveBeenCalled();
+    expect(srv.sent).toEqual([]);
   });
 
-  it('opens the editor as a page of its own where list and editor do not fit side by side', () => {
-    const element = start(vi.fn());
-    element.onNavigate = vi.fn();
-    element.width = 640;
-    focus(element, 'type-sport').fire('click');
-    // The area has its own address already: Back of the browser leaves it.
-    expect(element.onNavigate).not.toHaveBeenCalled();
-    expect(root(element).children).toHaveLength(1);
-    expect(byClass(root(element), 'narrow-editor')).toHaveLength(1);
-    expect(focus(element, 'type-nap')).toBeUndefined();
-    // Back of the browser leaves the area, which closes the page again.
-    element.section = null;
-    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
-    element.section = 'types';
-    element.width = 1200;
-    focus(element, 'type-sport').fire('click');
-    expect(root(element).children).toHaveLength(2);
-    expect(byClass(root(element), 'types-editor')).toHaveLength(1);
+  it('adds a field with Save only, and renames one with the same key', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport');
+    focus(element, 'add-field').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport/field/new');
+    expect(root(element).children[0].textContent).toContain('New field');
+    type(element, 'field-name', 'Coach');
+    const kind = all(root(element), (n) => n.tagName === 'select')[0];
+    kind.value = 'choice';
+    kind.fire('change');
+    const options = all(root(element), (n) => n.tagName === 'textarea')[0];
+    options.value = 'Sam\nKim';
+    options.fire('input');
+    await settle();
+    expect(srv.sent).toEqual([]);
+    focus(element, 'save').fire('click');
+    await settle();
+    expect(srv.sent).toEqual([
+      {
+        type: 'cunning_plan/type/save',
+        key: 'sport',
+        fields: [
+          { key: 'subject', name: 'Subject', kind: 'text', options: [] },
+          { key: 'room', name: 'Room', kind: 'area', options: [] },
+          { name: 'Coach', kind: 'choice', options: ['Sam', 'Kim'] },
+        ],
+      },
+    ]);
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    focus(element, 'field-room').fire('click');
+    expect(root(element).textContent).toContain('Key for automations: room');
+    type(element, 'field-name', 'Place');
+    focus(element, 'save').fire('click');
+    await settle();
+    expect(srv.sent.at(-1).fields.map((field) => [field.key, field.name])).toEqual([
+      ['subject', 'Subject'],
+      ['room', 'Place'],
+      ['coach', 'Coach'],
+    ]);
   });
 
-  it('heads the calendars with their section name', () => {
-    const element = start(vi.fn());
-    element.section = 'calendars';
+  it('marks a field without a name or a choice without options at the field', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/field/new');
+    focus(element, 'save').fire('click');
+    expect(byClass(root(element), 'wrong')[0].textContent).toContain('Give the field a name.');
+    type(element, 'field-name', 'Boat');
+    const kind = all(root(element), (n) => n.tagName === 'select')[0];
+    kind.value = 'choice';
+    kind.fire('change');
+    focus(element, 'save').fire('click');
+    const wrong = byClass(root(element), 'wrong');
+    expect(wrong).toHaveLength(1);
+    expect(wrong[0].textContent).toContain('A choice needs at least one option.');
+    expect(srv.sent).toEqual([]);
+  });
+
+  it('moves a field at once with its key, and stops at the ends', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/field/subject');
+    focus(element, 'field-up').fire('click');
+    focus(element, 'field-down').fire('click');
+    expect(focus(element, 'field-down').attributes['aria-disabled']).toBe('true');
+    await settle();
+    expect(srv.sent).toEqual([
+      {
+        type: 'cunning_plan/type/save',
+        key: 'sport',
+        fields: [
+          { key: 'room', name: 'Room', kind: 'area', options: [] },
+          { key: 'subject', name: 'Subject', kind: 'text', options: [] },
+        ],
+      },
+    ]);
+    expect(focus(element, 'field-down').attributes['aria-disabled']).toBe('true');
+    expect(focus(element, 'field-up').attributes['aria-disabled']).toBeUndefined();
+    expect(root(element).textContent).toContain('Saved');
+  });
+
+  it('asks before it removes a field, then removes it and keeps the other keys', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/field/subject');
+    focus(element, 'field-remove').fire('click');
+    const dialog = byRole(root(element), 'alertdialog')[0];
+    expect(dialog.textContent).toContain('Remove the field Subject?');
+    expect(focus(element, 'discard').textContent).toContain('Remove');
+    expect(focus(element, 'discard').className).toBe('button danger');
+    expect(focus(element, 'keep').textContent).toContain('Cancel');
+    focus(element, 'keep').fire('click');
+    await settle();
+    expect(srv.sent).toEqual([]);
+    focus(element, 'field-remove').fire('click');
+    focus(element, 'discard').fire('click');
+    expect(element.onNavigate).toHaveBeenLastCalledWith('types/sport');
+    await settle();
+    expect(srv.sent).toEqual([{ type: 'cunning_plan/type/save', key: 'sport', fields: [{ key: 'room', name: 'Room', kind: 'area', options: [] }] }]);
+    expect(all(root(element), (n) => n.attributes?.['data-focus']?.startsWith('field-'))).toHaveLength(1);
+    expect(root(element).textContent).toContain('Saved');
+  });
+
+  it('follows a new config while a form is clean, keeps the typed changes while dirty', () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport/looks');
+    element.config = typesConfig(CALS, { sport: { ...SPORT, name: 'Sports' }, nap: PLAIN });
+    expect(focus(element, 'name').value).toBe('Sports');
+    type(element, 'name', 'Mine');
+    element.config = typesConfig(CALS, { sport: { ...SPORT, name: 'Other' }, nap: PLAIN });
+    expect(focus(element, 'name').value).toBe('Mine');
+  });
+
+  it('says the change is saved, not failed, when the calendars do not come back in time', async () => {
+    const srv = server();
+    const element = start(srv, '/setup/types/sport');
+    const callWS = srv.callWS;
+    element.hass = hass({
+      callWS: vi.fn(async (msg) => {
+        if (msg.type === 'cunning_plan/config') throw new Error('gone');
+        return callWS(msg);
+      }),
+    });
+    focus(element, 'routine').fire('click');
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(root(element).textContent).toContain('Saved. Reload the page if the change does not show.');
+    expect(byClass(root(element), 'problem')).toHaveLength(0);
+    expect(element.onChanged).toHaveBeenCalledWith(null);
+  });
+
+  it('heads the calendars with their area name', () => {
+    const element = start(server());
+    element.route = { prefix: '/cunning_plan', path: '/setup/calendars' };
     expect(root(element).children[0].textContent).toContain('Calendars and people');
     const box = byClass(root(element), 'calendars')[0];
     expect(box.className).toContain('in-section');
     expect(box.className).not.toContain('third');
-  });
-
-  it('marks a field without a name itself', () => {
-    const element = start(vi.fn());
-    focus(element, 'add-type').fire('click');
-    focus(element, 'name').value = 'Sailing';
-    focus(element, 'name').fire('input');
-    focus(element, 'add-field').fire('click');
-    focus(element, 'save').fire('click');
-    const wrong = byClass(root(element), 'wrong');
-    expect(wrong).toHaveLength(1);
-    expect(wrong[0].textContent).toContain('Name of the field');
-    expect(byClass(root(element), 'problem')).toHaveLength(1);
-  });
-
-  it('shows who a calendar belongs to in Allowed in, and its symbol only without a person', () => {
-    const calendars = {
-      'calendar.alex': { name: 'Alex', types: ['sport'], control: true, person: 'person.alex', color: '#c2185b' },
-      'calendar.garden': { name: 'Garden', types: ['sport'], control: true, icon: 'mdi:flower', color: '#2e7d32' },
-    };
-    const element = start(vi.fn(), typesConfig(calendars));
-    element.hass = hass({ callWS: vi.fn(), states: { 'person.alex': { attributes: { friendly_name: 'Alex', entity_picture: '/alex.png' } } } });
-    focus(element, 'type-sport').fire('click');
-    const editor = byClass(root(element), 'types-editor')[0];
-    const [alex, garden] = byClass(editor, 'ring');
-    expect(alex.children[0].tagName).toBe('img');
-    expect(alex.children[0].attributes.src).toBe('/alex.png');
-    expect(garden.children[0].attributes.icon).toBe('mdi:flower');
-  });
-
-  it('keeps the place in Setup when the page is built anew for its new name', async () => {
-    const store = new Map();
-    vi.stubGlobal('sessionStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
-    const frames = [];
-    vi.stubGlobal('requestAnimationFrame', (fn) => frames.push(fn));
-    const old = start(vi.fn(async (msg) => config({ sidebar_title: msg.sidebar_title }).settings), config());
-    old._scroller = () => ({ scrollTop: 640 });
-    await old._saveTitle('Plan');
-    for (const fn of frames.splice(0)) fn();
-    expect(store.size).toBe(1);
-    const scroller = { scrollTop: 0 };
-    vi.stubGlobal('document', doc);
-    const built = new CunningPlanSettings();
-    built.attachShadow = () => (built.shadow = fakeNode('#shadow'));
-    built._scroller = () => scroller;
-    built.connectedCallback();
-    built.hass = hass({ callWS: vi.fn() });
-    built.config = config({ sidebar_title: 'Plan' });
-    for (const fn of frames.splice(0)) fn();
-    expect(scroller.scrollTop).toBe(640);
-    expect(store.size).toBe(0);
-  });
-
-  it('follows a new config while clean, and keeps the typed changes while dirty', () => {
-    const element = start(vi.fn());
-    focus(element, 'type-sport').fire('click');
-    element.config = typesConfig(TYPE_CALENDARS, { sport: { ...SPORT, name: 'Sports' }, nap: PLAIN });
-    expect(focus(element, 'name').value).toBe('Sports');
-    focus(element, 'name').value = 'Mine';
-    focus(element, 'name').fire('input');
-    element.config = typesConfig(TYPE_CALENDARS, { sport: { ...SPORT, name: 'Other' }, nap: PLAIN });
-    expect(focus(element, 'name').value).toBe('Mine');
-    // A type that is gone (deleted on the integration page) closes the editor.
-    element.config = typesConfig(TYPE_CALENDARS, { nap: PLAIN });
-    expect(byClass(root(element), 'types-editor')).toHaveLength(0);
   });
 });
 

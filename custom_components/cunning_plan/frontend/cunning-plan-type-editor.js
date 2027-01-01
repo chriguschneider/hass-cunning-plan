@@ -561,6 +561,7 @@ export function typesModel({ config, hass, lang, page = LIST, form = null, busy 
     view: shown.view,
     key: shown.key ?? null,
     field: shown.field ?? null,
+    parent: parentPath(shown),
     busy: Boolean(busy),
     note: note ?? null,
     admin: Boolean(admin),

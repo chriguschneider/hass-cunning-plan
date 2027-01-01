@@ -197,26 +197,43 @@ the overview and `/setup/types`, `/setup/calendars`, `/setup/links`,
 `/setup/routine` and `/setup/name` for the pages (the old `/setup/page` shows
 the overview). The areas are:
 
-- **Event types**: the heading, "Add type" (outlined, with a plus) and one row
-  per type: its icon in white on a round badge in its color, its name, below it
-  in gray "Daily routine · Subject, room" (the routine if on, then the fields,
-  or "No fields") and an arrow. On a wide screen the editor stands at the right
-  of the list in the same box; on a phone it is a page of its own with a back
-  arrow, "Edit Sport" and Save, and its groups as boxes below each other. The
-  editor has the symbol and color at the left and, at the right: the **name**;
-  the **fields** as chips in order with "Add field" (a tap on a chip opens its
-  row: name, kind text, choice, person or area, the options of a choice, move
-  to the left or right, remove, which keeps the values events already have; the
-  kind of a stored field can change, its key stays and is shown in small gray
-  text); **Daily routine** ("Summed up in month and list, never asked about in
-  Needs you"); **Done when it is over** ("Nobody has to confirm it");
-  **Presence** (says nothing, away or at home); and **Allowed in**, only if
-  calendars limit their types, one switch per such calendar (all on for a new
-  type; a calendar you may not change is shown but disabled). Save sends one
-  change with only what changed; taking a type out of a calendar follows
-  after the reload. An error of the server stands at its field and the input
-  stays. Leaving with unsaved changes asks once. Deleting a type stays on the
-  integration page.
+- **Event types**: a list that only leads on, and one page per type, the
+  same at every width. Each page has its own address and starts with a back
+  arrow to the page above it: `/setup/types` the list, `/setup/types/new`,
+  `/setup/types/<key>` one type, `/setup/types/<key>/looks`,
+  `/setup/types/<key>/field/new` and `/setup/types/<key>/field/<field key>`.
+  An address that names no type or field shows the list.
+  - The **list** has one row per type: its icon in white on a round badge in
+    its color, its name, below it in gray "Daily routine · Subject · Room ·
+    away" (the routine if on, the fields, and away or at home; "No fields"
+    when there is nothing) and an arrow. Below the rows **Add event type**.
+  - **One type** has, in its first box, a row **Name, symbol and color**
+    that leads to those, then **Daily routine** ("Summed up in month and list,
+    never asked about in Needs you"), **Done when it is over** ("Nobody has to
+    confirm it") and **Presence** (away, says nothing or at home). The box
+    **Fields** lists the fields (name and kind, each leading to its page) with
+    **Add field**. The box **Allowed in** is there only if calendars limit
+    their types: one switch per such calendar (a calendar you may not change
+    is shown but disabled). Administrators also get **Delete this event type
+    in Home Assistant**, which opens the integration page.
+  - The settings of one type work at once: a tap moves the switch, sends one
+    change with only what changed, waits for the reload and says "Saved"; if
+    the server refuses, the control goes back and its message is shown.
+    Switching a calendar on sends `cunning_plan/type/save`, off
+    `cunning_plan/calendar/save`. The last type of a calendar and a
+    calendar's default type cannot be taken out.
+  - **Name, symbol and color** and **New event type** are forms: the name,
+    the symbol picker and the colors, for a new type also Allowed in (all on)
+    and the note that fields and the rest are set after saving. Nothing is
+    saved before **Save**; a new type then opens its page.
+  - A **field** is a form too: its name (a stored field shows "Key for
+    automations: teacher"; the key never changes), its kind (text, choice,
+    person or area) and, for a choice, its options one per line. A stored
+    field also has **Order** (move up or down, saved at once) and **Remove
+    field**, which asks first; events keep their values.
+  - A form with unsaved changes asks before the back arrow, Cancel, another
+    tab or Back of the browser drops it. An error of the server stands at its
+    field and the input stays. Deleting a type stays on the integration page.
 - **Calendars and people**: the heading, "Add" (outlined, with a plus) and one
   row per calendar, ours and other ones (Google, CalDAV) in one order: the
   person's picture or the symbol in a ring in the calendar's color, the name,
