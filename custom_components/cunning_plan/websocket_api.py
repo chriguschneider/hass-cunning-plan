@@ -30,6 +30,7 @@ from .const import (
     CONF_DEFAULT_TYPE,
     CONF_FIELDS,
     CONF_FIRST_TAB,
+    CONF_HIDDEN_USERS,
     CONF_ICON,
     CONF_ID,
     CONF_KEY,
@@ -69,8 +70,18 @@ from .definitions import (
     unique_key,
 )
 from .model import TYPE_PRESENCE_VALUES
+from .viewers import (
+    DATA_VIEWERS,
+    async_sync_quietly,
+    hidden_users,
+    listed_users,
+    may_see_page,
+)
 
 WS_CONFIG = f"{DOMAIN}/config"
+WS_VIEWERS = f"{DOMAIN}/viewers"
+WS_VIEWERS_SAVE = f"{DOMAIN}/viewers/save"
+WS_ENTRY = f"{DOMAIN}/entry"
 WS_SETTINGS_SAVE = f"{DOMAIN}/settings/save"
 WS_SETTINGS_CALENDARS = f"{DOMAIN}/settings/calendars"
 WS_TYPE_SAVE = f"{DOMAIN}/type/save"
@@ -101,6 +112,12 @@ _LOOKS = (CONF_PERSON, CONF_COLOR, CONF_ICON, CONF_NAME)
 # who may change settings, and the sidebar and /calendar of every user (#194).
 _ADMIN_ONLY_SETTINGS = (CONF_SETTINGS_ACCESS, CONF_SIDEBAR, CONF_REPLACE_CALENDAR)
 
+# What the card's "New type" sends to cunning_plan/type/save; a user who may
+# not see the page keeps exactly this (#204).
+_CARD_TYPE_SAVE = frozenset(
+    {"type", "id", CONF_NAME, CONF_ICON, CONF_COLOR, "allow_in"}
+)
+
 
 @callback
 def async_setup_websocket_api(hass: HomeAssistant) -> None:
@@ -112,6 +129,9 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_calendar_save)
     websocket_api.async_register_command(hass, ws_setup_save)
     websocket_api.async_register_command(hass, ws_setup_create)
+    websocket_api.async_register_command(hass, ws_viewers)
+    websocket_api.async_register_command(hass, ws_viewers_save)
+    websocket_api.async_register_command(hass, ws_entry)
 
 
 def _choice(options: Mapping[str, Any], key: str, allowed: list[str]) -> str:
@@ -150,9 +170,20 @@ def may_edit_settings(hass: HomeAssistant, entry: ConfigEntry, user: User) -> bo
 
 
 def _settings(hass: HomeAssistant, entry: ConfigEntry, user: User) -> dict[str, Any]:
-    """The page's settings and what this user may do with them."""
+    """The page's settings and what this user may do with them.
+
+    A user who may not see the page learns nothing of it, only what the card
+    on a dashboard needs (#204).
+    """
+    if not may_see_page(entry, user):
+        return {
+            "page": False,
+            "can_edit": may_edit_settings(hass, entry, user),
+            "can_edit_access": False,
+        }
     options = entry.options
     return {
+        "page": True,
         CONF_FIRST_TAB: _choice(options, CONF_FIRST_TAB, FIRST_TABS),
         CONF_SETTINGS_ACCESS: _choice(options, CONF_SETTINGS_ACCESS, SETTINGS_ACCESS),
         CONF_SIDEBAR_TITLE: _sidebar_title(options),
@@ -212,8 +243,22 @@ def ws_config(
     if (loaded := _loaded_entry(hass)) is not None:
         result["settings"] = _settings(hass, loaded, connection.user)
         result["foreign"] = _foreign(hass, loaded, connection.user)
-        result["order"] = _order(hass, loaded, connection.user)
+        # Only the page reads the order.
+        if may_see_page(loaded, connection.user):
+            result["order"] = _order(hass, loaded, connection.user)
     connection.send_result(msg["id"], result)
+
+
+def _not_for_this_user(
+    entry: ConfigEntry, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> bool:
+    """Refuse a command only the page sends to a user who may not see it."""
+    if may_see_page(entry, connection.user):
+        return False
+    connection.send_error(
+        msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
+    )
+    return True
 
 
 def _stored_calendars(entry: ConfigEntry) -> list[dict[str, Any]]:
@@ -363,6 +408,8 @@ def ws_settings_calendars(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
         )
         return
+    if _not_for_this_user(entry, connection, msg):
+        return
     user = connection.user
     if not may_edit_settings(hass, entry, user):
         connection.send_error(
@@ -463,6 +510,8 @@ def ws_settings_save(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
         )
         return
+    if _not_for_this_user(entry, connection, msg):
+        return
     user = connection.user
     if not may_edit_settings(hass, entry, user) or (
         not user.is_admin and any(key in msg for key in _ADMIN_ONLY_SETTINGS)
@@ -522,6 +571,12 @@ def ws_type_save(
         connection.send_error(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
         )
+        return
+    # The card's "New type" stays for a user who may not see the page;
+    # changing a type or anything more is the page's.
+    if (CONF_KEY in msg or not _CARD_TYPE_SAVE.issuperset(msg)) and _not_for_this_user(
+        entry, connection, msg
+    ):
         return
     if not may_edit_settings(hass, entry, connection.user):
         connection.send_error(
@@ -691,6 +746,8 @@ def ws_calendar_save(
         connection.send_error(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
         )
+        return
+    if _not_for_this_user(entry, connection, msg):
         return
     user = connection.user
     if not may_edit_settings(hass, entry, user):
@@ -1028,3 +1085,123 @@ def _type_config(key: str, data: Any) -> dict[str, Any]:
             for row in data.get(CONF_FIELDS) or []
         ],
     }
+
+
+# Who sees the page (#204). The switch locks only the page's own commands;
+# actions, entities and Home Assistant's calendar commands are not touched.
+
+
+async def _viewers_result(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    """Every person with the switch and whether their entry is still to hide."""
+    viewers = hass.data.get(DATA_VIEWERS)
+    marked = await viewers.marked() if viewers is not None else set()
+    users = []
+    for user in await listed_users(hass):
+        sees = may_see_page(entry, user)
+        users.append(
+            {
+                "id": user.id,
+                "name": user.name or "",
+                "admin": user.is_admin,
+                "sees": sees,
+                # Switched off, but the browser has not sent its list yet.
+                "pending": not sees and user.id not in marked,
+            }
+        )
+    return {"users": users}
+
+
+def _not_loaded(
+    connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    connection.send_error(
+        msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_VIEWERS})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_viewers(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Who sees the page; administrators only."""
+    if (entry := _loaded_entry(hass)) is None:
+        _not_loaded(connection, msg)
+        return
+    connection.send_result(msg["id"], await _viewers_result(hass, entry))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_VIEWERS_SAVE,
+        vol.Required("changes"): [
+            vol.Schema({vol.Required("user_id"): str, vol.Required("sees"): bool})
+        ],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_viewers_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Switch the page on or off for some users, as a whole or not at all."""
+    if (entry := _loaded_entry(hass)) is None:
+        _not_loaded(connection, msg)
+        return
+    users = {
+        user.id: user
+        for user in await hass.auth.async_get_users()
+        if not user.system_generated
+    }
+    hidden = hidden_users(entry)
+    for change in msg["changes"]:
+        uid = change["user_id"]
+        if (user := users.get(uid)) is None:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Unknown user: {uid}"
+            )
+            return
+        if user.is_admin and not change["sees"]:
+            connection.send_error(
+                msg["id"],
+                websocket_api.ERR_INVALID_FORMAT,
+                f"Administrators always see the page: {uid}",
+            )
+            return
+        if change["sees"]:
+            hidden = [other for other in hidden if other != uid]
+        elif uid not in hidden:
+            hidden.append(uid)
+    if hidden != entry.options.get(CONF_HIDDEN_USERS, []):
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_HIDDEN_USERS: hidden}
+        )
+    await async_sync_quietly(hass, entry)
+    connection.send_result(msg["id"], await _viewers_result(hass, entry))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): WS_ENTRY, vol.Required("known"): [str]}
+)
+@websocket_api.async_response
+async def ws_entry(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The browser's own hidden pages, for this user only.
+
+    Lets the server take the entry out where it has no list of its own yet.
+    """
+    if (entry := _loaded_entry(hass)) is None:
+        _not_loaded(connection, msg)
+        return
+    await async_sync_quietly(
+        hass, entry, only=connection.user.id, known=list(msg["known"])
+    )
+    connection.send_result(msg["id"])

@@ -9,17 +9,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.components import frontend
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_AUTO_DONE,
+    CONF_HIDDEN_USERS,
     CONF_KEY,
     CONF_PRESENCE,
     CONF_REPLACE_CALENDAR,
@@ -34,6 +36,7 @@ from .const import (
 from .follower import Follower
 from .services import async_setup_services
 from .store import remove_all_files
+from .viewers import DATA_VIEWERS, Viewers, async_sync_quietly, without_users
 from .websocket_api import async_setup_websocket_api
 
 _LOGGER = logging.getLogger(__name__)
@@ -137,6 +140,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) 
         subentries=_subentries_snapshot(entry),
     )
 
+    # Users removed while Home Assistant was down are dropped from the list.
+    known = {user.id for user in await hass.auth.async_get_users()}
+    if (kept := _hidden_without(entry, known)) is not None:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_HIDDEN_USERS: kept}
+        )
+
     # Event types and calendars are config subentries (ADR-0003); adding,
     # changing or removing one calls this listener too.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -147,7 +157,61 @@ async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) 
     follower = entry.runtime_data.follower = Follower(hass, entry)
     follower.async_start()
     entry.async_on_unload(follower.async_stop)
+
+    _async_listen_to_users(hass, entry)
+    await async_sync_viewers(hass, entry)
     return True
+
+
+def _hidden_without(entry: ConfigEntry, known: set[str]) -> list[str] | None:
+    """``hidden_users`` with only the ``known`` ids, or None when nothing changes."""
+    stored = entry.options.get(CONF_HIDDEN_USERS)
+    if not isinstance(stored, list):
+        return None
+    return without_users(entry, [uid for uid in stored if uid not in known])
+
+
+@callback
+def viewers_of(hass: HomeAssistant) -> Viewers:
+    """The one Viewers of this HA run, made on first use."""
+    if (viewers := hass.data.get(DATA_VIEWERS)) is None:
+        viewers = hass.data[DATA_VIEWERS] = Viewers(
+            hass, lambda: _our_panel(hass) is not None
+        )
+    return viewers
+
+
+async def async_sync_viewers(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Sync the sidebar entries; a failure never stops setup or a command."""
+    viewers_of(hass)
+    await async_sync_quietly(hass, entry)
+
+
+@callback
+def _async_listen_to_users(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Follow removed and changed users while the entry is loaded."""
+
+    async def _removed(event: Event) -> None:
+        uid = event.data.get("user_id")
+        if not isinstance(uid, str):
+            return
+        # Their store is not written: the user is gone.
+        try:
+            await viewers_of(hass).async_forget(uid)
+        except Exception:
+            _LOGGER.warning("Could not forget a removed user", exc_info=True)
+        if (kept := without_users(entry, [uid])) is not None:
+            hass.config_entries.async_update_entry(
+                entry, options={**entry.options, CONF_HIDDEN_USERS: kept}
+            )
+
+    async def _updated(event: Event) -> None:
+        # One who became an administrator gets the entry back, one who lost
+        # it is hidden again if still switched off.
+        await async_sync_viewers(hass, entry)
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_USER_REMOVED, _removed))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_USER_UPDATED, _updated))
 
 
 async def async_unload_entry(
@@ -163,8 +227,19 @@ async def async_unload_entry(
         follower.async_stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if entry.disabled_by is not None:
+        # hidden_users stays, so enabling the entry hides the entries again.
+        await _async_show_all(hass)
         _async_remove_panel(hass)
     return unloaded
+
+
+async def _async_show_all(hass: HomeAssistant, *, remove: bool = False) -> None:
+    """Put back every sidebar entry the integration took out."""
+    viewers = viewers_of(hass)
+    try:
+        await (viewers.async_remove() if remove else viewers.async_show_all())
+    except Exception:
+        _LOGGER.warning("Could not put the sidebar entries back", exc_info=True)
 
 
 async def async_remove_entry(
@@ -174,6 +249,7 @@ async def async_remove_entry(
 
     Removing a single calendar subentry keeps its file (ADR-0002).
     """
+    await _async_show_all(hass, remove=True)
     _async_remove_panel(hass)
     await hass.async_add_executor_job(remove_all_files, hass)
 
@@ -262,6 +338,7 @@ async def _async_update_listener(
         return
     if _subentries_snapshot(entry) == data.subentries:
         await _async_sync_panel(hass, entry)
+        await async_sync_viewers(hass, entry)
         return
     data.reloading = True
     await hass.config_entries.async_reload(entry.entry_id)

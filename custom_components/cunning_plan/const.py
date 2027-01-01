@@ -80,6 +80,12 @@ CONF_CALENDARS = "calendars"
 CONF_ID = "id"
 CONF_SHOWN = "shown"
 
+# Who sees the page (#204, ADR-0010): user ids switched off. Missing means
+# empty, so new users and existing installations see the page.
+CONF_HIDDEN_USERS = "hidden_users"
+# What the integration did to each user's sidebar: {user_id: {ours, created}}.
+STORAGE_HIDDEN_ENTRIES = f"{DOMAIN}.hidden_entries"
+
 ATTR_REVISION = "revision"
 
 # hass.data key of the loaded calendar entities by entity id, for the actions.

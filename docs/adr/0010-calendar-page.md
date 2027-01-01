@@ -194,3 +194,49 @@ by: owner's maintainer (#195).
   created. Both are for administrators, also when `settings_access` is
   `everyone`: the setup decides what the whole household sees. Nothing is
   deleted.
+
+## Amendment 2027-01-01: who sees the page (#204)
+
+A household wants to keep the page from some of its users, for example a
+child, while their cards on dashboards stay as they are. Part of #193; the
+page itself follows in the next task. Decided by: owner's maintainer (#204).
+
+- **One switch per user**, on the server: the option `hidden_users`, a list of
+  the user ids switched **off**. Missing means empty, so new users see the
+  page and existing installations do not change. Administrators always see
+  it; an administrator in the list still does. The options dialog keeps the
+  key. A removed user is dropped from the list at once, one removed while
+  Home Assistant was down at the next setup.
+- **The lock** covers only the commands of the page. For a switched-off user
+  `cunning_plan/settings/save`, `cunning_plan/settings/calendars`,
+  `cunning_plan/calendar/save` and `cunning_plan/type/save` with a `key` or
+  any field beyond `name`, `icon`, `color` and `allow_in` answer
+  `unauthorized`. `cunning_plan/config` still answers with types, calendars,
+  foreign calendars and `entry_id` as before, but `settings` is only
+  `{page: false, can_edit, can_edit_access: false}` and there is no `order`.
+  The card's "New type" keeps working (`may_edit_settings` is unchanged).
+  `settings.page` is `true` for everyone else.
+- **Not covered:** the `cunning_plan.*` actions, the calendar entities, Home
+  Assistant's `calendar/event/*` commands and `GET /api/calendars`. Home
+  Assistant's own permissions protect those; this switch does not.
+- **New commands:** `cunning_plan/viewers` and `cunning_plan/viewers/save`
+  (administrators only; a message is stored whole or not at all, an unknown
+  user or an administrator switched off refuses it), and `cunning_plan/entry`
+  (every user, about themselves only).
+- **The entry in the sidebar is comfort, not protection.** The integration
+  takes `/cunning_plan` out of a switched-off user's `hiddenPanels` in the
+  frontend's user store (key `sidebar`, the list of "Edit sidebar") and puts
+  it back when the switch is on again, the entry disabled or the integration
+  removed. Only that address is ever added or removed, never `calendar`;
+  order and other hidden pages stay. It is done once per user, remembered in
+  a store of its own (`cunning_plan.hidden_entries`), so a user who brings the
+  entry back keeps it, and an entry the user hid themselves is never shown by
+  us. While the server has no list for a user, it waits for that user's
+  browser to send its own (`cunning_plan/entry`, from
+  `cunning-plan-icons.js`, which now also reads `hass` and waits a few times
+  for it). A failing write is a warning and never stops anything.
+- **Not a public interface.** The user store of the frontend
+  (`homeassistant/components/frontend/storage.py`) and how `ha-sidebar` reads
+  `hiddenPanels` are not promised to stay (docs/upstream.md). After every
+  bigger Home Assistant update the sidebar part must be tried again; the lock
+  does not depend on it.
