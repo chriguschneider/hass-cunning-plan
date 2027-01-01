@@ -271,9 +271,32 @@ nicht ändern. Ein Termin nur eines fremden Kalenders, und jeder Termin für
 jemanden, der den Kalender nicht ändern darf, zeigt seine Angaben ohne
 Aktionen.
 
-"Termin hinzufügen" legt Termine an. In der Monats-, Wochen-, Mehrtages- und
-Tagesansicht beginnt ein neuer Termin am gezeigten Tag. Die Integration
-lädt die Karte selbst, du musst keine Dashboard-Ressource eintragen.
+**Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-
+oder Tagesansicht beginnt dort einen neuen Termin, zu dieser Zeit auf die
+halbe Stunde abgerundet. Antippen eines Termins öffnet nur diesen, und
+Scrollen legt nichts an. "Termin hinzufügen" beginnt einen zur nächsten vollen
+Stunde, im Monat am gewählten Tag, in den anderen Ansichten am gezeigten Tag.
+Der neue Termin öffnet sich dort, wo sich ein geöffneter Termin öffnet: in der
+Leiste neben dem Kalender, sonst als Blatt von unten.
+
+- **Wer**: die Cunning-Plan-Kalender, die du ändern darfst; wähle einen oder
+  mehrere. Jeder bekommt einen eigenen Termin mit gleichem Titel und gleichen
+  Zeiten, darum erscheinen sie als einer.
+- **Was**: eine Kachel pro Terminart, die jeder gewählte Kalender erlaubt, und
+  darunter die Felder der Terminart.
+- **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder
+  gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
+  Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser
+  Art, sonst mit einer Stunde. Ganztägig und Wiederholen wie im Formular.
+- **Mehr**: Titel, Ort und Beschreibung.
+- **Oder übernehmen**: die noch nicht verknüpften Termine der gezeigten
+  fremden Kalender im gezeigten Zeitraum. Wählst du einen, übernimmt der neue
+  Termin Titel, Zeiten und Ort; beim Speichern wird jeder neue Termin mit ihm
+  verknüpft und folgt dann den Zeiten dieses Kalenders. Schlägt eine
+  Verknüpfung fehl, bleibt der Termin, und die Karte sagt es.
+
+Alles ist mit der Tastatur erreichbar; Escape schliesst. Die Integration lädt
+die Karte selbst, du musst keine Dashboard-Ressource eintragen.
 
 ## Aktionen
 

@@ -164,6 +164,18 @@ export const TEXTS = {
     failed_in: 'Not changed in {calendar}: {error}',
     daily_routine: 'Daily routine',
     routine_count: '{count} events',
+    quick_who: 'Who',
+    quick_what: 'What',
+    quick_when: 'When',
+    quick_day: 'Another day',
+    quick_earlier: '15 minutes earlier',
+    quick_later: '15 minutes later',
+    quick_length: 'Length',
+    quick_more: 'More',
+    quick_take_over: 'Or take over',
+    error_who: 'Choose who the event is for.',
+    error_what: 'Choose a type or enter a title.',
+    not_linked: 'Created in {calendar}, but not linked with {source}: {error}',
   },
   de: {
     planned: 'Geplant',
@@ -279,6 +291,18 @@ export const TEXTS = {
     failed_in: 'In {calendar} nicht geändert: {error}',
     daily_routine: 'Alltag',
     routine_count: '{count} Termine',
+    quick_who: 'Wer',
+    quick_what: 'Was',
+    quick_when: 'Wann',
+    quick_day: 'Anderer Tag',
+    quick_earlier: '15 Minuten früher',
+    quick_later: '15 Minuten später',
+    quick_length: 'Dauer',
+    quick_more: 'Mehr',
+    quick_take_over: 'Oder übernehmen',
+    error_who: 'Wähle, für wen der Termin ist.',
+    error_what: 'Wähle eine Terminart oder gib einen Titel ein.',
+    not_linked: 'In {calendar} erstellt, aber nicht mit {source} verknüpft: {error}',
   },
 };
 
@@ -3344,6 +3368,8 @@ export function createData(form, ctx) {
   if (summary) data.summary = summary;
   const description = clean(form.description);
   if (description) data.description = description;
+  const location = clean(form.location);
+  if (location) data.location = location;
   if (REPEATING.has(form.repeat)) data.rrule = buildRrule(form, form.all_day);
   if (form.type) data.event_type = form.type;
   const fields = {};
@@ -3489,6 +3515,741 @@ export function buttonAttributes({ primary = false, danger = false, plain = fals
 export function errorText(err, lang) {
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
   return message || t(lang, 'error_unknown');
+}
+
+// --- Quick new event (issue #66) -------------------------------------------
+// ADR-0009: a tap on an empty place presets day and time; who, what and when
+// are chosen by buttons. One event per chosen calendar with equal title and
+// times, so they merge into one block. Times are the floating local times the
+// calendar stores, like those of the form.
+
+export const QUICK_STEP_MINUTES = 15;
+export const QUICK_LENGTHS = Object.freeze([30, 60, 120]);
+export const QUICK_DEFAULT_MINUTES = 60;
+export const QUICK_DAYS = 3;
+const TAP_ROUND_MINUTES = 30;
+// A pointer that moved this far between down and click scrolled, it did not tap.
+export const TAP_SLOP_PX = 10;
+export const QUICK_MORE_ID = 'quick-more';
+
+/**
+ * The wall-clock minute of a tap `y` px below the top of a day column
+ * `height` px high, rounded down to the half hour. The grid is wall-clock
+ * time (0 … 24 h, also on a day with a clock change), so no zone is needed.
+ * The last half hour is the latest start.
+ */
+export function tapMinutes(y, height) {
+  if (!(height > 0) || !Number.isFinite(y)) return null;
+  const minutes = Math.floor(((y / height) * DAY_MINUTES) / TAP_ROUND_MINUTES) * TAP_ROUND_MINUTES;
+  return Math.min(Math.max(minutes, 0), DAY_MINUTES - TAP_ROUND_MINUTES);
+}
+
+/** True unless the pointer moved (a scroll) or was cancelled between down and click. */
+export function isTap(down, up) {
+  if (!down) return true;
+  if (down.cancelled || !up) return false;
+  return Math.hypot(up.x - down.x, up.y - down.y) <= TAP_SLOP_PX;
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function localParts(local) {
+  const [day, time = '00:00:00'] = local.split(' ');
+  const [y, m, d] = day.split('-').map(Number);
+  const [hh, mm, ss = 0] = time.split(':').map(Number);
+  return [y, m - 1, d, hh, mm, ss];
+}
+
+/** A floating local time `minutes` later (or earlier), by the wall clock. */
+export function addLocalMinutes(local, minutes) {
+  const [y, m, d, hh, mm, ss] = localParts(local);
+  return new Date(Date.UTC(y, m, d, hh, mm + minutes, ss)).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** "YYYY-MM-DD HH:MM:00" at `minutes` after midnight of `day`. */
+export function dayTime(day, minutes) {
+  return `${day} ${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}:00`;
+}
+
+function zoneName(timeZone) {
+  return timeZone || new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * A wall-clock time of zone `from` as the wall-clock time of zone `to`. The
+ * grid shows the user's zone, the calendar stores the server's; mostly both
+ * are the same and the time stays as it is.
+ */
+export function shiftZone(local, from, to) {
+  if (zoneName(from) === zoneName(to)) return local;
+  const guess = Date.UTC(...localParts(local));
+  let instant = guess - offsetMs(new Date(guess), from);
+  instant = guess - offsetMs(new Date(instant), from);
+  return localDateTime(new Date(instant), to);
+}
+
+/** Keys of the types every chosen calendar allows, and the card shows (`ctx.only`). */
+export function commonTypes(chosen, ctx) {
+  if (!chosen.length) return [];
+  const [first, ...rest] = chosen.map((id) => calendarTypes(id, ctx));
+  const only = ctx.only?.length ? new Set(ctx.only) : null;
+  return first.filter((key) => rest.every((list) => list.includes(key)) && (!only || only.has(key)));
+}
+
+// The type a choice of calendars starts with: the current one if all allow
+// it, else their common default type, else the only one offered.
+function quickType(chosen, ctx, current) {
+  const offered = commonTypes(chosen, ctx);
+  if (current && offered.includes(current)) return current;
+  const defaults = new Set(chosen.map((id) => ctx.calendars?.[id]?.default_type));
+  const [preset] = defaults;
+  if (defaults.size === 1 && offered.includes(preset)) return preset;
+  return offered.length === 1 ? offered[0] : undefined;
+}
+
+/**
+ * The planned length in minutes of the last event of `type` among `events`
+ * (the loaded ones), else one hour. All-day events do not count.
+ */
+export function presetLength(events, type) {
+  let last = null;
+  for (const event of events ?? []) {
+    if (!type || event.type !== type || event.allDay) continue;
+    if (!last || event.start > last.start) last = event;
+  }
+  if (!last) return QUICK_DEFAULT_MINUTES;
+  const minutes = Math.round(((last.plannedEnd ?? last.end) - (last.plannedStart ?? last.start)) / MINUTE_MS);
+  return minutes > 0 ? minutes : QUICK_DEFAULT_MINUTES;
+}
+
+/** What names an event of a foreign calendar among the offers. */
+export function offerKey(event) {
+  return `${event.entity}|${event.uid}|${event.recurrenceId ?? ''}`;
+}
+
+/**
+ * The events a new one may take over: of the shown foreign calendars, in the
+ * shown period (`events`: the loaded ones of the calendars switched on), and
+ * not linked with an event of ours yet.
+ */
+export function takeOverOffers(events, ctx) {
+  return (events ?? [])
+    .filter((event) => event.uid && !typedIn(ctx, event) && !isSourceOf(event, events))
+    .sort(compareEvents);
+}
+
+/**
+ * A new quick event. `calendars`: the typed calendars the user may change;
+ * the first one switched on is chosen. `start`: floating local time.
+ * `ctx.events` gives the preset length.
+ */
+export function newQuick(calendars, ctx, start, hidden = new Set()) {
+  const chosen = [calendars.find((id) => !hidden.has(id)) ?? calendars[0]];
+  const type = quickType(chosen, ctx);
+  return {
+    calendars,
+    chosen,
+    type,
+    fields: {},
+    presence: 'inherit',
+    baseDay: start.slice(0, 10),
+    start,
+    length: presetLength(ctx.events, type),
+    lengthSet: false,
+    allDay: false,
+    endDate: start.slice(0, 10),
+    repeat: 'never',
+    weekdays: [],
+    until: '',
+    summary: '',
+    location: '',
+    description: '',
+    more: false,
+    source: null,
+    busy: false,
+    error: '',
+  };
+}
+
+// Acts that change only a text the input already shows: no redraw.
+export const QUICK_TEXT_ACTS = new Set(['summary', 'location', 'description', 'field-text']);
+
+/**
+ * The quick event after one change (`act`, `value`, and `key` for a field).
+ * `ctx.offers` holds what may be taken over, `ctx.events` the loaded events.
+ */
+export function quickChange(previous, { act, value, key }, ctx) {
+  const quick = { ...previous, fields: { ...previous.fields } };
+  const day = quick.start.slice(0, 10);
+  switch (act) {
+    case 'who': {
+      const chosen = new Set(quick.chosen);
+      if (chosen.has(value)) chosen.delete(value);
+      else chosen.add(value);
+      quick.chosen = quick.calendars.filter((id) => chosen.has(id));
+      const type = quickType(quick.chosen, ctx, quick.type);
+      if (type !== quick.type) return quickChange(quick, { act: 'type', value: type ?? null }, ctx);
+      break;
+    }
+    case 'type': {
+      quick.type = value && value !== previous.type ? value : undefined;
+      const keep = new Set(typeFieldKeys(quick.type, ctx));
+      for (const name of Object.keys(quick.fields)) if (!keep.has(name)) delete quick.fields[name];
+      if (!quick.lengthSet) quick.length = presetLength(ctx.events, quick.type);
+      break;
+    }
+    case 'day':
+      if (normalizeDate(value)) {
+        quick.start = `${value}${quick.start.slice(10)}`;
+        if (quick.endDate < value) quick.endDate = value;
+      }
+      break;
+    case 'step':
+      quick.start = addLocalMinutes(quick.start, Number(value) * QUICK_STEP_MINUTES);
+      break;
+    case 'time':
+      if (/^\d{2}:\d{2}$/.test(value ?? '')) quick.start = `${day} ${value}:00`;
+      break;
+    case 'length':
+      quick.length = Number(value);
+      quick.lengthSet = true;
+      break;
+    case 'end': {
+      if (!/^\d{2}:\d{2}$/.test(value ?? '')) break;
+      const [h, m] = value.split(':').map(Number);
+      const [, , , hh, mm] = localParts(quick.start);
+      let minutes = h * 60 + m - (hh * 60 + mm);
+      // An end at or before the start is on the next day.
+      if (minutes <= 0) minutes += DAY_MINUTES;
+      quick.length = minutes;
+      quick.lengthSet = true;
+      break;
+    }
+    case 'all_day':
+      quick.allDay = !quick.allDay;
+      if (quick.endDate < day) quick.endDate = day;
+      break;
+    case 'end_date':
+      if (normalizeDate(value)) quick.endDate = value;
+      break;
+    case 'repeat':
+      quick.repeat = REPEATING.has(value) ? value : 'never';
+      if (quick.repeat === 'weekly' && !quick.weekdays.length) quick.weekdays = [weekdayOf(day)];
+      break;
+    case 'weekday':
+      quick.weekdays = quick.weekdays.includes(value)
+        ? quick.weekdays.filter((d) => d !== value)
+        : WEEKDAYS.filter((d) => d === value || quick.weekdays.includes(d));
+      break;
+    case 'until':
+      quick.until = normalizeDate(value) ?? '';
+      break;
+    case 'field':
+    case 'field-text':
+      if (value == null || value === '') delete quick.fields[key];
+      else quick.fields[key] = value;
+      break;
+    case 'presence':
+      quick.presence = value;
+      break;
+    case 'summary':
+    case 'location':
+    case 'description':
+      quick[act] = value ?? '';
+      break;
+    case 'more':
+      quick.more = !quick.more;
+      break;
+    case 'source': {
+      const offer = (ctx.offers ?? []).find((event) => offerKey(event) === value);
+      const before = previous.source;
+      if (!offer || (before && offerKey(before) === value)) {
+        quick.source = null;
+        break;
+      }
+      quick.source = offer;
+      // What the last offer preset gives way; what the user typed stays.
+      if (!clean(quick.summary) || quick.summary === before?.summary) quick.summary = offer.summary;
+      if (!clean(quick.location) || quick.location === before?.location) quick.location = offer.location ?? '';
+      if (offer.allDay) {
+        quick.allDay = true;
+        quick.start = `${offer.startDay}${quick.start.slice(10)}`;
+        quick.endDate = addDays(offer.endDay, -1);
+      } else {
+        quick.allDay = false;
+        quick.start = localDateTime(offer.start, ctx.timeZone);
+        quick.length = Math.max(1, Math.round((offer.end - offer.start) / MINUTE_MS));
+      }
+      break;
+    }
+    default:
+      return previous;
+  }
+  return quick;
+}
+
+/** The quick event as the form of the dialog, for formError and createData. */
+export function quickForm(quick, ctx) {
+  const source = quick.source;
+  let times;
+  if (source && !source.allDay) {
+    times = {
+      all_day: false,
+      start: localDateTime(source.start, ctx.timeZone),
+      end: localDateTime(source.end, ctx.timeZone),
+    };
+  } else if (source) {
+    times = { all_day: true, start_date: source.startDay, end_date: addDays(source.endDay, -1) };
+  } else if (quick.allDay) {
+    times = { all_day: true, start_date: quick.start.slice(0, 10), end_date: quick.endDate };
+  } else {
+    times = { all_day: false, start: quick.start, end: addLocalMinutes(quick.start, quick.length) };
+  }
+  const form = {
+    type: quick.type,
+    summary: quick.summary,
+    description: quick.description,
+    location: quick.location,
+    ...times,
+    // The times of a linked event are the foreign calendar's (ADR-0008).
+    repeat: source ? 'never' : quick.repeat,
+    weekdays: quick.weekdays,
+    until: quick.until,
+    presence: quick.presence,
+  };
+  for (const [key, value] of Object.entries(quick.fields)) form[FIELD_PREFIX + key] = value;
+  return form;
+}
+
+/** The text key of what keeps the quick event from being saved, or null. */
+export function quickError(quick, ctx) {
+  if (!quick.chosen.length) return 'error_who';
+  if (!quick.type && !clean(quick.summary)) return 'error_what';
+  return formError(quickForm(quick, ctx));
+}
+
+/**
+ * The calls that save the quick event: `create_event` per chosen calendar
+ * with the same data; with an event taken over each also has `link`, the
+ * `link_event` data without the new uid, which only the answer tells.
+ */
+export function quickCalls(quick, ctx) {
+  const data = createData(quickForm(quick, ctx), ctx);
+  const source = quick.source;
+  return quick.chosen.map((entity) => {
+    const call = { entity, service: 'create_event', data: { ...data } };
+    if (source) {
+      call.link = { with_calendar: source.entity, with_uid: source.uid };
+      if (source.recurrenceId) call.link.with_recurrence_id = source.recurrenceId;
+    }
+    return call;
+  });
+}
+
+/**
+ * Run the calls of quickCalls through `send` (hass.callWS). `create_event`
+ * answers with the uid, which `link_event` needs. Returns the entities
+ * created, the creations that failed and the links that failed; an event
+ * whose link failed stays.
+ */
+export async function runQuickCalls(calls, send) {
+  const result = { created: [], failed: [], unlinked: [] };
+  for (const call of calls) {
+    let answer;
+    try {
+      answer = await send({ ...serviceMessage(call.service, call.entity, call.data), return_response: true });
+    } catch (error) {
+      result.failed.push({ call, error });
+      continue;
+    }
+    result.created.push(call.entity);
+    if (!call.link) continue;
+    const link = { entity: call.entity, service: 'link_event', data: { uid: answer?.response?.uid, ...call.link } };
+    try {
+      if (!link.data.uid) throw new Error('');
+      await send(serviceMessage(link.service, link.entity, link.data));
+    } catch (error) {
+      result.unlinked.push({ call: link, error });
+    }
+  }
+  return result;
+}
+
+/** What to say after runQuickCalls: failed creations, then failed links. */
+export function quickResultText(result, total, ctx) {
+  const lines = [];
+  if (result.failed.length) lines.push(failureText(result.failed, total, ctx));
+  for (const { call, error } of result.unlinked) {
+    lines.push(
+      t(ctx.lang, 'not_linked', {
+        calendar: calendarName(call.entity, ctx),
+        source: calendarName(call.data.with_calendar, ctx),
+        error: errorText(error, ctx.lang),
+      }),
+    );
+  }
+  return lines.join('\n');
+}
+
+// A floating local time as a Date whose UTC reading is that time, for Intl.
+function floatingDate(local) {
+  return new Date(Date.UTC(...localParts(local)));
+}
+
+function floatingTime(local, ctx) {
+  return timeFormat({ ...ctx, timeZone: 'UTC' }, { hour: '2-digit', minute: '2-digit' }).format(floatingDate(local));
+}
+
+/**
+ * Everything the quick view shows, as plain data. `ctx` carries what the
+ * form needs (types, calendars, time zone) and `looks`, `hass`, `offers`.
+ */
+export function quickModel(quick, ctx) {
+  const lang = ctx.lang;
+  const form = quickForm(quick, ctx);
+  const day = quick.start.slice(0, 10);
+  const end = addLocalMinutes(quick.start, quick.length);
+  const chip = (d) => dayFormat(ctx, { weekday: 'short', day: 'numeric' }).format(utcDate(d));
+  const typeDef = ctx.types?.[quick.type];
+  const fields = (typeDef?.fields ?? []).map((field) => {
+    let options = null;
+    if (field.kind === 'choice') options = (field.options ?? []).map((o) => ({ value: o, label: o }));
+    else if (field.kind === 'person') {
+      options = Object.entries(ctx.hass?.states ?? {})
+        .filter(([id]) => id.startsWith('person.'))
+        .map(([id, state]) => ({ value: id, label: state?.attributes?.friendly_name || id }));
+    } else if (field.kind === 'area') {
+      options = Object.values(ctx.hass?.areas ?? {}).map((area) => ({ value: area.area_id, label: area.name || area.area_id }));
+    }
+    const value = quick.fields[field.key] ?? '';
+    // A value that is no longer offered stays visible.
+    if (options && value && !options.some((o) => o.value === value)) options.push({ value, label: value });
+    return { key: field.key, name: field.name || field.key, options, value };
+  });
+  const source = quick.source;
+  let fixed = null;
+  if (source) {
+    const range = source.allDay ? t(lang, 'all_day') : formatRange(source.start, source.end, ctx.display ?? ctx);
+    fixed = t(lang, 'times_from', { calendar: calendarName(source.entity, ctx), range });
+  }
+  return {
+    busy: quick.busy,
+    error: quick.error,
+    who:
+      quick.calendars.length > 1
+        ? quick.calendars.map((entity) => {
+            const look = ctx.looks?.[entity] ?? {};
+            return {
+              entity,
+              name: look.name || calendarName(entity, ctx),
+              picture: look.picture ?? null,
+              initial: look.initial ?? '',
+              icon: look.icon || DEFAULT_CALENDAR_ICON,
+              color: look.color ?? null,
+              chosen: quick.chosen.includes(entity),
+            };
+          })
+        : [],
+    types: commonTypes(quick.chosen, ctx).map((key) => ({
+      key,
+      name: ctx.types[key]?.name || key,
+      icon: ctx.types[key]?.icon || 'mdi:calendar',
+      chosen: key === quick.type,
+    })),
+    fields,
+    presence: quick.type && presenceSupported(ctx) ? { value: quick.presence, options: presenceOptions(form, ctx) } : null,
+    fixed,
+    day,
+    days: Array.from({ length: QUICK_DAYS }, (_, i) => addDays(quick.baseDay, i)).map((d) => ({
+      day: d,
+      label: chip(d),
+      chosen: d === day,
+    })),
+    allDay: quick.allDay,
+    endDate: quick.endDate,
+    time: quick.start.slice(11, 16),
+    endTime: end.slice(11, 16),
+    range: `${floatingTime(quick.start, ctx)} – ${floatingTime(end, ctx)}`,
+    lengths: QUICK_LENGTHS.map((minutes) => ({
+      minutes,
+      label: durationText(minutes * MINUTE_MS, lang),
+      chosen: minutes === quick.length,
+    })),
+    repeat: quick.repeat,
+    weekdays: weekdayOptions(ctx.locale).map((d) => ({ ...d, chosen: quick.weekdays.includes(d.value) })),
+    until: quick.until,
+    more: quick.more,
+    summary: quick.summary,
+    location: quick.location,
+    description: quick.description,
+    offers: (ctx.offers ?? []).map((event) => {
+      const look = ctx.looks?.[event.entity] ?? {};
+      const when = event.allDay ? t(lang, 'all_day') : formatRange(event.start, event.end, ctx.display ?? ctx);
+      return {
+        key: offerKey(event),
+        title: event.summary,
+        when: `${dayFormat(ctx, { weekday: 'short', day: 'numeric' }).format(utcDate(event.startDay))}, ${when}`,
+        name: look.name || calendarName(event.entity, ctx),
+        picture: look.picture ?? null,
+        initial: look.initial ?? '',
+        icon: look.icon || DEFAULT_CALENDAR_ICON,
+        color: look.color ?? null,
+        chosen: Boolean(source) && offerKey(source) === offerKey(event),
+      };
+    }),
+  };
+}
+
+function quickButton(doc, act, value, text, className = 'quick-chip') {
+  const button = el(doc, 'button', className, text);
+  button.setAttribute('type', 'button');
+  button.setAttribute('data-q', act);
+  if (value !== undefined) button.setAttribute('data-value', String(value));
+  button.setAttribute('data-focus', `q:${act}:${value ?? ''}`);
+  return button;
+}
+
+function quickInput(doc, act, type, value, label, key) {
+  const input = el(doc, type === 'textarea' ? 'textarea' : 'input', 'quick-input');
+  if (type !== 'textarea') input.setAttribute('type', type);
+  input.setAttribute('data-q', act);
+  if (key) input.setAttribute('data-key', key);
+  input.setAttribute('data-focus', `q:${act}:${key ?? ''}`);
+  input.setAttribute('aria-label', label);
+  input.value = value ?? '';
+  return input;
+}
+
+function quickSelect(doc, act, options, value, label, key, empty = false) {
+  const select = el(doc, 'select', 'quick-input');
+  select.setAttribute('data-q', act);
+  if (key) select.setAttribute('data-key', key);
+  select.setAttribute('data-focus', `q:${act}:${key ?? ''}`);
+  select.setAttribute('aria-label', label);
+  for (const option of empty ? [{ value: '', label: '' }, ...options] : options) {
+    const node = el(doc, 'option', '', option.label);
+    node.setAttribute('value', option.value);
+    if (option.value === value) {
+      node.setAttribute('selected', '');
+      node.selected = true;
+    }
+    select.appendChild(node);
+  }
+  select.value = value ?? '';
+  return select;
+}
+
+function labelled(doc, text, control) {
+  const label = el(doc, 'label', 'quick-field');
+  label.appendChild(el(doc, 'span', 'quick-label', text));
+  label.appendChild(control);
+  return label;
+}
+
+function quickSection(doc, title, className) {
+  const section = el(doc, 'div', `quick-section ${className}`);
+  const caption = el(doc, 'div', 'quick-caption', title);
+  section.appendChild(caption);
+  return section;
+}
+
+/**
+ * The quick view as nodes. Every control carries `data-q` (what it changes)
+ * and `data-focus` (its name for a redraw); buttons that choose say so with
+ * `aria-pressed`. `model` comes from quickModel, with `sheet`.
+ */
+export function renderQuick(doc, model, ctx) {
+  const lang = ctx.lang;
+  const box = el(doc, 'div', 'quick');
+  box.setAttribute('role', 'form');
+  box.setAttribute('aria-label', t(lang, 'new_event'));
+
+  const head = el(doc, 'div', 'details-head quick-head');
+  const close = quickButton(doc, 'close', undefined, undefined, 'details-back');
+  close.setAttribute('data-focus', 'quick-close');
+  close.setAttribute('aria-label', t(lang, model.sheet ? 'close' : 'back'));
+  close.setAttribute('title', t(lang, model.sheet ? 'close' : 'back'));
+  const icon = el(doc, 'ha-icon');
+  icon.setAttribute('icon', model.sheet ? 'mdi:close' : 'mdi:arrow-left');
+  close.appendChild(icon);
+  head.appendChild(close);
+  head.appendChild(el(doc, 'div', 'quick-title', t(lang, 'new_event')));
+  const save = quickButton(doc, 'save', undefined, t(lang, 'save'), 'quick-save');
+  save.setAttribute('data-focus', 'quick-save');
+  head.appendChild(save);
+  box.appendChild(head);
+
+  if (model.error) {
+    const error = el(doc, 'div', 'error', model.error);
+    error.setAttribute('role', 'alert');
+    box.appendChild(error);
+  }
+
+  if (model.who.length) {
+    const who = quickSection(doc, t(lang, 'quick_who'), 'quick-who');
+    const row = el(doc, 'div', 'quick-chips');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', t(lang, 'quick_who'));
+    for (const person of model.who) {
+      const button = quickButton(doc, 'who', person.entity, undefined);
+      button.setAttribute('aria-pressed', String(person.chosen));
+      button.style.setProperty?.('--calendar-color', person.color);
+      button.appendChild(avatar(doc, person));
+      button.appendChild(el(doc, 'span', 'quick-name', person.name));
+      row.appendChild(button);
+    }
+    who.appendChild(row);
+    box.appendChild(who);
+  }
+
+  if (model.types.length) {
+    const what = quickSection(doc, t(lang, 'quick_what'), 'quick-what');
+    const tiles = el(doc, 'div', 'quick-tiles');
+    tiles.setAttribute('role', 'group');
+    tiles.setAttribute('aria-label', t(lang, 'quick_what'));
+    for (const type of model.types) {
+      const tile = quickButton(doc, 'type', type.key, undefined, 'quick-tile');
+      tile.setAttribute('aria-pressed', String(type.chosen));
+      const glyph = el(doc, 'ha-icon');
+      glyph.setAttribute('icon', type.icon);
+      tile.appendChild(glyph);
+      tile.appendChild(el(doc, 'span', 'quick-name', type.name));
+      tiles.appendChild(tile);
+    }
+    what.appendChild(tiles);
+    for (const field of model.fields) {
+      const control = field.options
+        ? quickSelect(doc, 'field', field.options, field.value, field.name, field.key, true)
+        : quickInput(doc, 'field-text', 'text', field.value, field.name, field.key);
+      what.appendChild(labelled(doc, field.name, control));
+    }
+    if (model.presence) {
+      const label = t(lang, 'form_presence');
+      what.appendChild(labelled(doc, label, quickSelect(doc, 'presence', model.presence.options, model.presence.value, label)));
+    }
+    box.appendChild(what);
+  }
+
+  const when = quickSection(doc, t(lang, 'quick_when'), 'quick-when');
+  if (model.fixed) {
+    when.appendChild(el(doc, 'div', 'message', model.fixed));
+  } else {
+    const days = el(doc, 'div', 'quick-chips');
+    for (const d of model.days) {
+      const button = quickButton(doc, 'day', d.day, d.label);
+      button.setAttribute('aria-pressed', String(d.chosen));
+      days.appendChild(button);
+    }
+    days.appendChild(quickInput(doc, 'day', 'date', model.day, t(lang, 'quick_day')));
+    when.appendChild(days);
+    if (model.allDay) {
+      when.appendChild(labelled(doc, t(lang, 'form_end'), quickInput(doc, 'end_date', 'date', model.endDate, t(lang, 'form_end'))));
+    } else {
+      const times = el(doc, 'div', 'quick-chips quick-times');
+      const earlier = quickButton(doc, 'step', -1, '−');
+      earlier.setAttribute('aria-label', t(lang, 'quick_earlier'));
+      earlier.setAttribute('title', t(lang, 'quick_earlier'));
+      times.appendChild(earlier);
+      times.appendChild(quickInput(doc, 'time', 'time', model.time, t(lang, 'form_start')));
+      const later = quickButton(doc, 'step', 1, '+');
+      later.setAttribute('aria-label', t(lang, 'quick_later'));
+      later.setAttribute('title', t(lang, 'quick_later'));
+      times.appendChild(later);
+      const range = el(doc, 'span', 'quick-range', model.range);
+      range.setAttribute('aria-live', 'polite');
+      times.appendChild(range);
+      when.appendChild(times);
+      const lengths = el(doc, 'div', 'quick-chips');
+      lengths.setAttribute('role', 'group');
+      lengths.setAttribute('aria-label', t(lang, 'quick_length'));
+      for (const length of model.lengths) {
+        const button = quickButton(doc, 'length', length.minutes, length.label);
+        button.setAttribute('aria-pressed', String(length.chosen));
+        lengths.appendChild(button);
+      }
+      lengths.appendChild(quickInput(doc, 'end', 'time', model.endTime, t(lang, 'form_end')));
+      when.appendChild(lengths);
+    }
+    const allDay = quickInput(doc, 'all_day', 'checkbox', undefined, t(lang, 'form_all_day'));
+    allDay.checked = model.allDay;
+    if (model.allDay) allDay.setAttribute('checked', '');
+    const line = el(doc, 'label', 'quick-check');
+    line.appendChild(allDay);
+    line.appendChild(el(doc, 'span', '', t(lang, 'form_all_day')));
+    when.appendChild(line);
+    const repeatOptions = ['never', 'daily', 'weekly'].map((value) => ({ value, label: t(lang, `repeat_${value}`) }));
+    when.appendChild(
+      labelled(doc, t(lang, 'form_repeat'), quickSelect(doc, 'repeat', repeatOptions, model.repeat, t(lang, 'form_repeat'))),
+    );
+    if (model.repeat === 'weekly') {
+      const weekdays = el(doc, 'div', 'quick-chips');
+      weekdays.setAttribute('role', 'group');
+      weekdays.setAttribute('aria-label', t(lang, 'form_weekdays'));
+      for (const d of model.weekdays) {
+        const button = quickButton(doc, 'weekday', d.value, d.label);
+        button.setAttribute('aria-pressed', String(d.chosen));
+        weekdays.appendChild(button);
+      }
+      when.appendChild(weekdays);
+    }
+    if (model.repeat !== 'never') {
+      when.appendChild(labelled(doc, t(lang, 'form_until'), quickInput(doc, 'until', 'date', model.until, t(lang, 'form_until'))));
+    }
+  }
+  box.appendChild(when);
+
+  const more = quickButton(doc, 'more', undefined, t(lang, 'quick_more'), 'quick-more');
+  more.setAttribute('data-focus', 'quick-more');
+  more.setAttribute('aria-expanded', String(model.more));
+  more.setAttribute('aria-controls', QUICK_MORE_ID);
+  const chevron = el(doc, 'ha-icon', 'chevron');
+  chevron.setAttribute('icon', model.more ? 'mdi:chevron-up' : 'mdi:chevron-down');
+  more.appendChild(chevron);
+  box.appendChild(more);
+  const extra = el(doc, 'div', 'quick-section quick-extra');
+  extra.setAttribute('id', QUICK_MORE_ID);
+  extra.hidden = !model.more;
+  if (model.more) {
+    extra.appendChild(labelled(doc, t(lang, 'form_summary'), quickInput(doc, 'summary', 'text', model.summary, t(lang, 'form_summary'))));
+    extra.appendChild(
+      labelled(doc, t(lang, 'details_location'), quickInput(doc, 'location', 'text', model.location, t(lang, 'details_location'))),
+    );
+    extra.appendChild(
+      labelled(
+        doc,
+        t(lang, 'form_description'),
+        quickInput(doc, 'description', 'textarea', model.description, t(lang, 'form_description')),
+      ),
+    );
+  }
+  box.appendChild(extra);
+
+  if (model.offers.length) {
+    const take = quickSection(doc, t(lang, 'quick_take_over'), 'quick-offers');
+    for (const offer of model.offers) {
+      const row = quickButton(doc, 'source', offer.key, undefined, 'quick-offer');
+      row.setAttribute('aria-pressed', String(offer.chosen));
+      row.style.setProperty?.('--calendar-color', offer.color);
+      const picture = avatar(doc, offer);
+      picture.setAttribute('title', offer.name);
+      row.appendChild(picture);
+      const text = el(doc, 'span', 'person-text');
+      text.appendChild(el(doc, 'span', 'person-name', offer.title));
+      text.appendChild(el(doc, 'span', 'person-summary', offer.when));
+      row.appendChild(text);
+      take.appendChild(row);
+    }
+    box.appendChild(take);
+  }
+
+  // While the calls run, only closing stays possible.
+  if (model.busy) {
+    for (const node of walkNodes(box)) {
+      const tag = String(node.tagName).toLowerCase();
+      if (['button', 'input', 'select', 'textarea'].includes(tag) && node !== close) node.setAttribute('disabled', '');
+    }
+  }
+  return box;
 }
 
 // ha-form and its selectors are loaded lazily by the frontend; a dashboard
@@ -3800,6 +4561,51 @@ export const STYLES = `
     max-height: 85vh; overflow-y: auto; box-sizing: border-box; padding: 8px 16px 16px;
     border-radius: 16px 16px 0 0; background: var(--ha-card-background, var(--card-background-color, #fff));
     box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.3); }
+
+  /* Quick new event (issue #66). */
+  .notice { display: flex; align-items: flex-start; gap: 8px; white-space: pre-line; }
+  .notice-text { flex: 1; min-width: 0; }
+  .notice-close { font: inherit; background: none; border: none; color: inherit; cursor: pointer; padding: 0 4px; }
+  .quick { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 4px 0 8px; }
+  .quick .error { white-space: pre-line; }
+  .quick button { font: inherit; color: var(--primary-text-color); background: none; border: none;
+    padding: 0; margin: 0; cursor: pointer; min-width: 0; }
+  .quick button:focus-visible, .quick .quick-input:focus-visible { outline: 2px solid var(--primary-color);
+    outline-offset: 1px; }
+  .quick [disabled] { cursor: default; opacity: 0.5; }
+  .quick-head { align-items: center; }
+  .quick-title { flex: 1; min-width: 0; font-size: 1.1em; font-weight: 500; }
+  .quick .quick-save { border-radius: 16px; min-height: 32px; padding: 0 16px; background: var(--primary-color);
+    color: var(--text-primary-color, #fff); }
+  .quick-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .quick-caption { font-size: 0.875em; font-weight: 500; color: var(--secondary-text-color); }
+  .quick-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .quick .quick-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px;
+    border: 1px solid var(--divider-color); border-radius: 16px; }
+  .quick .quick-chip .avatar { width: 24px; height: 24px; font-size: 12px; --mdc-icon-size: 16px; margin-left: -8px;
+    border: 2px solid var(--calendar-color, var(--divider-color)); }
+  .quick [aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff); }
+  .quick-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+  .quick .quick-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 56px; padding: 6px 4px; border: 1px solid var(--divider-color); border-radius: 8px;
+    text-align: center; font-size: 0.875em; }
+  .quick-range { font-weight: 500; white-space: nowrap; }
+  .quick-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .quick-label { font-size: 0.75em; color: var(--secondary-text-color); }
+  .quick-input { font: inherit; color: var(--primary-text-color); min-width: 0; min-height: 32px; box-sizing: border-box;
+    padding: 4px 8px; border: 1px solid var(--divider-color); border-radius: 8px;
+    background: var(--card-background-color, transparent); }
+  textarea.quick-input { min-height: 64px; resize: vertical; }
+  .quick-check { display: flex; align-items: center; gap: 8px; }
+  .quick-check .quick-input { min-height: 0; }
+  .quick .quick-more { display: flex; align-items: center; gap: 4px; align-self: flex-start; font-weight: 500;
+    --mdc-icon-size: 20px; }
+  .quick .quick-offer { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 8px;
+    text-align: start; border-bottom: 1px solid var(--divider-color); border-radius: 8px; }
+  .quick .quick-offer .avatar { width: 28px; height: 28px; font-size: 13px; --mdc-icon-size: 18px;
+    border: 2px solid var(--calendar-color, var(--divider-color)); }
+  .quick .quick-offer[aria-pressed="true"] .person-summary { color: inherit; }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -4373,7 +5179,12 @@ export class CunningPlanCard extends Base {
       this._panelHost.replaceChildren();
       return;
     }
-    // An opened event takes the place of the panel beside the calendar.
+    // A new event takes the place of the panel beside the calendar (#66).
+    if (layout === 'wide' && this._quick) {
+      this._fill(this._panelHost, this._quickNodes(layout, ctx), this._quickFocus());
+      return;
+    }
+    // So does an opened event.
     const details = layout === 'wide' ? this._detailsNode(layout, ctx) : null;
     if (details) {
       this._fill(this._panelHost, [details], this._takeFocus());
@@ -4410,6 +5221,8 @@ export class CunningPlanCard extends Base {
 
   _panelClick(ev) {
     const target = ev.target;
+    // The quick view handles its own clicks.
+    if (target.closest?.('.quick')) return;
     if (target.closest?.('.details')) {
       this._detailsClick(ev);
       return;
@@ -4451,7 +5264,161 @@ export class CunningPlanCard extends Base {
       return;
     }
     // In the month a new event starts on the chosen day.
-    if (target.closest?.('[data-action="add"]')) this._openDialog(null);
+    if (target.closest?.('[data-action="add"]')) this._openQuick();
+  }
+
+  // --- Quick new event (issue #66) ---
+
+  _quickContext() {
+    const display = displayContext(this._hass);
+    const ctx = {
+      ...this._editContext(),
+      hour12: display.hour12,
+      // Foreign events are shown in the user's zone, form times in the server's.
+      display: { ...display },
+      hass: this._hass,
+      looks: this._looks ?? {},
+      only: this._config?.types ?? [],
+      events: this._events ?? [],
+    };
+    ctx.offers = takeOverOffers(this._visible ?? [], ctx);
+    return ctx;
+  }
+
+  /**
+   * Open the quick view. `start`: the floating local time of a tapped place;
+   * without one the next full hour, on the day shown (the chosen one in the
+   * month) if that is not today.
+   */
+  _openQuick(start = null) {
+    const calendars = this._controllable();
+    if (!calendars.length || this._edit) return;
+    const ctx = this._quickContext();
+    if (!start) {
+      const today = this._today();
+      let shown = null;
+      if (this._view === 'month') shown = this._choice?.day;
+      else if (this._view !== 'list') shown = this._anchor;
+      start = newForm(calendars[0], ctx, new Date(), shown && shown !== today ? shown : null).start;
+    }
+    this._opened = null;
+    this._notice = '';
+    this._quick = { ...newQuick(calendars, ctx, start, this._hidden), rev: 0, focus: 'quick-close' };
+    this._render();
+  }
+
+  _closeQuick() {
+    if (!this._quick) return;
+    this._quick = null;
+    this._quickDrawn = null;
+    this._render();
+  }
+
+  /** A control of the quick view changed (`ev` of click, change or input). */
+  _quickInput(ev) {
+    const quick = this._quick;
+    const node = ev.target.closest?.('[data-q]');
+    if (!quick || !node || node.hasAttribute('disabled')) return;
+    const act = node.getAttribute('data-q');
+    const tag = String(node.tagName).toLowerCase();
+    const control = ['input', 'select', 'textarea'].includes(tag);
+    // Buttons act on click; inputs on change, texts already on input.
+    if (ev.type === 'click' && control) return;
+    if (ev.type === 'input' && !QUICK_TEXT_ACTS.has(act)) return;
+    if (ev.type === 'change' && (!control || QUICK_TEXT_ACTS.has(act))) return;
+    if (act === 'close') {
+      this._closeQuick();
+      return;
+    }
+    if (act === 'save') {
+      this._saveQuick();
+      return;
+    }
+    const value = control ? node.value : node.getAttribute('data-value');
+    const next = quickChange(quick, { act, value, key: node.getAttribute('data-key') }, this._quickContext());
+    next.rev = quick.rev + (QUICK_TEXT_ACTS.has(act) ? 0 : 1);
+    next.error = QUICK_TEXT_ACTS.has(act) ? quick.error : '';
+    this._quick = next;
+    // A text changes only what its input already shows; a redraw would move the caret.
+    if (!QUICK_TEXT_ACTS.has(act)) this._render();
+  }
+
+  async _saveQuick() {
+    const quick = this._quick;
+    if (!quick || quick.busy) return;
+    const ctx = this._quickContext();
+    const problem = quickError(quick, ctx);
+    const bump = (changes) => {
+      Object.assign(quick, changes, { rev: quick.rev + 1 });
+      this._render();
+    };
+    if (problem) {
+      bump({ error: t(ctx.lang, problem) });
+      return;
+    }
+    const calls = quickCalls(quick, ctx);
+    bump({ busy: true, error: '' });
+    const result = await runQuickCalls(calls, (message) => this._hass.callWS(message));
+    if (this._quick !== quick) return;
+    const text = quickResultText(result, calls.length, { ...ctx, looks: this._looks });
+    if (!result.failed.length) {
+      // Saved; a link that failed is said by the card, the events stay.
+      this._quick = null;
+      this._quickDrawn = null;
+      this._notice = text;
+      this._render();
+      return;
+    }
+    // What was created is done; the view stays for the calendars that failed.
+    const failed = new Set(result.failed.map((f) => f.call.entity));
+    bump({ busy: false, error: text, chosen: quick.chosen.filter((entity) => failed.has(entity)) });
+  }
+
+  /** The nodes of the quick view; the same ones as long as nothing changed. */
+  _quickNodes(layout, ctx) {
+    const quick = this._quick;
+    const sheet = layout !== 'wide';
+    const qctx = this._quickContext();
+    const signature = [quick.rev, layout, ctx.lang, qctx.offers.map(offerKey).join()].join('/');
+    if (this._quickDrawn?.signature === signature) return this._quickDrawn.nodes;
+    const box = renderQuick(document, { ...quickModel(quick, qctx), sheet }, qctx);
+    for (const type of ['click', 'change', 'input']) box.addEventListener(type, (ev) => this._quickInput(ev));
+    let nodes = [box];
+    if (sheet) {
+      const backdrop = el(document, 'div', 'sheet-backdrop');
+      backdrop.addEventListener('click', () => this._closeQuick());
+      const wrap = el(document, 'div', 'sheet');
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-label', t(ctx.lang, 'new_event'));
+      wrap.appendChild(box);
+      nodes = [backdrop, wrap];
+    }
+    this._quickDrawn = { signature, nodes };
+    return nodes;
+  }
+
+  /** The focus the quick view asked for once (on opening), else null. */
+  _quickFocus() {
+    const key = this._quick?.focus ?? null;
+    if (this._quick) this._quick.focus = null;
+    return key;
+  }
+
+  /** A tap on an empty place of a day column starts a new event there. */
+  _gridTap(ev) {
+    const down = this._pointer;
+    this._pointer = null;
+    const target = ev.target;
+    if (target.closest?.('[data-index], [role="button"]')) return false;
+    const column = target.closest?.('.grid-body .col[data-date]');
+    if (!column || !isTap(down, { x: ev.clientX, y: ev.clientY })) return false;
+    const rect = column.getBoundingClientRect();
+    const minutes = tapMinutes(ev.clientY - rect.top, rect.height);
+    if (minutes == null || !this._controllable().length) return false;
+    const wall = dayTime(column.getAttribute('data-date'), minutes);
+    this._openQuick(shiftZone(wall, displayContext(this._hass).timeZone, this._hass.config?.time_zone));
+    return true;
   }
 
   /** Choose a day of the month; it closes an opened event. */
@@ -4467,6 +5434,8 @@ export class CunningPlanCard extends Base {
   _openDetails(index) {
     const event = this._events?.[index];
     if (!event) return;
+    this._quick = null;
+    this._quickDrawn = null;
     this._opened = {
       key: openedKey(event),
       block: null,
@@ -4495,6 +5464,7 @@ export class CunningPlanCard extends Base {
   }
 
   _detailsClick(ev) {
+    if (ev.target.closest?.('.quick')) return;
     const opened = this._opened;
     const button = ev.target.closest?.('[data-act]');
     if (!opened || !button || button.hasAttribute('disabled')) return;
@@ -4577,12 +5547,22 @@ export class CunningPlanCard extends Base {
   _fill(host, nodes, wanted = null) {
     const focused = this._root.activeElement;
     const key = wanted ?? (focused && host.contains(focused) ? focused.getAttribute('data-focus') : null);
+    // The same nodes stay where they are, with focus and caret.
+    const same = host.children.length === nodes.length && nodes.every((node, i) => host.children[i] === node);
+    if (same) {
+      if (wanted) [...host.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === wanted)?.focus();
+      return;
+    }
     host.replaceChildren(...nodes);
     if (key) [...host.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === key)?.focus();
   }
 
   /** Below 900 px and in a card without panel, the view is a sheet from below. */
   _renderSheet(layout, ctx) {
+    if (layout !== 'wide' && this._quick) {
+      this._fill(this._sheetHost, this._quickNodes(layout, ctx), this._quickFocus());
+      return;
+    }
     const node = layout === 'wide' ? null : this._detailsNode(layout, ctx);
     if (!node) {
       this._sheetHost.replaceChildren();
@@ -4670,7 +5650,17 @@ export class CunningPlanCard extends Base {
         }
         return false;
       };
-      this._timeline.addEventListener('click', open);
+      this._timeline.addEventListener('click', (ev) => {
+        if (!open(ev)) this._gridTap(ev);
+      });
+      // A tap is a click that did not move; a scroll on a touch screen moves
+      // or is cancelled, and creates nothing.
+      this._timeline.addEventListener('pointerdown', (ev) => {
+        this._pointer = { x: ev.clientX, y: ev.clientY };
+      });
+      this._timeline.addEventListener('pointercancel', () => {
+        this._pointer = { cancelled: true };
+      });
       this._timeline.addEventListener('keydown', (ev) => {
         // Only the focused element itself, not a month cell around a line.
         if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.getAttribute?.('role') === 'button') {
@@ -4693,7 +5683,7 @@ export class CunningPlanCard extends Base {
       content.append(this._messages, this._layoutBox);
       this._actions = el(document, 'div', 'card-actions');
       this._addButton = document.createElement('ha-button');
-      this._addButton.addEventListener('click', () => this._openDialog(null));
+      this._addButton.addEventListener('click', () => this._openQuick());
       this._actions.appendChild(this._addButton);
       this._card.append(content, this._actions);
       // The sheet sits outside ha-card, so that nothing of the card clips it.
@@ -4701,8 +5691,11 @@ export class CunningPlanCard extends Base {
       this._sheetHost.addEventListener('click', (ev) => this._detailsClick(ev));
       this._root.append(style, this._card, this._sheetHost);
       this._root.addEventListener('keydown', (ev) => {
-        // Escape closes the opened event, unless a dialog is open above it.
-        if (ev.key === 'Escape' && this._opened && !this._edit) {
+        // Escape closes the new or opened event, unless a dialog is open above it.
+        if (ev.key === 'Escape' && this._quick && !this._edit) {
+          ev.preventDefault();
+          this._closeQuick();
+        } else if (ev.key === 'Escape' && this._opened && !this._edit) {
           ev.preventDefault();
           this._closeDetails();
         }
@@ -4739,6 +5732,22 @@ export class CunningPlanCard extends Base {
     }
     for (const entity of this._errors ?? []) {
       messages.push(el(document, 'div', 'error', t(ctx.lang, 'load_error', { entity })));
+    }
+    // A new event whose link failed (#66) stays; the card says so until closed.
+    if (this._notice) {
+      const notice = el(document, 'div', 'error notice');
+      notice.setAttribute('role', 'alert');
+      notice.appendChild(el(document, 'span', 'notice-text', this._notice));
+      const dismiss = el(document, 'button', 'notice-close', '×');
+      dismiss.type = 'button';
+      dismiss.setAttribute('aria-label', t(ctx.lang, 'close'));
+      dismiss.setAttribute('title', t(ctx.lang, 'close'));
+      dismiss.addEventListener('click', () => {
+        this._notice = '';
+        this._render();
+      });
+      notice.appendChild(dismiss);
+      messages.push(notice);
     }
     this._messages.replaceChildren(...messages);
     ctx.today = dayKey(ctx.now, ctx.timeZone);

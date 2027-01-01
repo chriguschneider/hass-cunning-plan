@@ -143,6 +143,25 @@ import {
   planDifferenceText,
   renderDetails,
   renderLinkedText,
+  QUICK_DEFAULT_MINUTES,
+  addLocalMinutes,
+  commonTypes,
+  dayTime,
+  isTap,
+  newQuick,
+  offerKey,
+  presetLength,
+  quickCalls,
+  quickChange,
+  quickError,
+  quickForm,
+  quickModel,
+  quickResultText,
+  renderQuick,
+  runQuickCalls,
+  shiftZone,
+  takeOverOffers,
+  tapMinutes,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -3732,5 +3751,439 @@ describe('month: lines, bars and a chosen day', () => {
     expect(STYLES).toMatch(/\.month-day\.chosen \{ box-shadow: inset 0 0 0 2px/);
     // The rows below the month use the narrow rules of the list.
     expect(STYLES).toContain('.calendar-view { container-type: inline-size; }');
+  });
+});
+
+// --- Quick new event (issue #66) ------------------------------------------
+
+describe('quick new event', () => {
+  const CALS = {
+    [ALEX]: { name: 'Alex calendar', person: 'person.alex', types: ['sleep', 'nap', 'school'], default_type: 'sleep', control: true },
+    [SAM]: { name: 'Sam calendar', person: 'person.sam', types: ['sleep', 'school'], default_type: 'school', control: true },
+    [KIM]: { name: 'Kim calendar', types: [], default_type: null, control: true },
+  };
+  const QLOOKS = calendarLooks(
+    SEVERAL.map((entity) => ({ entity })),
+    CALS,
+    PEOPLE_HASS,
+  );
+  const Q = {
+    lang: 'en',
+    locale: 'en-GB',
+    timeZone: TZ,
+    hour12: false,
+    types: EDIT_TYPES,
+    calendars: CALS,
+    looks: QLOOKS,
+    hass: PEOPLE_HASS,
+    events: [],
+    offers: [],
+  };
+  const OURS3 = [ALEX, SAM, KIM];
+  const start = '2027-01-12 10:30:00';
+  const change = (quick, act, value, ctx = Q, key) => quickChange(quick, { act, value, key }, ctx);
+  const foreign = { event_type: undefined, progress: undefined };
+
+  describe('time from the tapped place', () => {
+    it('rounds down to the half hour of the wall clock', () => {
+      // 480 px for 24 h: 20 px per hour.
+      expect(tapMinutes(215, 480)).toBe(630); // 10:45 → 10:30
+      expect(tapMinutes(240, 480)).toBe(720);
+      expect(tapMinutes(0, 480)).toBe(0);
+      expect(tapMinutes(-3, 480)).toBe(0);
+      expect(tapMinutes(Number.NaN, 480)).toBeNull();
+      expect(tapMinutes(10, 0)).toBeNull();
+      expect(dayTime('2027-01-12', 630)).toBe('2027-01-12 10:30:00');
+    });
+
+    it('starts at 23:30 at the end of the day, and the event runs into the next one', () => {
+      expect(tapMinutes(479.9, 480)).toBe(1410);
+      expect(tapMinutes(480, 480)).toBe(1410);
+      expect(tapMinutes(900, 480)).toBe(1410);
+      const quick = newQuick([ALEX], Q, dayTime('2027-01-12', 1410));
+      const form = quickForm(quick, Q);
+      expect(form).toMatchObject({ start: '2027-01-12 23:30:00', end: '2027-01-13 00:30:00' });
+      expect(formError(form)).toBeNull();
+    });
+
+    it('matches the grid in a week with a clock change', () => {
+      // 28 March 2027: the clocks in Zurich go from 02:00 to 03:00. The grid
+      // is wall-clock time, so the middle of the column is 12:00 there too.
+      const noon = dayTime('2027-03-28', tapMinutes(240, 480));
+      expect(shiftZone(noon, TZ, TZ)).toBe('2027-03-28 12:00:00');
+      const e = event({
+        start: { dateTime: '2027-03-28T12:00:00+02:00' },
+        end: { dateTime: '2027-03-28T13:00:00+02:00' },
+      });
+      expect(layoutDay([e], '2027-03-28', TZ)[0].top).toBe(720);
+      // A user in another zone than the server taps their own wall clock.
+      expect(shiftZone('2027-03-27 12:00:00', 'UTC', TZ)).toBe('2027-03-27 13:00:00');
+      expect(shiftZone('2027-03-28 12:00:00', 'UTC', TZ)).toBe('2027-03-28 14:00:00');
+      // Steps and lengths count the wall clock, across the change too.
+      expect(addLocalMinutes('2027-03-28 01:30:00', 60)).toBe('2027-03-28 02:30:00');
+      expect(addLocalMinutes('2027-03-28 00:00:00', -15)).toBe('2027-03-27 23:45:00');
+    });
+
+    it('is a tap only when the pointer did not move or get cancelled (a scroll)', () => {
+      expect(isTap({ x: 10, y: 100 }, { x: 12, y: 104 })).toBe(true);
+      expect(isTap({ x: 10, y: 100 }, { x: 10, y: 160 })).toBe(false);
+      expect(isTap({ cancelled: true }, { x: 10, y: 100 })).toBe(false);
+      expect(isTap(null, { x: 10, y: 100 })).toBe(true);
+    });
+
+    describe('in the card', () => {
+      const column = {
+        getAttribute: (name) => (name === 'data-date' ? '2027-01-12' : null),
+        getBoundingClientRect: () => ({ top: 100, height: 480 }),
+      };
+      const tap = ({ onEvent = false, pointer = { x: 50, y: 315 }, at = { x: 50, y: 315 } } = {}) => {
+        const card = {
+          _pointer: pointer,
+          _controllable: () => [ALEX],
+          _hass: { config: { time_zone: TZ }, locale: { language: 'en', time_zone: 'server' } },
+          started: null,
+          _openQuick(value) {
+            this.started = value;
+          },
+        };
+        const target = {
+          closest: (selector) => {
+            if (selector === '[data-index], [role="button"]') return onEvent ? {} : null;
+            if (selector === '.grid-body .col[data-date]') return column;
+            return null;
+          },
+        };
+        const opened = CunningPlanCard.prototype._gridTap.call(card, { target, clientX: at.x, clientY: at.y });
+        return { opened, started: card.started };
+      };
+
+      it('starts a new event at the tapped place', () => {
+        expect(tap()).toEqual({ opened: true, started: '2027-01-12 10:30:00' });
+      });
+
+      it('never starts one on a tap on an event', () => {
+        expect(tap({ onEvent: true })).toEqual({ opened: false, started: null });
+      });
+
+      it('creates nothing when the finger scrolled', () => {
+        expect(tap({ at: { x: 50, y: 380 } })).toEqual({ opened: false, started: null });
+        expect(tap({ pointer: { cancelled: true } })).toEqual({ opened: false, started: null });
+      });
+    });
+  });
+
+  describe('who and what', () => {
+    it('offers only the types every chosen calendar allows', () => {
+      expect(commonTypes([ALEX], Q)).toEqual(['sleep', 'nap', 'school']);
+      expect(commonTypes([ALEX, SAM], Q)).toEqual(['sleep', 'school']);
+      // Kim allows every type: the others decide.
+      expect(commonTypes(OURS3, Q)).toEqual(['sleep', 'school']);
+      expect(commonTypes([KIM], Q).sort()).toEqual(['nap', 'school', 'sleep']);
+      expect(commonTypes([], Q)).toEqual([]);
+      // The card's own type filter.
+      expect(commonTypes([ALEX, SAM], { ...Q, only: ['school'] })).toEqual(['school']);
+    });
+
+    it('chooses the first calendar switched on, with its default type', () => {
+      expect(newQuick(OURS3, Q, start)).toMatchObject({ chosen: [ALEX], type: 'sleep' });
+      expect(newQuick(OURS3, Q, start, new Set([ALEX]))).toMatchObject({ chosen: [SAM], type: 'school' });
+    });
+
+    it('keeps the type while all chosen allow it, else takes what they share', () => {
+      let quick = newQuick(OURS3, Q, start);
+      quick = change(quick, 'who', SAM);
+      expect(quick).toMatchObject({ chosen: [ALEX, SAM], type: 'sleep' });
+      quick = change(newQuick(OURS3, Q, start), 'type', 'nap');
+      expect(quick.type).toBe('nap');
+      // Sam does not allow naps; Alex and Sam have different default types.
+      quick = change(quick, 'who', SAM);
+      expect(quick).toMatchObject({ chosen: [ALEX, SAM], type: undefined });
+      expect(quickModel(quick, Q).types.map((type) => type.key)).toEqual(['sleep', 'school']);
+      // Removing everyone is possible, but cannot be saved.
+      quick = change(change(quick, 'who', ALEX), 'who', SAM);
+      expect(quick.chosen).toEqual([]);
+      expect(quickError(quick, Q)).toBe('error_who');
+    });
+
+    it('keeps the fields the new type has', () => {
+      let quick = change(newQuick([ALEX], Q, start), 'field', 'person.alex', Q, 'person');
+      quick = change(quick, 'field', 'good', Q, 'quality');
+      quick = change(quick, 'type', 'nap');
+      expect(quick.fields).toEqual({ person: 'person.alex' });
+    });
+
+    it('needs a type or a title', () => {
+      const untyped = change(newQuick([ALEX], Q, start), 'type', 'sleep');
+      expect(untyped.type).toBeUndefined();
+      expect(quickError(untyped, Q)).toBe('error_what');
+      expect(quickError(change(untyped, 'summary', 'Dentist'), Q)).toBeNull();
+    });
+  });
+
+  describe('when', () => {
+    it('presets the length from the last event of the type in the loaded events', () => {
+      const events = [
+        timed('2027-01-10T22:00', '2027-01-11T06:30'),
+        done(ALEX, ['2027-01-11T21:00', '2027-01-12T07:00'], ['2027-01-11T21:30', '2027-01-12T06:40']),
+        timed('2027-01-09T14:00', '2027-01-09T14:30', { event_type: 'nap' }),
+      ];
+      const ctx = { ...Q, events };
+      // The last sleep was planned for ten hours.
+      expect(presetLength(events, 'sleep')).toBe(600);
+      expect(presetLength(events, 'school')).toBe(QUICK_DEFAULT_MINUTES);
+      expect(presetLength([], undefined)).toBe(60);
+      const quick = newQuick([ALEX], ctx, start);
+      expect(quick.length).toBe(600);
+      expect(change(quick, 'type', 'nap', ctx).length).toBe(30);
+      // A length the user chose stays when the type changes.
+      expect(change(change(quick, 'length', '120', ctx), 'type', 'nap', ctx).length).toBe(120);
+    });
+
+    it('moves the start in steps of 15 minutes, by day and time, and sets the length', () => {
+      let quick = newQuick([ALEX], Q, start);
+      quick = change(quick, 'step', '-1');
+      expect(quick.start).toBe('2027-01-12 10:15:00');
+      quick = change(change(quick, 'step', '1'), 'step', '1');
+      expect(quick.start).toBe('2027-01-12 10:45:00');
+      quick = change(change(quick, 'day', '2027-01-14'), 'time', '07:05');
+      expect(quick.start).toBe('2027-01-14 07:05:00');
+      quick = change(quick, 'length', '30');
+      expect(quickForm(quick, Q).end).toBe('2027-01-14 07:35:00');
+      // A free end; one before the start is on the next day.
+      expect(change(quick, 'end', '09:00').length).toBe(115);
+      expect(change(quick, 'end', '06:00').length).toBe(24 * 60 - 65);
+      const model = quickModel(quick, Q);
+      expect(model.range).toBe('07:05 – 07:35');
+      expect(model.days.map((d) => d.day)).toEqual(['2027-01-12', '2027-01-13', '2027-01-14']);
+      expect(model.days.find((d) => d.chosen).day).toBe('2027-01-14');
+      expect(model.lengths.map((l) => l.label)).toEqual(['30 min', '1 h', '2 h']);
+      expect(model.lengths.find((l) => l.chosen).minutes).toBe(30);
+    });
+
+    it('keeps all day and repeat as the form has them', () => {
+      let quick = change(newQuick([ALEX], Q, start), 'all_day');
+      quick = change(quick, 'end_date', '2027-01-13');
+      quick = change(quick, 'repeat', 'weekly');
+      expect(quick.weekdays).toEqual(['TU']);
+      quick = change(quick, 'weekday', 'FR');
+      quick = change(quick, 'until', '2027-02-26');
+      const [call] = quickCalls(quick, Q);
+      expect(call.data).toEqual({
+        start_date: '2027-01-12',
+        end_date: '2027-01-14',
+        rrule: 'FREQ=WEEKLY;BYDAY=TU,FR;UNTIL=20270226',
+        event_type: 'sleep',
+      });
+    });
+  });
+
+  describe('calls', () => {
+    it('creates one event for one calendar', () => {
+      const quick = change(change(newQuick(OURS3, Q, start), 'more'), 'location', 'Front lawn');
+      expect(quickCalls(quick, Q)).toEqual([
+        {
+          entity: ALEX,
+          service: 'create_event',
+          data: {
+            start_date_time: '2027-01-12 10:30:00',
+            end_date_time: '2027-01-12 11:30:00',
+            location: 'Front lawn',
+            event_type: 'sleep',
+          },
+        },
+      ]);
+    });
+
+    it('creates one event per calendar with equal title and times, so they merge', () => {
+      let quick = newQuick(OURS3, Q, start);
+      quick = change(change(quick, 'who', SAM), 'who', KIM);
+      quick = change(quick, 'summary', 'Early night');
+      const calls = quickCalls(quick, Q);
+      expect(calls.map((c) => c.entity)).toEqual(OURS3);
+      expect(calls.every((c) => c.service === 'create_event' && !c.link)).toBe(true);
+      expect(new Set(calls.map((c) => JSON.stringify(c.data))).size).toBe(1);
+      expect(calls[0].data).toMatchObject({ summary: 'Early night', event_type: 'sleep' });
+      expect(calls[0].data).not.toBe(calls[1].data);
+    });
+  });
+
+  describe('take over', () => {
+    const visible = indexAll([
+      on(GOOGLE, '2027-01-12T17:30', '2027-01-12T19:00', { summary: 'Book club', ...foreign, uid: 'g-2' }),
+      on(GOOGLE, '2027-01-11T14:30', '2027-01-11T15:30', {
+        summary: 'Plumber',
+        location: 'Front door',
+        ...foreign,
+        uid: 'g-1',
+      }),
+      // Already linked: Alex's event follows it.
+      on(GOOGLE, '2027-01-13T16:00', '2027-01-13T17:30', { summary: 'Football', ...foreign, uid: 'g-3' }),
+      on(ALEX, '2027-01-13T16:00', '2027-01-13T17:30', { summary: 'Football', source: { calendar: GOOGLE, uid: 'g-3' } }),
+      on(GOOGLE, '2027-01-14T08:00', '2027-01-14T09:00', {
+        summary: 'Swim',
+        ...foreign,
+        uid: 'g-4',
+        recurrence_id: '20270114T080000',
+      }),
+    ]);
+    const offers = takeOverOffers(visible, Q);
+    const ctx = { ...Q, offers };
+
+    it('offers the unlinked events of the foreign calendars, by time', () => {
+      expect(offers.map((e) => e.summary)).toEqual(['Plumber', 'Book club', 'Swim']);
+      const model = quickModel(newQuick(OURS3, ctx, start), ctx);
+      // Without a person the calendar's icon stands for it (ADR-0009).
+      expect(model.offers[0]).toMatchObject({
+        title: 'Plumber',
+        when: 'Mon 11, 14:30 – 15:30',
+        name: 'Family',
+        initial: '',
+        icon: 'mdi:home',
+      });
+    });
+
+    it('presets title, times and place, and links each new event with it', () => {
+      let quick = change(newQuick(OURS3, ctx, start), 'source', offerKey(offers[0]), ctx);
+      expect(quick).toMatchObject({ summary: 'Plumber', location: 'Front door', start: '2027-01-11 14:30:00', length: 60 });
+      quick = change(quick, 'who', SAM, ctx);
+      const calls = quickCalls(quick, ctx);
+      expect(calls).toHaveLength(2);
+      for (const call of calls) {
+        expect(call.data).toEqual({
+          start_date_time: '2027-01-11 14:30:00',
+          end_date_time: '2027-01-11 15:30:00',
+          summary: 'Plumber',
+          location: 'Front door',
+          event_type: 'sleep',
+        });
+        expect(call.link).toEqual({ with_calendar: GOOGLE, with_uid: 'g-1' });
+      }
+      // The times are the foreign calendar's: shown, not changed here.
+      const model = quickModel(quick, ctx);
+      expect(model.fixed).toContain('Family');
+      expect(model.offers[0].chosen).toBe(true);
+      // A second tap lets go; the typed title stays.
+      quick = change(change(quick, 'summary', 'Plumber, kitchen'), 'source', offerKey(offers[0]), ctx);
+      expect(quick.source).toBeNull();
+      expect(quick.summary).toBe('Plumber, kitchen');
+    });
+
+    it('links one occurrence of a foreign series', () => {
+      const quick = change(newQuick([ALEX], ctx, start), 'source', offerKey(offers[2]), ctx);
+      expect(quickCalls(quick, ctx)[0].link).toEqual({
+        with_calendar: GOOGLE,
+        with_uid: 'g-4',
+        with_recurrence_id: '20270114T080000',
+      });
+    });
+
+    const fakeSend = (failing = null) => {
+      const sent = [];
+      const send = async (message) => {
+        sent.push(message);
+        if (message.service === failing) throw { message: 'boom' };
+        if (message.service === 'create_event') return { context: {}, response: { uid: `new-${sent.length}` } };
+        return { context: {} };
+      };
+      return { sent, send };
+    };
+    const saving = () => {
+      let quick = change(newQuick(OURS3, ctx, start), 'source', offerKey(offers[0]), ctx);
+      quick = change(quick, 'who', SAM, ctx);
+      return quickCalls(quick, ctx);
+    };
+
+    it('creates each event, asks for its uid and links it', async () => {
+      const { sent, send } = fakeSend();
+      const result = await runQuickCalls(saving(), send);
+      expect(result).toEqual({ created: [ALEX, SAM], failed: [], unlinked: [] });
+      expect(sent.map((m) => [m.service, m.target.entity_id])).toEqual([
+        ['create_event', ALEX],
+        ['link_event', ALEX],
+        ['create_event', SAM],
+        ['link_event', SAM],
+      ]);
+      expect(sent[0].return_response).toBe(true);
+      expect(sent[1].service_data).toEqual({ uid: 'new-1', with_calendar: GOOGLE, with_uid: 'g-1' });
+      expect(sent[3].service_data.uid).toBe('new-3');
+      expect(quickResultText(result, 2, ctx)).toBe('');
+    });
+
+    it('keeps the events when linking fails, and says so', async () => {
+      const { send } = fakeSend('link_event');
+      const result = await runQuickCalls(saving(), send);
+      expect(result.created).toEqual([ALEX, SAM]);
+      expect(result.failed).toEqual([]);
+      expect(result.unlinked).toHaveLength(2);
+      expect(quickResultText(result, 2, ctx)).toBe(
+        'Created in Alex, but not linked with Family: boom\nCreated in Sam, but not linked with Family: boom',
+      );
+    });
+
+    it('names the calendars an event could not be created in', async () => {
+      const { sent, send } = fakeSend('create_event');
+      const result = await runQuickCalls(saving(), send);
+      expect(result.created).toEqual([]);
+      expect(result.failed.map((f) => f.call.entity)).toEqual([ALEX, SAM]);
+      // Nothing to link without an event.
+      expect(sent.every((m) => m.service === 'create_event')).toBe(true);
+      expect(quickResultText(result, 2, ctx)).toContain('Not changed in Alex: boom');
+    });
+  });
+
+  describe('view', () => {
+    const visible = indexAll([
+      on(GOOGLE, '2027-01-11T14:30', '2027-01-11T15:30', { summary: '<b>Plumber</b>', ...foreign, uid: 'g-1' }),
+    ]);
+    const ctx = { ...Q, offers: takeOverOffers(visible, Q) };
+    const nodesOf = (quick, extra = {}) =>
+      walk(renderQuick(fakeDocument(), { ...quickModel(quick, ctx), sheet: true, ...extra }, ctx));
+
+    it('can be used with the keyboard alone: every control is a real button or input', () => {
+      const quick = change(change(newQuick(OURS3, ctx, start), 'more'), 'repeat', 'weekly');
+      const nodes = nodesOf(quick);
+      const controls = nodes.filter((n) => 'data-q' in n.attributes);
+      expect(controls.length).toBeGreaterThan(20);
+      for (const node of controls) {
+        expect(['button', 'input', 'select', 'textarea']).toContain(node.tagName);
+        if (node.tagName === 'button') expect(node.attributes.type).toBe('button');
+        else expect(node.attributes['aria-label']).toBeTruthy();
+        expect(node.attributes['data-focus']).toBeTruthy();
+      }
+      const acts = new Set(controls.map((n) => n.attributes['data-q']));
+      for (const act of ['close', 'save', 'who', 'type', 'day', 'step', 'time', 'length', 'end', 'all_day', 'repeat']) {
+        expect(acts).toContain(act);
+      }
+      for (const act of ['weekday', 'until', 'more', 'summary', 'location', 'description', 'source']) expect(acts).toContain(act);
+      // Who and what say what is chosen.
+      const who = controls.filter((n) => n.attributes['data-q'] === 'who');
+      expect(who.map((n) => [n.attributes['data-value'], n.attributes['aria-pressed']])).toEqual([
+        [ALEX, 'true'],
+        [SAM, 'false'],
+        [KIM, 'false'],
+      ]);
+      expect(nodes.find((n) => n.attributes['data-focus'] === 'quick-close')).toBeTruthy();
+    });
+
+    it('writes untrusted text as text, and hides More until it is opened', () => {
+      const nodes = nodesOf(newQuick(OURS3, ctx, start));
+      expect(nodes.some((n) => n.text === '<b>Plumber</b>')).toBe(true);
+      expect(nodes.some((n) => n.attributes['data-q'] === 'summary')).toBe(false);
+      const more = nodes.find((n) => n.attributes['data-q'] === 'more');
+      expect(more.attributes['aria-expanded']).toBe('false');
+      // The type's fields stand below it.
+      expect(nodes.filter((n) => n.attributes['data-q'] === 'field').map((n) => n.attributes['data-key'])).toEqual([
+        'person',
+        'room',
+        'quality',
+      ]);
+    });
+
+    it('offers no Who with one calendar, and disables all but closing while saving', () => {
+      const nodes = nodesOf(newQuick([ALEX], ctx, start), { busy: true });
+      expect(nodes.some((n) => n.attributes['data-q'] === 'who')).toBe(false);
+      const controls = nodes.filter((n) => 'data-q' in n.attributes);
+      expect(controls.filter((n) => !('disabled' in n.attributes)).map((n) => n.attributes['data-q'])).toEqual(['close']);
+    });
   });
 });

@@ -304,9 +304,29 @@ come from that calendar and cannot be changed in the card. An event only of a
 foreign calendar, and every event for a user who may not change the
 calendar, shows its details without actions.
 
-"Add event" creates events. In the month, week, next days and day view a new
-event starts on the shown day. The card is loaded by the integration, there
-is nothing to add as a dashboard resource.
+**New event.** Tapping an empty place in the week, next days or day view
+starts a new event there, at that time rounded down to the half hour. A tap
+on an event only opens it, and scrolling creates nothing. "Add event" starts
+one at the next full hour, in the month on the chosen day, in the other views
+on the shown day. The new event opens where an opened event does: in the
+panel beside the calendar, else as a sheet from below.
+
+- **Who**: the typed calendars you may change; choose one or several. Each
+  gets its own event with the same title and times, so they show as one.
+- **What**: a tile per event type that every chosen calendar allows, and the
+  type's fields below it.
+- **When**: the day, the start (− and + move it by 15 minutes, or type a
+  time) and the length (30 min, 1 h, 2 h, or an end time). The length starts
+  at that of the last loaded event of the type, else one hour. All day and
+  Repeat work as in the form.
+- **More**: title, place and description.
+- **Or take over**: the events of the shown foreign calendars in the shown
+  period that are not linked yet. Choosing one takes its title, times and
+  place; saving links each new event with it, so it follows that calendar's
+  times. If a link fails, the event stays and the card says so.
+
+Everything can be reached with the keyboard; Escape closes. The card is
+loaded by the integration, there is nothing to add as a dashboard resource.
 
 ## Actions
 
