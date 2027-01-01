@@ -11,6 +11,7 @@ release notes.
 
 ### Added
 
+- The card has a `look` option, `home-assistant` (default) or `bubble`, so it fits dashboards made of Home Assistant's cards and those made of Bubble Card: no card border, large radius, pills, round icons and a sheet with large upper corners, in every view, the panel, the opened event and the new event. Bubble Card is not required; colors come from the theme. Choose it in the visual editor; frontend only (browser reload).
 - Presence: an event type can say where its person is during such an event, away or at home, and a single event can override it with `presence` in `create_event` and `update_event` (`inherit`, `away`, `home` or `none`). `get_events` and triggers show `presence` (what applies) and `presence_override` (what the event stores), so an automation can compare it with a person without a list of type names. Nothing is compared or acted on by the integration; requires restart.
 - The card shows presence: the form of an event has the choice "Presence" (as the type, away, at home or nothing), and the opened event shows where the person should be, with "(only this event)" for an own value that differs from the type's; frontend only (browser reload).
 - An event type has the switch "Daily routine" for events that repeat nearly every day, such as getting up or school. The card's list sums them up (see below); requires restart.

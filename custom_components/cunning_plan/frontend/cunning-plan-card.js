@@ -131,6 +131,9 @@ export const TEXTS = {
     editor_panel: 'Panel',
     panel_auto: 'Automatic',
     panel_off: 'Off',
+    editor_look: 'Look',
+    look_home_assistant: 'Home Assistant',
+    look_bubble: 'Bubble',
     panel_calendars: 'Calendars',
     panel_month: 'Choose a day',
     next_now: 'Now, until {time}',
@@ -269,6 +272,9 @@ export const TEXTS = {
     editor_panel: 'Leiste',
     panel_auto: 'Automatisch',
     panel_off: 'Aus',
+    editor_look: 'Aussehen',
+    look_home_assistant: 'Home Assistant',
+    look_bubble: 'Bubble',
     panel_calendars: 'Kalender',
     panel_month: 'Tag wählen',
     next_now: 'Jetzt, bis {time}',
@@ -1893,6 +1899,8 @@ export function renderDayPanel(doc, model, ctx) {
 // it that opens in a narrow one. The width of the card decides.
 
 export const PANEL = Object.freeze(['auto', 'off']);
+/** The card's looks (ADR-0009); the class on the card is `look-<look>`. */
+export const LOOK = Object.freeze(['home-assistant', 'bubble']);
 // From this card width the panel stands beside the calendar (ADR-0009), in a
 // column this wide.
 export const PANEL_WIDE_PX = 900;
@@ -2832,6 +2840,10 @@ export function normalizeConfig(config) {
   if (!PANEL.includes(panel)) {
     throw new Error(`cunning-plan-card: "panel" must be one of ${PANEL.join(', ')}`);
   }
+  const look = config.look ?? LOOK[0];
+  if (!LOOK.includes(look)) {
+    throw new Error(`cunning-plan-card: "look" must be one of ${LOOK.join(', ')}`);
+  }
   const merged = { ...CARD_DEFAULTS, ...config };
   for (const key of ['days_back', 'days_ahead']) {
     if (!isDayCount(merged[key])) {
@@ -2871,6 +2883,7 @@ export function normalizeConfig(config) {
     default_view: defaultView,
     color_by: colorBy,
     panel,
+    look,
   };
 }
 
@@ -2979,6 +2992,12 @@ export function editorSchema(
       name: 'panel',
       selector: {
         select: { mode: 'dropdown', options: PANEL.map((value) => ({ value, label: t(lang, `panel_${value}`) })) },
+      },
+    },
+    {
+      name: 'look',
+      selector: {
+        select: { mode: 'dropdown', options: LOOK.map((value) => ({ value, label: t(lang, `look_${value.replace('-', '_')}`) })) },
       },
     },
     {
@@ -4787,6 +4806,66 @@ export const STYLES = `
   .quick .quick-offer .avatar { width: 28px; height: 28px; font-size: 13px; --mdc-icon-size: 18px;
     border: 2px solid var(--calendar-color, var(--divider-color)); }
   .quick .quick-offer[aria-pressed="true"] .person-summary { color: inherit; }
+` + `
+  /* Look "bubble" (issue #68): only the CSS differs, the structure is the same. Colors come from the
+     theme or from --bubble-* when Bubble Card sets them; Bubble Card itself is not needed. */
+  :host(.look-bubble) {
+    --cp-radius: var(--bubble-border-radius, 28px);
+    --cp-background: var(--bubble-main-background-color, var(--ha-card-background, var(--card-background-color)));
+    --cp-pill: var(--bubble-button-background-color, color-mix(in srgb, var(--primary-text-color) 8%, transparent));
+    --cp-pill-radius: 999px;
+    --cp-block-radius: 12px;
+    --ha-card-border-width: 0;
+    --ha-card-border-radius: var(--cp-radius);
+  }
+  :host(.look-bubble) ha-card { border: none; border-radius: var(--cp-radius); background: var(--cp-background);
+    box-shadow: none; }
+  :host(.look-bubble) .card-content { padding: 0 20px 12px; }
+  :host(.look-bubble) .day-title { background: var(--cp-background); border-bottom: none; }
+  :host(.look-bubble) .event { padding: 8px 12px; margin: 4px 0; border-radius: var(--cp-radius);
+    background: var(--cp-pill); }
+  :host(.look-bubble) .event + .event, :host(.look-bubble) .routine-items,
+  :host(.look-bubble) .routine-items + .event { border-top: none; }
+  :host(.look-bubble) .routine-items { padding-left: 0; }
+  :host(.look-bubble) .type-badge, :host(.look-bubble) .routine-icons { border-radius: 50%; }
+  :host(.look-bubble) .card-actions { border-top: none; }
+  :host(.look-bubble) .toolbar button { border: none; border-radius: var(--cp-pill-radius); height: 36px;
+    padding: 0 12px; background: var(--cp-pill); }
+  :host(.look-bubble) .toolbar button[aria-pressed="true"] { background: var(--primary-color);
+    color: var(--text-primary-color); }
+  :host(.look-bubble) .block, :host(.look-bubble) .chip, :host(.look-bubble) .month-event,
+  :host(.look-bubble) .month-span { border-radius: var(--cp-block-radius); }
+  :host(.look-bubble) .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
+  :host(.look-bubble) .block[data-continues-after] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  :host(.look-bubble) .month-span[data-continues-before] { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  :host(.look-bubble) .month-span[data-continues-after] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  :host(.look-bubble) .col-head.today .date, :host(.look-bubble) .day-number { border-radius: var(--cp-pill-radius); }
+  :host(.look-bubble) .month-day.chosen { box-shadow: inset 0 0 0 2px var(--primary-color);
+    border-radius: var(--cp-block-radius); }
+  :host(.look-bubble) .layout.wide .panel-host { border-right: none; }
+  :host(.look-bubble) .next:not(.compact) { border-radius: var(--cp-radius); background: var(--cp-pill); }
+  :host(.look-bubble) .calendar-switches { border-top: none; }
+  :host(.look-bubble) .panel .calendar-switch { padding: 0 12px; border-radius: var(--cp-pill-radius);
+    background: var(--cp-pill); }
+  :host(.look-bubble) .panel .mini-day.in-period { background: var(--cp-pill); }
+  :host(.look-bubble) .panel .mini-day.today { border-radius: var(--cp-pill-radius); }
+  :host(.look-bubble) .details .details-action, :host(.look-bubble) .quick .quick-chip,
+  :host(.look-bubble) .quick .quick-save, :host(.look-bubble) .quick .quick-more {
+    border: none; border-radius: var(--cp-pill-radius); background: var(--cp-pill); }
+  :host(.look-bubble) .details-actions { border-top: none; }
+  :host(.look-bubble) .details-actions .details-action:first-child, :host(.look-bubble) .quick .quick-save,
+  :host(.look-bubble) .quick [aria-pressed="true"] { background: var(--primary-color);
+    color: var(--text-primary-color); }
+  :host(.look-bubble) .details .details-back { border-radius: 50%; background: var(--cp-pill); }
+  :host(.look-bubble) .details .person-toggle { border-radius: var(--cp-pill-radius); padding: 0 8px;
+    background: var(--cp-pill); }
+  :host(.look-bubble) .details-people { border-top: none; }
+  :host(.look-bubble) .quick .quick-tile, :host(.look-bubble) .quick .quick-offer { border: none;
+    border-radius: var(--cp-block-radius); background: var(--cp-pill); }
+  :host(.look-bubble) .quick-input { border: none; border-radius: var(--cp-block-radius); background: var(--cp-pill); }
+  :host(.look-bubble) .chip-skipped { border-radius: var(--cp-pill-radius); }
+  :host(.look-bubble) .sheet { border-radius: var(--cp-radius) var(--cp-radius) 0 0; background: var(--cp-background);
+    padding: 12px 20px 20px; }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -5950,6 +6029,8 @@ export class CunningPlanCard extends Base {
         }
       });
     }
+    // On the host, so the sheet (outside ha-card) is styled too.
+    this.classList?.toggle('look-bubble', this._config.look === 'bubble');
     if (this._config.title) this._card.setAttribute('header', this._config.title);
     else this._card.removeAttribute('header');
 

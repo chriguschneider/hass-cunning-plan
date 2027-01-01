@@ -147,6 +147,7 @@ entities:
 title: Alex and Sam
 color_by: calendar
 panel: auto
+look: home-assistant
 days_back: 1
 days_ahead: 7
 types:
@@ -165,6 +166,7 @@ days_count: 3
 | `title` | Header of the card. Optional. |
 | `color_by` | `type` (the event type's color) or `calendar` (the calendar's color). Default `type` with one calendar, `calendar` with several. |
 | `panel` | `auto` (the panel with today, next event, small month and the calendars) or `off`. Default `off` with one calendar, `auto` with several. |
+| `look` | `home-assistant` (follows `ha-card` and the theme) or `bubble` (no card border, large radius, pills, round icons, a sheet with large upper corners). Bubble Card is not needed; if it sets `--bubble-*` variables the background and radius follow them. Only the style changes. Default `home-assistant`. |
 | `days_back` | Days before today the list shows. Default 1. |
 | `days_ahead` | Days after today the list shows. Default 7. |
 | `types` | Keys of the event types to show. Empty shows all. |
