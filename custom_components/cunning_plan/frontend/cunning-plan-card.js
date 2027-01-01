@@ -1026,14 +1026,15 @@ const SCROLLBAR_PX = 12;
 /**
  * The grid's scale for a panel layout (`wide`, `narrow`, `off`): px per
  * hour, visible px, and whether it scrolls. `width` (px of the grid incl.
- * axis, null if unknown) lets blocks estimate what fits.
+ * axis, null if unknown) lets blocks estimate what fits. On a page (#107)
+ * the grid fills the height it is given: `visiblePx` is null.
  */
-export function gridScale(layout, width = null) {
+export function gridScale(layout, width = null, page = null) {
   const key = layout === 'wide' || layout === 'narrow' ? layout : 'off';
   return {
     layout: key,
     hourPx: GRID_HOUR_PX[key],
-    visiblePx: GRID_VISIBLE_PX[key],
+    visiblePx: page ? null : GRID_VISIBLE_PX[key],
     scroll: key !== 'off',
     width: Number.isFinite(width) && width > 0 ? width : null,
   };
@@ -2159,7 +2160,7 @@ export function renderTimeGrid(doc, period, events, ctx) {
   grid.className = 'grid scroll';
   body.style.height = `${24 * scale.hourPx}px`;
   const scroller = el(doc, 'div', 'grid-scroll');
-  scroller.style.maxHeight = `${scale.visiblePx}px`;
+  if (scale.visiblePx != null) scroller.style.maxHeight = `${scale.visiblePx}px`;
   scroller.appendChild(body);
   grid.appendChild(scroller);
   return grid;
@@ -3639,6 +3640,36 @@ export function viewIcon(doc, view, daysCount) {
 export function fabState({ layout, canAdd, open }) {
   const available = layout === 'narrow' && Boolean(canAdd);
   return { available, visible: available && !open };
+}
+
+// --- Page mode (issue #107, ADR-0010) ------------------------------------
+// The page in the sidebar sets `card.page`; a dashboard never does, so a
+// card on a dashboard stays as it was.
+
+/** `card.page` as the card keeps it: null (a dashboard) or `{ narrow }`. */
+export function pageMode(value) {
+  if (!value || typeof value !== 'object') return null;
+  return { narrow: Boolean(value.narrow) };
+}
+
+/** The classes on the host for a page: `page`, and `page-narrow` when narrow. */
+export function pageClasses(page) {
+  return { page: Boolean(page), 'page-narrow': Boolean(page?.narrow) };
+}
+
+/** The card's own title; the head of the page has one instead (#111). */
+export function cardHeader(config, page) {
+  return page ? null : config?.title || null;
+}
+
+/**
+ * Where the card offers "Add event": `actions` (the row below a card without
+ * panel), `panel` (beside the calendar) and `fab` (the floating + of a
+ * narrow card). A page has its own button, so the card shows none there.
+ */
+export function addButtons({ layout, canAdd, page = null }) {
+  const can = Boolean(canAdd) && !page;
+  return { actions: can && layout === 'off', panel: can, fab: can && layout === 'narrow' };
 }
 
 /** Whether a card `width` px wide is below TOOLBAR_TIGHT_PX; unknown is not. */
@@ -5576,6 +5607,25 @@ export const STYLES = `
   .quick .quick-offer .avatar { width: 28px; height: 28px; font-size: 13px; --mdc-icon-size: 18px;
     border: 2px solid var(--calendar-color, var(--divider-color)); }
   .quick .quick-offer[aria-pressed="true"] .person-summary { color: inherit; }
+  /* A page (issue #107): the card fills the height it is given and only the
+     view scrolls inside it, so the page itself gets no second scroll bar.
+     The frame wins over the looks below by specificity. */
+  :host(.page) { height: 100%; }
+  :host(.page) ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+  :host(.page) .card-content { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  :host(.page) .layout { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  :host(.page) .layout.wide { display: grid; grid-template-rows: minmax(0, 1fr); }
+  :host(.page) .layout.wide .panel-host { min-height: 0; overflow-y: auto; }
+  :host(.page) .calendar-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  :host(.page) .calendar-main > .timeline, :host(.page) .calendar-main > .calendar-view {
+    flex: 1 1 auto; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
+  :host(.page) .calendar-view > .grid.scroll { height: 100%; display: flex; flex-direction: column; }
+  :host(.page) .grid.scroll > * { flex: none; }
+  :host(.page) .grid.scroll > .grid-scroll { flex: 1 1 auto; min-height: 0; }
+  /* Wide: a thin border and rounded corners; narrow: the full width, no frame. */
+  :host(.page:not(.page-narrow)) ha-card { border: 1px solid var(--divider-color);
+    border-radius: var(--ha-card-border-radius, 12px); }
+  :host(.page.page-narrow) ha-card { border: none; border-radius: 0; box-shadow: none; margin: 0; }
 ` + `
   /* Look "bubble" (issue #68): only the CSS differs, the structure is the same. Colors come from the
      theme or from --bubble-* when Bubble Card sets them; Bubble Card itself is not needed. */
@@ -5651,6 +5701,7 @@ export const STYLES = `
   :host(.look-bubble) .chip-skipped { border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .sheet { border-radius: var(--cp-radius) var(--cp-radius) 0 0; background: var(--cp-background);
     padding: 12px 20px 20px; }
+
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -5714,6 +5765,77 @@ export class CunningPlanCard extends Base {
 
   getCardSize() {
     return 6;
+  }
+
+  // --- Page mode (issue #107) ---
+
+  /** Set by the page in the sidebar: `{ narrow }`, or null on a dashboard. */
+  set page(value) {
+    this._page = pageMode(value);
+    this._render();
+  }
+
+  get page() {
+    return this._page ?? null;
+  }
+
+  /** Whether the user may add events; the page shows its own button by it. */
+  get canAdd() {
+    return this._controllable().length > 0;
+  }
+
+  /** Open a new event, once the events are loaded. */
+  async openNew() {
+    await this._whenLoaded();
+    this._openQuick();
+  }
+
+  /**
+   * Show `day` and open the event `entity`/`uid`/`recurrenceId` on it, once
+   * its events are loaded. An event that is not there any more (deleted,
+   * its calendar switched off) leaves only the day shown.
+   */
+  async openEvent({ entity, uid, recurrenceId = null, day } = {}) {
+    if (day) {
+      const today = this._today();
+      if (this._view === 'month') {
+        this._navigate('month', day === today ? null : day);
+        this._chosen = day;
+      } else {
+        this._navigate(this._view, day === today ? null : day);
+      }
+    }
+    await this._whenLoaded();
+    // What the calendar shows: switched-off calendars left out, merged as drawn.
+    const looks = calendarLooks(this._entries, this._calendars ?? {}, this._hass);
+    const shown = mergeEvents(hideCalendars(this._events ?? [], this._hidden), looks);
+    const found = findOpened(shown, { entity, uid: uid ?? null, recurrenceId: recurrenceId ?? null });
+    const member = found && membersOf(found).find((m) => m.entity === entity && m.uid === uid);
+    const index = member?.index ?? found?.index;
+    if (index != null && uid) this._openDetails(index);
+    else this._render();
+  }
+
+  /** Whether the events of the shown period are there and no load is running. */
+  _isLoaded() {
+    if (!this._config || !this._hass || this._loading) return false;
+    if (!this._config.entities.length) return true;
+    if (!this._events || !this._window) return false;
+    const period = this._period();
+    return this._window.firstDay === period.firstDay && this._window.lastDay === period.lastDay;
+  }
+
+  /** Resolves once the events of the shown period are loaded. */
+  _whenLoaded() {
+    if (this._isLoaded()) return Promise.resolve();
+    return new Promise((resolve) => (this._waiting ??= []).push(resolve));
+  }
+
+  _settle() {
+    if (!this._waiting?.length || !this._isLoaded()) return;
+    const waiting = this._waiting;
+    this._waiting = [];
+    for (const resolve of waiting) resolve();
   }
 
   _tick() {
@@ -5799,8 +5921,14 @@ export class CunningPlanCard extends Base {
     const config = this._config;
     if (!hass || !config) return;
     this._render();
-    if (!config.entities.length) return;
+    if (!config.entities.length) {
+      this._loading = false;
+      this._settle();
+      return;
+    }
     const seq = (this._seq = (this._seq ?? 0) + 1);
+    // openNew and openEvent wait for this (issue #107).
+    this._loading = true;
     const { timeZone } = displayContext(hass);
     const today = this._today();
     const period = this._period(today);
@@ -5854,7 +5982,9 @@ export class CunningPlanCard extends Base {
     this._events.forEach((event, index) => {
       event.index = index;
     });
+    this._loading = false;
     this._render();
+    this._settle();
   }
 
   /** The shown calendars the user may change. */
@@ -6256,7 +6386,7 @@ export class CunningPlanCard extends Base {
     if (layout === 'wide' && this._view === 'month' && this._choice?.chosen) {
       const model = {
         group: chosenDayGroup(events, this._choice.day, ctx.today),
-        canAdd: this._controllable().length > 0,
+        canAdd: this._canAddInPanel,
       };
       this._fill(this._panelHost, [renderDayPanel(document, model, ctx)]);
       return;
@@ -6274,7 +6404,7 @@ export class CunningPlanCard extends Base {
       view: this._view,
       next,
       calendars: panelCalendars(ctx.looks, this._hidden),
-      canAdd: this._controllable().length > 0,
+      canAdd: this._canAddInPanel,
       firstWeekday: firstWeekday(this._hass),
     };
     // The panel is drawn anew each time; the control that had the keyboard
@@ -6893,7 +7023,10 @@ export class CunningPlanCard extends Base {
     }
     // On the host, so the sheet (outside ha-card) is styled too.
     this.classList?.toggle('look-bubble', this._config.look === 'bubble');
-    if (this._config.title) this._card.setAttribute('header', this._config.title);
+    const page = this._page ?? null;
+    for (const [name, on] of Object.entries(pageClasses(page))) this.classList?.toggle(name, on);
+    const header = cardHeader(this._config, page);
+    if (header) this._card.setAttribute('header', header);
     else this._card.removeAttribute('header');
 
     const ctx = {
@@ -6915,10 +7048,13 @@ export class CunningPlanCard extends Base {
     this._panelHost.hidden = layout === 'off';
     this._addButton.textContent = t(ctx.lang, 'add_event');
     // With a panel "Add event" is in it: a button when wide, + when narrow.
-    this._actions.hidden = !this._controllable().length || layout !== 'off';
+    // A page has its own (issue #107).
+    const add = addButtons({ layout, canAdd: this._controllable().length > 0, page });
+    this._canAddInPanel = add.panel;
+    this._actions.hidden = !add.actions;
     const fab = fabState({
       layout,
-      canAdd: this._controllable().length > 0,
+      canAdd: add.fab,
       open: Boolean(this._quick || this._opened || this._edit),
     });
     const addLabel = t(ctx.lang, 'add_event');
@@ -7000,7 +7136,7 @@ export class CunningPlanCard extends Base {
     }
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';
-      ctx.grid = gridScale(layout, this._gridWidth(layout));
+      ctx.grid = gridScale(layout, this._gridWidth(layout), page);
       const grid = renderTimeGrid(document, period, events, ctx);
       this._replaceView([grid]);
       this._keepGridScroll(grid, ctx.grid);

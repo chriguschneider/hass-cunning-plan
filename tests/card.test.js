@@ -1,7 +1,11 @@
 // The bundled card in Node: pure helpers and version sync. No browser.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  addButtons,
+  cardHeader,
+  pageClasses,
+  pageMode,
   axisHourText,
   CARD_DEFAULTS,
   CARD_TAG,
@@ -5293,5 +5297,245 @@ describe('week: one bar for an all-day event over several days (issue #103)', ()
     expect(bars(draw(events, { grid: gridScale('wide', 744) }))).toHaveLength(1);
     const days = viewPeriod('days', '2027-01-13', { daysCount: 3 });
     expect(place(bars(draw(events, {}, days))[0])).toEqual(['2 / span 3', '1']);
+  });
+});
+
+describe('page mode (issue #107)', () => {
+  const WIDE = { narrow: false };
+  const NARROW = { narrow: true };
+
+  it('is switched on by the property only, narrow or wide', () => {
+    expect(pageMode(undefined)).toBeNull();
+    expect(pageMode(null)).toBeNull();
+    expect(pageMode(false)).toBeNull();
+    expect(pageMode({})).toEqual({ narrow: false });
+    expect(pageMode({ narrow: 1, other: 'x' })).toEqual({ narrow: true });
+    // It is no option of the card: a dashboard config cannot switch it on.
+    expect(normalizeConfig({ entities: [ALEX], page: { narrow: true } })).not.toHaveProperty('page');
+  });
+
+  describe('height', () => {
+    const period = viewPeriod('day', '2027-01-12');
+    const ctx = { ...EN, now: at('2027-01-12T08:30:00Z'), today: '2027-01-12', types: TYPES, hass: HASS };
+    const scroller = (grid) => walk(renderTimeGrid(fakeDocument(), period, [], { ...ctx, grid })).find(
+      (n) => n.className === 'grid-scroll',
+    );
+
+    it('has no fixed height on a page, wide or narrow; the hours stay as high', () => {
+      for (const page of [WIDE, NARROW]) {
+        expect(gridScale('wide', 900, page)).toMatchObject({ hourPx: 48, visiblePx: null, scroll: true, width: 900 });
+        expect(gridScale('narrow', 360, page)).toMatchObject({ hourPx: 34, visiblePx: null, scroll: true });
+        expect(scroller(gridScale('wide', 900, page)).style.maxHeight).toBeUndefined();
+        expect(scroller(gridScale('narrow', 360, page)).style.maxHeight).toBeUndefined();
+      }
+    });
+
+    it('keeps the fixed heights without a page', () => {
+      expect(gridScale('wide', 900, null).visiblePx).toBe(720);
+      expect(scroller(gridScale('wide', 900)).style.maxHeight).toBe('720px');
+      expect(scroller(gridScale('narrow', 360)).style.maxHeight).toBe('480px');
+    });
+
+    it('fills the height it is given, and only the view scrolls', () => {
+      expect(STYLES).toContain(':host(.page) { height: 100%; }');
+      expect(STYLES).toContain(
+        ':host(.page) ha-card { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }',
+      );
+      expect(STYLES).toMatch(
+        /:host\(\.page\) \.calendar-main > \.timeline, :host\(\.page\) \.calendar-main > \.calendar-view \{\s+flex: 1 1 auto; min-height: 0; max-height: none;[^}]*overflow-y: auto; \}/,
+      );
+      expect(STYLES).toContain(':host(.page) .grid.scroll > .grid-scroll { flex: 1 1 auto; min-height: 0; }');
+      // The list's fixed height stays for a dashboard.
+      expect(STYLES).toContain('.timeline { max-height: 480px;');
+      expect(STYLES).toContain('.layout.wide .timeline { max-height: 720px; }');
+    });
+  });
+
+  describe('frame', () => {
+    it('sets the classes of a wide and a narrow page, none on a dashboard', () => {
+      expect(pageClasses(null)).toEqual({ page: false, 'page-narrow': false });
+      expect(pageClasses(WIDE)).toEqual({ page: true, 'page-narrow': false });
+      expect(pageClasses(NARROW)).toEqual({ page: true, 'page-narrow': true });
+    });
+
+    it('keeps a thin border and rounded corners when wide, none and no margin when narrow', () => {
+      expect(STYLES).toContain(
+        ':host(.page:not(.page-narrow)) ha-card { border: 1px solid var(--divider-color);\n    border-radius: var(--ha-card-border-radius, 12px); }',
+      );
+      expect(STYLES).toContain(
+        ':host(.page.page-narrow) ha-card { border: none; border-radius: 0; box-shadow: none; margin: 0; }',
+      );
+      // Two classes in :host() outweigh the bubble look's one, so it does not round a narrow page.
+      expect(STYLES).toContain(':host(.look-bubble) ha-card {');
+    });
+
+    it('has no title and no menu button of its own on a page', () => {
+      expect(cardHeader({ title: 'Family' }, null)).toBe('Family');
+      expect(cardHeader({ title: '' }, null)).toBeNull();
+      expect(cardHeader({ title: 'Family' }, WIDE)).toBeNull();
+      expect(cardHeader({ title: 'Family' }, NARROW)).toBeNull();
+      const card = read('custom_components/cunning_plan/frontend/cunning-plan-card.js');
+      expect(card).not.toContain("createElement('ha-menu-button')");
+      expect(card).not.toMatch(/'ha-menu-button'/);
+    });
+  });
+
+  describe('add buttons', () => {
+    it('are where they were on a dashboard', () => {
+      expect(addButtons({ layout: 'off', canAdd: true })).toEqual({ actions: true, panel: true, fab: false });
+      expect(addButtons({ layout: 'wide', canAdd: true })).toEqual({ actions: false, panel: true, fab: false });
+      expect(addButtons({ layout: 'narrow', canAdd: true })).toEqual({ actions: false, panel: true, fab: true });
+      expect(addButtons({ layout: 'narrow', canAdd: false })).toEqual({ actions: false, panel: false, fab: false });
+    });
+
+    it('are all gone on a page, which has its own', () => {
+      for (const page of [WIDE, NARROW]) {
+        for (const layout of ['off', 'wide', 'narrow']) {
+          expect(addButtons({ layout, canAdd: true, page })).toEqual({ actions: false, panel: false, fab: false });
+        }
+      }
+    });
+
+    it('leaves "Add event" out of the panel and the chosen day', () => {
+      const ctx = { ...EN, now: at('2027-01-12T08:30:00Z'), today: '2027-01-12', types: TYPES, hass: HASS, views: VIEWS };
+      const model = {
+        layout: 'wide',
+        period: viewPeriod('week', '2027-01-12', { firstWeekday: 1 }),
+        view: 'week',
+        next: null,
+        calendars: [],
+        canAdd: addButtons({ layout: 'wide', canAdd: true, page: WIDE }).panel,
+        firstWeekday: 1,
+      };
+      const adds = (node) => walk(node).filter((n) => n.attributes['data-action'] === 'add');
+      expect(adds(renderPanel(fakeDocument(), model, ctx))).toHaveLength(0);
+      expect(adds(renderPanel(fakeDocument(), { ...model, canAdd: true }, ctx))).toHaveLength(1);
+      const group = chosenDayGroup([], '2027-01-12', '2027-01-12');
+      expect(adds(renderDayPanel(fakeDocument(), { group, canAdd: model.canAdd }, ctx))).toHaveLength(0);
+    });
+  });
+
+  describe('openNew and openEvent', () => {
+    const flush = async () => {
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    // A card without a DOM: drawing, the quick view and the opened view are recorded.
+    const pageCard = ({ control = true, events = () => [] } = {}) => {
+      let open;
+      const gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const card = new CunningPlanCard();
+      card._render = vi.fn();
+      card._openQuick = vi.fn();
+      card._openDetails = vi.fn();
+      card.setConfig({ entities: [ALEX] });
+      card.page = { narrow: false };
+      card.hass = {
+        config: { time_zone: TZ },
+        locale: { language: 'en', time_zone: 'server' },
+        states: {},
+        callWS: () => gate.then(() => ({ types: TYPES, calendars: { [ALEX]: { control } } })),
+        callApi: () => gate.then(() => events(card)),
+      };
+      return {
+        card,
+        release: async () => {
+          open();
+          await flush();
+        },
+      };
+    };
+    const raw = (day, extra = {}) => ({
+      summary: 'Sleep',
+      start: { dateTime: `${day}T10:00:00Z` },
+      end: { dateTime: `${day}T11:00:00Z` },
+      event_type: 'sleep',
+      progress: 'planned',
+      fields: {},
+      uid: 'sleep-1',
+      ...extra,
+    });
+
+    it('keeps the page as set, and says whether the user may add events', async () => {
+      const { card, release } = pageCard();
+      expect(card.page).toEqual({ narrow: false });
+      expect(card.canAdd).toBe(false);
+      await release();
+      expect(card.canAdd).toBe(true);
+      card.page = null;
+      expect(card.page).toBeNull();
+      const readOnly = pageCard({ control: false });
+      await readOnly.release();
+      expect(readOnly.card.canAdd).toBe(false);
+    });
+
+    it('openNew waits until the events are loaded', async () => {
+      const { card, release } = pageCard();
+      const done = card.openNew();
+      await flush();
+      expect(card._openQuick).not.toHaveBeenCalled();
+      await release();
+      await done;
+      expect(card._openQuick).toHaveBeenCalledTimes(1);
+      // Once loaded it opens at once.
+      await card.openNew();
+      expect(card._openQuick).toHaveBeenCalledTimes(2);
+    });
+
+    it('openEvent shows the day and opens the event once it is loaded', async () => {
+      const { card, release } = pageCard({ events: (c) => [raw(addDays(c._today(), 3))] });
+      const day = addDays(card._today(), 3);
+      const done = card.openEvent({ entity: ALEX, uid: 'sleep-1', recurrenceId: null, day });
+      expect(card._anchor).toBe(day);
+      await flush();
+      expect(card._openDetails).not.toHaveBeenCalled();
+      await release();
+      await done;
+      expect(card._openDetails).toHaveBeenCalledWith(0);
+      expect(card._events[0].uid).toBe('sleep-1');
+    });
+
+    it('openEvent after loading opens the right occurrence of a series', async () => {
+      const { card, release } = pageCard({
+        events: (c) => {
+          const today = c._today();
+          return [
+            raw(today, { recurrence_id: `${today.replaceAll('-', '')}T100000`, rrule: 'FREQ=DAILY' }),
+            raw(addDays(today, 1), { recurrence_id: `${addDays(today, 1).replaceAll('-', '')}T100000`, rrule: 'FREQ=DAILY' }),
+          ];
+        },
+      });
+      await release();
+      const tomorrow = addDays(card._today(), 1);
+      await card.openEvent({
+        entity: ALEX,
+        uid: 'sleep-1',
+        recurrenceId: `${tomorrow.replaceAll('-', '')}T100000`,
+        day: tomorrow,
+      });
+      expect(card._anchor).toBe(tomorrow);
+      expect(card._openDetails).toHaveBeenCalledWith(1);
+    });
+
+    it('openEvent shows only the day for an event that is gone', async () => {
+      const { card, release } = pageCard({ events: () => [] });
+      const day = addDays(card._today(), 2);
+      const done = card.openEvent({ entity: ALEX, uid: 'gone', day });
+      await release();
+      await done;
+      expect(card._anchor).toBe(day);
+      expect(card._openDetails).not.toHaveBeenCalled();
+    });
+
+    it('openEvent chooses the day in the month', async () => {
+      const { card, release } = pageCard({ events: () => [] });
+      card._view = 'month';
+      await release();
+      const day = addDays(card._today(), 1);
+      await card.openEvent({ entity: ALEX, uid: 'gone', day });
+      expect(card._view).toBe('month');
+      expect(card._chosen).toBe(day);
+    });
   });
 });
