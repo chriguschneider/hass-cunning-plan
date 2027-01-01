@@ -515,6 +515,19 @@ panel beside the calendar, else as a sheet from below.
 
 - **Who**: the typed calendars you may change; choose one or several. Each
   gets its own event with the same title and times, so they show as one.
+  Calendars that are not ours, such as Google, are offered after ours if you
+  may change them and the calendar supports creating events; one is never
+  chosen by itself, unless the card has no other. With only such calendars
+  chosen there are no type tiles and no fields, and the title, needed there,
+  stands at the top instead of under "More". With ours and a foreign one
+  together, type and fields apply to ours and the card says so in a gray line
+  ("Type and fields are only kept in Alex"); the title is needed. A foreign
+  calendar gets title, times (with Home Assistant's time zone), place,
+  description and the repetition through Home Assistant's own command; nothing
+  of ours is written into it, and the new event is not linked by itself. The
+  card shows it as soon as the calendar reports it, at the latest after one
+  more reload 5 seconds later. If one calendar fails, the card names it and
+  the others stay created.
 - **What**: a tile per event type that every chosen calendar allows, and the
   type's fields below it. Everyone who may change the page's settings (administrators, or
   everyone if the settings say so) also sees the tile "New type": name, symbol
@@ -736,7 +749,10 @@ The diagnostics download holds counts only, no event text, names or times.
 - Everything stays local. There is no network access and no telemetry.
 - It does not sync with Google or CalDAV calendars. A linked event takes its
   times and location from a calendar Home Assistant already has; nothing is
-  written back, and foreign events are never imported by themselves.
+  written back, and foreign events are never imported by themselves. Only your
+  tap creates an event in such a calendar (New event), through Home Assistant's
+  own command, and only if the calendar supports it; our type and fields are
+  never stored there, and such an event is not linked by itself.
 
 ## AI-assisted development
 
