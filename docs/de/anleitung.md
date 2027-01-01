@@ -281,16 +281,35 @@ klare Worte, und keine toten Vögel.“), nimmt alle Ausdrücke weg. Sie ist am
 Anfang aus, liegt für den ganzen Haushalt auf dem Server und gilt sofort; andere
 offene Browser-Tabs folgen, wenn sie neu geladen werden.
 
-**Konfigurieren** auf der Seite der Integration hat zwei Einstellungen dafür:
+**Konfigurieren** auf der Seite der Integration hat drei Einstellungen dafür:
 
 - **In der Seitenleiste zeigen**: standardmässig an; aus nimmt die Seite weg.
 - **Name in der Seitenleiste**: leer heisst „Kalender“ in der Sprache jedes
   Benutzers; alles andere wird so gezeigt, wie du es tippst. Der Kopf der
   Seite heisst weiterhin „Cunning Plan“.
+- **Den Standardkalender ersetzen**: standardmässig aus. Ist es an, nimmt die
+  Seite den Platz von Home Assistants **Kalender** in der Seitenleiste ein und
+  öffnet sich unter `/calendar`, mit dem Namen und Symbol von oben; „Mehr
+  anzeigen“ im Dialog eines Kalenders und jeder Link auf `/calendar` (auch
+  `/calendar/today`) öffnen dann sie. Ihr eigener Eintrag verschwindet aus der
+  Seitenleiste, die Adresse `/cunning_plan` funktioniert weiter. Der
+  Standardkalender bleibt unter `/cunning-plan-standard` erreichbar, ohne
+  Eintrag in der Seitenleiste. Ersetzt wird nur die Seite: Kalender-Entitäten,
+  Auslöser, Aktionen und die Dialoge von Home Assistant bleiben, wie sie sind.
+  Wer „Kalender“ in seiner Seitenleiste ausgeblendet hat, sieht auch die Seite
+  dort nicht; im eigenen Profil, wo die Einträge der Seitenleiste geordnet
+  und ausgeblendet werden, lässt sie sich wieder einblenden. Zurück zur
+  Standardseite geht es, indem du den Schalter ausschaltest, die Seite
+  ausschaltest oder die Integration deaktivierst oder entfernst: Der
+  Standardkalender kommt genau so, wie er war, zurück nach `/calendar`.
+  Solange „In der Seitenleiste zeigen“ aus ist, hat der Schalter keine
+  Wirkung. Hat Home Assistant in dem Moment keine Standardkalenderseite, wird
+  eine Warnung geloggt und die Seite bleibt unter `/cunning_plan`.
 
-Beides gilt sofort, ohne dass die Kalender neu geladen werden. Bei einem neuen
-Namen wird eine offene Seite neu aufgebaut, speichere also zuerst einen Termin,
-den du dort gerade bearbeitest. Ein Name, den ein Administrator dem Eintrag in
+Alles gilt sofort, ohne dass die Kalender neu geladen werden. Bei einem neuen
+Namen, und wenn die Seite nach `/calendar` oder zurück wechselt, wird eine
+offene Seite neu aufgebaut, speichere also zuerst einen Termin, den du dort
+gerade bearbeitest. Ein Name, den ein Administrator dem Eintrag in
 Home Assistant selbst gegeben hat (`frontend/update_panel`), geht dieser
 Einstellung vor.
 

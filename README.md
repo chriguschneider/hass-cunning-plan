@@ -310,16 +310,33 @@ only, and no dead birds."), takes every expression away. It is off from the
 start, stored on the server for the whole household and applies at once; other
 open browser tabs follow when they are loaded again.
 
-**Configure** on the integration page has two settings for it:
+**Configure** on the integration page has three settings for it:
 
 - **Show in the sidebar**: on by default; off takes the page away.
 - **Name in the sidebar**: empty means "Calendar" in each user's language;
   anything else is shown as you type it. The head of the page keeps
   "Cunning Plan".
+- **Replace the standard calendar**: off by default. On, the page takes the
+  place of Home Assistant's **Calendar** in the sidebar and opens at
+  `/calendar`, with the name and symbol above, so "Show more" in the dialog of
+  a calendar and every link to `/calendar` (also `/calendar/today`) open it.
+  Its own item goes from the sidebar, the address `/cunning_plan` keeps
+  working. The standard calendar stays at `/cunning-plan-standard`, without
+  an item in the sidebar. Only the page is replaced: calendar entities,
+  triggers, actions and Home Assistant's dialogs stay as they are. A user who
+  has hidden "Calendar" in their sidebar does not see the page there either;
+  they show it again in their profile, where the items of the sidebar are
+  ordered and hidden. To get the standard page back, switch this off, switch the
+  page off, or disable or remove the integration: the standard calendar is
+  put back at `/calendar` exactly as it was. While "Show in the sidebar" is
+  off this switch has no effect. If Home Assistant has no standard calendar
+  page at that moment, a warning is logged and the page stays at
+  `/cunning_plan`.
 
-Both apply at once, without reloading the calendars. With a new name an open
-page is built anew, so save an event you are editing there first. A name an administrator gave the item in Home Assistant itself
-(`frontend/update_panel`) wins over this setting.
+All apply at once, without reloading the calendars. With a new name, and when
+the page moves to `/calendar` or back, an open page is built anew, so save an
+event you are editing there first. A name an administrator gave the item in
+Home Assistant itself (`frontend/update_panel`) wins over this setting.
 
 ## The card
 

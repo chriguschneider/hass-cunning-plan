@@ -3,7 +3,7 @@
   "name": "Cunning Plan",
   "codeowners": ["@chriguschneider"],
   "config_flow": true,
-  "dependencies": ["frontend", "http", "panel_custom"],
+  "dependencies": ["calendar", "frontend", "http", "panel_custom"],
   "documentation": "https://github.com/chriguschneider/hass-cunning-plan",
   "integration_type": "service",
   "iot_class": "local_push",

@@ -17,11 +17,13 @@
         "description": "Die Kalenderseite öffnet alle Kalender auf einer ganzen Seite, neben dem Kalender von Home Assistant.",
         "data": {
           "sidebar": "In der Seitenleiste zeigen",
-          "sidebar_title": "Name in der Seitenleiste"
+          "sidebar_title": "Name in der Seitenleiste",
+          "replace_calendar": "Den Standardkalender ersetzen"
         },
         "data_description": {
           "sidebar": "Fügt die Kalenderseite für alle Benutzer zur Seitenleiste hinzu.",
-          "sidebar_title": "Leer lassen für „Kalender“ in der Sprache jedes Benutzers."
+          "sidebar_title": "Leer lassen für „Kalender“ in der Sprache jedes Benutzers.",
+          "replace_calendar": "Die Seite nimmt den Platz von Kalender in der Seitenleiste ein und öffnet sich unter /calendar. Der Standardkalender bleibt unter /cunning-plan-standard erreichbar. Ohne Wirkung, solange „In der Seitenleiste zeigen“ aus ist."
         }
       }
     }

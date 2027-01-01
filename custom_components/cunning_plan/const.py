@@ -50,6 +50,9 @@ CONF_STORAGE_KEY = "storage_key"
 CONF_SIDEBAR = "sidebar"
 CONF_SIDEBAR_TITLE = "sidebar_title"
 DEFAULT_SIDEBAR = True
+# The page takes the place of the standard calendar at /calendar (#130).
+CONF_REPLACE_CALENDAR = "replace_calendar"
+DEFAULT_REPLACE_CALENDAR = False
 # Which tab the page opens on; a missing or unknown value is the first.
 CONF_FIRST_TAB = "first_tab"
 FIRST_TABS = ["calendar", "today"]

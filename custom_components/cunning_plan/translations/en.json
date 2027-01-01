@@ -17,11 +17,13 @@
         "description": "The calendar page opens all calendars on a full page, next to Home Assistant's own calendar.",
         "data": {
           "sidebar": "Show in the sidebar",
-          "sidebar_title": "Name in the sidebar"
+          "sidebar_title": "Name in the sidebar",
+          "replace_calendar": "Replace the standard calendar"
         },
         "data_description": {
           "sidebar": "Adds the calendar page to the sidebar for every user.",
-          "sidebar_title": "Leave empty for \"Calendar\" in each user's language."
+          "sidebar_title": "Leave empty for \"Calendar\" in each user's language.",
+          "replace_calendar": "The page takes the place of Calendar in the sidebar and opens at /calendar. The standard calendar stays at /cunning-plan-standard. Has no effect while \"Show in the sidebar\" is off."
         }
       }
     }

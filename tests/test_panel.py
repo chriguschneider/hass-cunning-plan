@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from http import HTTPStatus
+from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import patch
 
@@ -19,6 +21,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
@@ -32,6 +35,8 @@ from custom_components.cunning_plan import (
     PANEL_FILENAME,
     PANEL_ICON,
     PANEL_URL_PATH,
+    STANDARD_SECOND_URL_PATH,
+    STANDARD_URL_PATH,
     card_url,
     icons_url,
     panel_config,
@@ -410,6 +415,287 @@ async def test_a_taken_address_loads_no_icon_set(
     assert _panel(hass).component_name == "iframe"
     # Without our entry its symbol has nothing to do.
     assert _our_modules(hass) == [card_url(hass)]
+
+
+# --- replacing the standard calendar (#130) ------------------------------------
+
+
+def _at_path(hass: HomeAssistant, url_path: str):
+    return hass.data.get(DATA_PANELS, {}).get(url_path)
+
+
+async def _standard(hass: HomeAssistant):
+    """Set up the calendar component alone; its panel as registered."""
+    assert await async_setup_component(hass, "calendar", {})
+    await hass.async_block_till_done()
+    panel = _at_path(hass, STANDARD_URL_PATH)
+    assert panel.component_name == "calendar"
+    return panel, panel.to_response()
+
+
+def _assert_replaced(hass: HomeAssistant, original, title: str = "calendar") -> None:
+    ours = _at_path(hass, STANDARD_URL_PATH)
+    assert ours.component_name == "custom"
+    assert ours.config == panel_config(hass)
+    assert ours.sidebar_title == title
+    assert ours.sidebar_icon == PANEL_ICON
+    assert ours.show_in_sidebar is True
+    # The own address keeps working, out of the sidebar.
+    own = _panel(hass)
+    assert own.config == panel_config(hass)
+    assert own.sidebar_title == title
+    assert own.show_in_sidebar is False
+    # The standard page at its second address, equal but for the address.
+    second = _at_path(hass, STANDARD_SECOND_URL_PATH)
+    expected = {
+        **original,
+        "url_path": STANDARD_SECOND_URL_PATH,
+        "show_in_sidebar": False,
+    }
+    assert second.to_response() == expected
+
+
+def _assert_standard(hass: HomeAssistant, original) -> None:
+    assert _at_path(hass, STANDARD_URL_PATH).to_response() == original
+    assert _at_path(hass, STANDARD_SECOND_URL_PATH) is None
+
+
+async def test_the_standard_page_is_untouched_by_default(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    standard, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    assert _at_path(hass, STANDARD_URL_PATH) is standard
+    assert standard.to_response() == original
+    assert _at_path(hass, STANDARD_SECOND_URL_PATH) is None
+    assert _panel(hass).show_in_sidebar is True
+    # Saving the form with the switch off touches nothing either.
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=False)
+    assert _at_path(hass, STANDARD_URL_PATH) is standard
+
+
+async def test_calendar_is_a_dependency() -> None:
+    # Set up after us, the calendar component would fail on our panel.
+    manifest = json.loads(
+        (Path(__file__).parent.parent / "custom_components" / DOMAIN / "manifest.json")
+        .read_text(encoding="utf-8")
+    )
+    assert "calendar" in manifest["dependencies"]
+
+
+async def test_replace_off_reload_and_on_again_without_a_reload(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    data = config_entry.runtime_data
+    seen = _watch_panels(hass)
+    with patch.object(hass.config_entries, "async_reload") as reload:
+        await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+        _assert_replaced(hass, original)
+        # Never a moment without a panel at /calendar or at our address.
+        assert seen and all(seen)
+        await _set_options(hass, config_entry, sidebar=True, replace_calendar=False)
+        _assert_standard(hass, original)
+        assert _panel(hass).show_in_sidebar is True
+        await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+        _assert_replaced(hass, original)
+    reload.assert_not_called()
+    assert config_entry.runtime_data is data
+
+
+async def test_replaced_stays_as_it_is_over_a_reload(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    before = {
+        path: _at_path(hass, path)
+        for path in (PANEL_URL_PATH, STANDARD_URL_PATH, STANDARD_SECOND_URL_PATH)
+    }
+    seen = _watch_panels(hass)
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    for path, panel in before.items():
+        assert _at_path(hass, path) is panel
+    assert seen == []
+    # Switching off after the reload still knows the original.
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=False)
+    _assert_standard(hass, original)
+
+
+async def test_replaced_from_the_start(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Cunning Plan", data={}, options={"replace_calendar": True}
+    )
+    entry.add_to_hass(hass)
+    _, original = await _standard(hass)
+    await _setup(hass, entry)
+    _assert_replaced(hass, original)
+
+
+async def test_a_new_name_reaches_both_addresses(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    second = _at_path(hass, STANDARD_SECOND_URL_PATH)
+    await _set_options(
+        hass,
+        config_entry,
+        sidebar=True,
+        sidebar_title=CUSTOM_NAME,
+        replace_calendar=True,
+    )
+    _assert_replaced(hass, original, CUSTOM_NAME)
+    assert _at_path(hass, STANDARD_SECOND_URL_PATH) is second
+
+
+async def test_sidebar_off_puts_the_standard_back(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    await _set_options(hass, config_entry, sidebar=False, replace_calendar=True)
+    _assert_standard(hass, original)
+    assert _panel(hass) is None
+    # The switch has no effect while the page is off.
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    _assert_standard(hass, original)
+    assert _panel(hass) is None
+
+
+async def test_disabled_puts_the_standard_back(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    seen: list[bool] = []
+    hass.bus.async_listen(
+        EVENT_PANELS_UPDATED,
+        lambda _: seen.append(_at_path(hass, STANDARD_URL_PATH) is not None),
+    )
+    assert await hass.config_entries.async_set_disabled_by(
+        config_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    _assert_standard(hass, original)
+    assert _panel(hass) is None
+    assert seen and all(seen)
+
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
+    await hass.async_block_till_done()
+    _assert_replaced(hass, original)
+
+
+async def test_removed_puts_the_standard_back(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    _, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    _assert_standard(hass, original)
+    assert _panel(hass) is None
+
+
+async def test_without_a_standard_page_the_page_stays_at_its_address(
+    hass: HomeAssistant, config_entry: MockConfigEntry, caplog
+) -> None:
+    await _standard(hass)
+    frontend.async_remove_panel(hass, STANDARD_URL_PATH)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    assert "No standard calendar page at /calendar" in caplog.text
+    assert _at_path(hass, STANDARD_URL_PATH) is None
+    assert _at_path(hass, STANDARD_SECOND_URL_PATH) is None
+    assert _panel(hass).show_in_sidebar is True
+
+
+async def test_another_panel_at_calendar_is_left_alone(
+    hass: HomeAssistant, config_entry: MockConfigEntry, caplog
+) -> None:
+    await _standard(hass)
+    frontend.async_register_built_in_panel(
+        hass, "iframe", "Other", frontend_url_path=STANDARD_URL_PATH, update=True
+    )
+    other = _at_path(hass, STANDARD_URL_PATH)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    assert _at_path(hass, STANDARD_URL_PATH) is other
+    assert _panel(hass).show_in_sidebar is True
+    await _set_options(hass, config_entry, sidebar=False)
+    assert _at_path(hass, STANDARD_URL_PATH) is other
+
+
+async def test_a_taken_second_address_keeps_the_standard(
+    hass: HomeAssistant, config_entry: MockConfigEntry, caplog
+) -> None:
+    standard, _ = await _standard(hass)
+    frontend.async_register_built_in_panel(
+        hass, "iframe", "Other", frontend_url_path=STANDARD_SECOND_URL_PATH
+    )
+    other = _at_path(hass, STANDARD_SECOND_URL_PATH)
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    assert "Another panel is registered at /cunning-plan-standard" in caplog.text
+    assert _at_path(hass, STANDARD_URL_PATH) is standard
+    assert _at_path(hass, STANDARD_SECOND_URL_PATH) is other
+    assert _panel(hass).show_in_sidebar is True
+
+
+async def test_a_failing_call_keeps_the_standard(
+    hass: HomeAssistant, config_entry: MockConfigEntry, caplog
+) -> None:
+    standard, original = await _standard(hass)
+    await _setup(hass, config_entry)
+    register = frontend.async_register_built_in_panel
+
+    def _fail_at_calendar(hass, component_name, *args, **kwargs):
+        if kwargs.get("frontend_url_path") == STANDARD_URL_PATH:
+            raise ValueError("no")
+        register(hass, component_name, *args, **kwargs)
+
+    with patch.object(frontend, "async_register_built_in_panel", _fail_at_calendar):
+        await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    assert "Could not replace the standard calendar page" in caplog.text
+    assert _at_path(hass, STANDARD_URL_PATH) is standard
+    _assert_standard(hass, original)
+    assert _panel(hass).show_in_sidebar is True
+
+
+async def test_options_form_has_the_switch_off_by_default(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema["replace_calendar"].default() is False
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    assert config_entry.options["replace_calendar"] is True
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema["replace_calendar"].default() is True
+
+
+async def test_other_options_survive_the_form(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=True, replace_calendar=True)
+    # A settings save from the page keeps the switch.
+    hass.config_entries.async_update_entry(
+        config_entry, options={**config_entry.options, "first_tab": "today"}
+    )
+    await hass.async_block_till_done()
+    assert config_entry.options["replace_calendar"] is True
 
 
 async def test_diagnostics_leave_the_name_out(
