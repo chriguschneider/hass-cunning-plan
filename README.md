@@ -510,11 +510,26 @@ leaving out what is empty:
   follows the deleted one, the card says it stays and is marked as skipped. If
   the calendar refuses, the event stays and the card shows its message; Google
   answers only "The calendar did not delete the event".
+- **Edit in a foreign calendar**: an opened event of a foreign calendar has
+  "Edit" if you may control the calendar and it supports changing events
+  (Home Assistant's Local Calendar does). Google does not: there the event
+  shows a gray line "Google events can only be created and deleted here"
+  instead of the button, with the platform's name. The form has only what
+  such a calendar knows: title, start, end or all day, place, repetition and
+  description; no type, fields, presence or progress. It uses Home Assistant's
+  own `calendar/event/update`, which needs the whole event, so the unchanged
+  values are sent along. For a series you choose only this one, or this and
+  all following; "all" is not offered, because the card does not know where
+  the series starts and would move it to this occurrence; a repetition
+  the form cannot show is kept as it is. With a merged event "Edit for
+  everyone" changes only ours; the foreign event is changed from its row.
 
 An event linked to a foreign calendar shows its times in the form, but they
-come from that calendar and cannot be changed in the card. An event only of a
-foreign calendar, and every event for a user who may not change the
-calendar, shows its details without actions.
+come from that calendar and cannot be changed there; if that calendar can be
+changed, the note "The times come from …" has a button "Edit in …" that opens
+the form of the foreign event. An event only of a foreign calendar that
+cannot be changed, and every event for a user who may not change the
+calendar, shows its details without "Edit".
 
 **New event.** Tapping an empty place in the week, next days or day view
 starts a new event there, at that time rounded down to the half hour. A tap

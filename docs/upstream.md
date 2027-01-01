@@ -173,6 +173,12 @@ There is no external service. The upstreams are Home Assistant core and the
   - **A message also comes without any change**: once a minute for a Local
     Calendar, because every poll writes the state.
   - Deleting an unknown `uid` is refused with code `failed` and a text.
+- **`calendar/event/update`** (read: `calendar/__init__.py`, Home Assistant
+  2026.12): `entity_id`, `uid`, optional `recurrence_id` and
+  `recurrence_range`, and `event` (the whole event, as for create). It needs
+  the user's control right and `supported_features` bit 4
+  (`UPDATE_EVENT`), else it answers `not_supported`. Not tried out on a live
+  system.
 - **Google: read in the source, not measured.** There was no Google account on
   the test system, and nothing was written to a real calendar. Source of
   2026.12.4 (`google/calendar.py`, `google/coordinator.py`,

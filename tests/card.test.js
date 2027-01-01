@@ -187,6 +187,16 @@ import {
   deletePrompt,
   deleteTargets,
   foreignDeletable,
+  foreignChangeable,
+  foreignChanges,
+  foreignScopeChoices,
+  foreignEditTarget,
+  foreignFormFromEvent,
+  foreignLimit,
+  foreignUpdateCalls,
+  foreignUpdateEvent,
+  FOREIGN_UPDATE,
+  sourceLeader,
   findOpened,
   fixedTimesNote,
   linkOffers,
@@ -6517,5 +6527,202 @@ describe('foreign calendars: delete (#128)', () => {
     expect(failureText([{ call, error: { code: 'unknown_error' } }], 2, ctx)).toBe(
       'Not changed in Family: The calendar did not delete the event',
     );
+  });
+});
+
+describe('foreign calendars: change (#129)', () => {
+  const FOREIGN = { [GOOGLE]: { name: 'Family', control: true } };
+  const hassWith = (features, platform = 'google') => ({
+    ...PEOPLE_HASS,
+    entities: { [GOOGLE]: { platform } },
+    states: {
+      ...PEOPLE_HASS.states,
+      [GOOGLE]: { state: 'off', attributes: { friendly_name: 'Family', supported_features: features } },
+    },
+  });
+  const ctxOf = (extra = {}) => ({
+    ...EN,
+    now: at('2027-01-12T08:30:00Z'),
+    today: '2027-01-12',
+    types: TYPES,
+    hass: hassWith(7, 'local_calendar'),
+    calendars: OURS,
+    foreign: FOREIGN,
+    looks: LOOKS,
+    showCalendar: true,
+    colorBy: 'calendar',
+    views: [...VIEWS],
+    ...extra,
+  });
+  const plain = { event_type: undefined, progress: undefined };
+  const dance = (raw = {}) =>
+    on(GOOGLE, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Dance class', location: 'Hall', ...plain, ...raw });
+  const alexDance = () => on(ALEX, '2027-01-12T15:00', '2027-01-12T16:00', { summary: 'Dance class' });
+  const opened = (events, extra = {}) => {
+    const all = indexAll(events);
+    const block = mergeEvents(all, LOOKS).find((b) => b.members.includes(all[0]));
+    const ctx = ctxOf({ all, ...extra });
+    return { all, block, ctx, details: eventDetails(block, ctx) };
+  };
+
+  it('offers Edit by the right and the support of the entity', () => {
+    const [event] = indexAll([dance()]);
+    expect(foreignChangeable(event, ctxOf())).toBe(true);
+    // Google: create and delete, no change.
+    expect(foreignChangeable(event, ctxOf({ hass: hassWith(3) }))).toBe(false);
+    // CalDAV: create only.
+    expect(foreignChangeable(event, ctxOf({ hass: hassWith(1, 'caldav') }))).toBe(false);
+    expect(foreignChangeable(event, ctxOf({ hass: hassWith(undefined) }))).toBe(false);
+    expect(foreignChangeable(event, ctxOf({ foreign: { [GOOGLE]: { control: false } } }))).toBe(false);
+    expect(foreignChangeable({ ...event, uid: undefined }, ctxOf())).toBe(false);
+    expect(opened([dance()]).details.actions).toEqual({ buttons: ['edit', 'delete'], menu: [] });
+    expect(opened([dance()], { hass: hassWith(6) }).details.actions).toEqual({ buttons: ['edit', 'delete'], menu: [] });
+    expect(opened([dance()], { hass: hassWith(4) }).details.actions).toEqual({ buttons: ['edit'], menu: [] });
+    expect(detailActions([], ctxOf().now, TYPES, true, false)).toEqual({ buttons: ['delete'], menu: [] });
+  });
+
+  it('says what the calendar can do instead, with the name of the platform', () => {
+    const [event] = indexAll([dance()]);
+    expect(foreignLimit(event, ctxOf({ hass: hassWith(3) }))).toBe('Google events can only be created and deleted here');
+    expect(foreignLimit(event, ctxOf({ hass: hassWith(1, 'caldav') }))).toBe('Caldav events can only be created here');
+    expect(foreignLimit(event, ctxOf({ hass: hassWith(2, 'local_calendar') }))).toBe(
+      'Local calendar events can only be deleted here',
+    );
+    expect(foreignLimit(event, ctxOf({ hass: { ...hassWith(3), entities: {} } }))).toBe(
+      'Calendar events can only be created and deleted here',
+    );
+    // Nothing to say: it can be changed, nothing is allowed, or the user has no right.
+    expect(foreignLimit(event, ctxOf())).toBe('');
+    expect(foreignLimit(event, ctxOf({ hass: hassWith(0) }))).toBe('');
+    expect(foreignLimit(event, ctxOf({ hass: hassWith(3), foreign: { [GOOGLE]: { control: false } } }))).toBe('');
+    const { details } = opened([dance()], { hass: hassWith(3) });
+    expect(details.foreignNote).toBe('Google events can only be created and deleted here');
+    expect(details.actions.buttons).toEqual(['delete']);
+    const box = renderDetails(fakeDocument(), { ...details, menuOpen: false }, ctxOf());
+    expect(walk(box).some((n) => n.className === 'details-foreign-note' && n.textContent === details.foreignNote)).toBe(true);
+    expect(opened([dance()]).details.foreignNote).toBe('');
+  });
+
+  it('in a merged event Edit for everyone is ours; the foreign row edits its own', () => {
+    const { block, ctx, details } = opened([alexDance(), dance()]);
+    expect(details.actions.buttons[0]).toBe('edit');
+    expect(eventTargets(block, ctx).map((m) => m.entity)).toEqual([ALEX]);
+    expect(foreignEditTarget(block, ctx)).toBe(null);
+    expect(details.rows.find((r) => r.entity === GOOGLE).actions).toEqual(['edit', 'delete']);
+    const google = opened([alexDance(), dance()], { hass: hassWith(3) });
+    expect(google.details.rows.find((r) => r.entity === GOOGLE).actions).toEqual(['delete']);
+    expect(google.details.rows.find((r) => r.entity === GOOGLE).note).toBe(
+      'Google events can only be created and deleted here',
+    );
+    expect(google.details.rows.find((r) => r.entity === ALEX).note).toBe('');
+  });
+
+  it('has only what the calendar knows in the form', () => {
+    const [event] = indexAll([dance()]);
+    const ctx = { ...ctxOf(), timeZone: TZ };
+    const form = foreignFormFromEvent(event, ctx);
+    expect(form).toMatchObject({ summary: 'Dance class', location: 'Hall', all_day: false, repeat: 'never', type: undefined });
+    const names = (f) => formSchema(f, ctx, { foreign: true }).map((item) => item.name);
+    expect(names(form)).toEqual(['summary', 'all_day', 'start', 'end', 'repeat', 'location', 'description']);
+    expect(names({ ...form, all_day: true })).toEqual([
+      'summary',
+      'all_day',
+      'start_date',
+      'end_date',
+      'repeat',
+      'location',
+      'description',
+    ]);
+    expect(formLabel({ name: 'location' }, ctx, form)).toBe('Place');
+    // Ours has no place in its form.
+    expect(formSchema({ ...form, calendar: ALEX, type: 'swim' }, ctx, {}).map((i) => i.name)).not.toContain('location');
+  });
+
+  it('sends the whole event with calendar/event/update for a single event', () => {
+    const [event] = indexAll([dance({ uid: 'g-1' })]);
+    Object.assign(event, { uid: 'g-1' });
+    const ctx = { ...ctxOf(), timeZone: TZ };
+    const form = { ...foreignFormFromEvent(event, ctx), summary: 'Dance', start: '2027-01-12 15:30:00' };
+    expect(FOREIGN_UPDATE).toBe('calendar/event/update');
+    const [call] = foreignUpdateCalls([event], form, ctx);
+    expect(callMessage(call)).toEqual({
+      type: 'calendar/event/update',
+      entity_id: GOOGLE,
+      uid: 'g-1',
+      event: {
+        dtstart: '2027-01-12T15:30:00+01:00',
+        dtend: '2027-01-12T16:00:00+01:00',
+        summary: 'Dance',
+        location: 'Hall',
+      },
+    });
+  });
+
+  it('saves only when something changed, place included', () => {
+    const [event] = indexAll([dance()]);
+    const ctx = { ...ctxOf(), timeZone: TZ };
+    const initial = foreignFormFromEvent(event, ctx);
+    expect(foreignChanges(initial, { ...initial }, event, ctx).changed).toBe(false);
+    expect(foreignChanges(initial, { ...initial, location: 'Gym' }, event, ctx).changed).toBe(true);
+    expect(foreignChanges(initial, { ...initial, summary: 'x' }, event, ctx).changed).toBe(true);
+    const later = foreignChanges(initial, { ...initial, end: '2027-01-12 17:00:00' }, event, ctx);
+    expect(later).toMatchObject({ changed: true, timesChanged: true });
+  });
+
+  describe('a series', () => {
+    const series = () => {
+      const [event] = indexAll([dance({ rrule: 'FREQ=WEEKLY;BYDAY=TU' })]);
+      return Object.assign(event, { uid: 'g-2', recurrenceId: '20270112T140000Z' });
+    };
+    const ctx = { ...ctxOf(), timeZone: TZ };
+
+    it('offers this one and the following, never all (that would move the series start)', () => {
+      const event = series();
+      const initial = foreignFormFromEvent(event, ctx);
+      expect(initial.repeat).toBe('weekly');
+      const plainChange = foreignChanges(initial, { ...initial, summary: 'x' }, event, ctx);
+      expect(foreignScopeChoices(event, plainChange)).toEqual(['this', 'future']);
+      const moved = foreignChanges(initial, { ...initial, end: '2027-01-12 17:00:00' }, event, ctx);
+      expect(foreignScopeChoices(event, moved)).toEqual(['this', 'future']);
+    });
+
+    it('sends recurrence_id and the range; one occurrence carries no repetition', () => {
+      const event = series();
+      const form = { ...foreignFormFromEvent(event, ctx), summary: 'Dance' };
+      const sent = (scope) => foreignUpdateCalls([event], form, ctx, scope).map(callMessage)[0];
+      const base = { type: 'calendar/event/update', entity_id: GOOGLE, uid: 'g-2', recurrence_id: '20270112T140000Z' };
+      expect(sent('this')).toMatchObject(base);
+      expect(sent('this').recurrence_range).toBeUndefined();
+      expect(sent('this').event.rrule).toBeUndefined();
+      expect(sent('future')).toMatchObject({ ...base, recurrence_range: 'THISANDFUTURE' });
+      expect(sent('future').event.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+      const all = sent('all');
+      expect(all.recurrence_id).toBeUndefined();
+      expect(all.uid).toBe('g-2');
+      expect(all.event.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
+    });
+
+    it('keeps a repetition the form cannot show as it is', () => {
+      const [event] = indexAll([dance({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=12' })]);
+      Object.assign(event, { uid: 'g-3', recurrenceId: '20270112T140000Z' });
+      const form = foreignFormFromEvent(event, ctx);
+      expect(form.repeat).toBe('custom');
+      expect(formSchema(form, ctx, { foreign: true }).map((i) => i.name)).not.toContain('repeat');
+      expect(foreignUpdateEvent(form, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=12');
+      expect(foreignUpdateEvent(form, event, ctx, 'this').rrule).toBeUndefined();
+    });
+  });
+
+  it('puts a button in the note of a linked event when the leader can be changed', () => {
+    const { all, ctx } = opened([dance(), alexDance()]);
+    Object.assign(all[0], { uid: 'g-1' });
+    const follower = Object.assign(all[1], { source: { calendar: GOOGLE, uid: 'g-1', recurrence_id: null } });
+    const leader = sourceLeader(follower, ctx);
+    expect(leader.entity).toBe(GOOGLE);
+    expect(fixedTimesNote(follower, ctx)).toContain('The times come from');
+    // Google cannot be changed: no button, the note stays.
+    expect(sourceLeader(follower, { ...ctx, hass: hassWith(3) })).toBe(null);
+    expect(sourceLeader({ ...follower, source: null }, ctx)).toBe(null);
+    expect(sourceLeader(follower, { ...ctx, all: [] })).toBe(null);
   });
 });

@@ -123,6 +123,11 @@ export const TEXTS = {
     delete_from: 'Delete "{title}" from:',
     delete_linked_note: 'The linked event of {people} stays and is marked as skipped.',
     foreign_delete_failed: 'The calendar did not delete the event',
+    foreign_only_cd: '{platform} events can only be created and deleted here',
+    foreign_only_c: '{platform} events can only be created here',
+    foreign_only_d: '{platform} events can only be deleted here',
+    platform_generic: 'Calendar',
+    edit_source: 'Edit in {calendar}',
     scope_save: 'This event repeats. Change which ones?',
     scope_delete: 'This event repeats. Delete which ones?',
     scope_this: 'Only this one',
@@ -277,6 +282,11 @@ export const TEXTS = {
     delete_from: '„{title}“ löschen aus:',
     delete_linked_note: 'Der verknüpfte Termin von {people} bleibt und wird als übersprungen markiert.',
     foreign_delete_failed: 'Der Kalender hat den Termin nicht gelöscht',
+    foreign_only_cd: '{platform}-Termine können hier nur angelegt und gelöscht werden',
+    foreign_only_c: '{platform}-Termine können hier nur angelegt werden',
+    foreign_only_d: '{platform}-Termine können hier nur gelöscht werden',
+    platform_generic: 'Kalender',
+    edit_source: 'In {calendar} bearbeiten',
     scope_save: 'Dieser Termin wiederholt sich. Welche ändern?',
     scope_delete: 'Dieser Termin wiederholt sich. Welche löschen?',
     scope_this: 'Nur diesen',
@@ -2939,9 +2949,11 @@ export function actionTargets(action, targets, now, types) {
  * allow them: the first two stand as buttons, the rest behind "⋯". For a
  * skipped event Undo skip comes first.
  */
-export function detailActions(targets, now, types, foreignDelete = false) {
-  // Only foreign events to delete: Delete is all there is.
-  if (!targets.length) return { buttons: foreignDelete ? ['delete'] : [], menu: [] };
+export function detailActions(targets, now, types, foreignDelete = false, foreignEdit = false) {
+  // Only foreign events: Edit where the calendar allows it, Delete where it allows that.
+  if (!targets.length) {
+    return { buttons: [...(foreignEdit ? ['edit'] : []), ...(foreignDelete ? ['delete'] : [])], menu: [] };
+  }
   const can = (action) => actionTargets(action, targets, now, types).length > 0;
   const progress = ['start', 'finish', 'skip'].filter(can);
   const undo = can('undo') ? ['undo'] : [];
@@ -2977,7 +2989,12 @@ export function actionCalls(action, targets, { time, reason, data = {}, scope = 
           data: withScope({}, target, scope),
         };
       default:
-        return { entity: target.entity, service: 'update_event', data: withScope(data, target, scope) };
+        // A foreign calendar's `data` already is the command's own (`event`).
+        return {
+          entity: target.entity,
+          service: foreign?.has(target.entity) ? FOREIGN_UPDATE : 'update_event',
+          data: withScope(data, target, scope),
+        };
     }
   });
 }
@@ -3209,8 +3226,12 @@ export function eventDetails(event, ctx, state = {}) {
         const mine = targets.includes(member);
         let actions = [];
         if (mine) actions = memberSkipped ? ['edit', 'undo'] : ['edit'];
-        else if (removable.includes(member)) actions = ['delete'];
+        else {
+          if (foreignChangeable(member, ctx)) actions.push('edit');
+          if (removable.includes(member)) actions.push('delete');
+        }
         return {
+          note: mine ? '' : foreignLimit(member, ctx),
           entity: member.entity,
           name: look.name || calendarName(member.entity, ctx),
           picture: look.picture ?? null,
@@ -3246,7 +3267,9 @@ export function eventDetails(event, ctx, state = {}) {
     rows,
     links: linksOf(typedMembers, ctx, several).map((link) => (readOnly ? { ...link, call: null } : link)),
     offers: readOnly ? [] : linkOffers(event, ctx),
-    actions: detailActions(targets, ctx.now, ctx.types, removable.length > 0),
+    actions: detailActions(targets, ctx.now, ctx.types, removable.length > 0, Boolean(foreignEditTarget(event, ctx))),
+    // One foreign event alone says what its calendar cannot do; in a merged one its row does.
+    foreignNote: !several && !targets.length ? foreignLimit(event, ctx) : '',
     everyone: targets.length > 1,
     everyoneDelete: removable.length > 1,
   };
@@ -3358,6 +3381,7 @@ export function renderDetails(doc, model, ctx) {
   }
 
   if (model.common.length) box.appendChild(entryList(doc, model.common));
+  if (model.foreignNote) box.appendChild(el(doc, 'div', 'details-foreign-note', model.foreignNote));
 
   if (model.rows.length) {
     const people = el(doc, 'div', 'details-people');
@@ -3399,6 +3423,7 @@ export function renderDetails(doc, model, ctx) {
         if (row.more.length) {
           more.appendChild(entryList(doc, row.more.map((entry) => (entry.title ? { value: entry.value } : entry))));
         }
+        if (row.note) more.appendChild(el(doc, 'div', 'details-foreign-note', row.note));
         if (row.reason) more.appendChild(renderLinkedText(doc, t(lang, 'skipped_reason', { reason: row.reason }), 'reason'));
         if (row.actions.length) {
           const actions = el(doc, 'div', 'person-actions');
@@ -4290,6 +4315,11 @@ export function formFromEvent(event, ctx) {
   return form;
 }
 
+/** The form for an event of a foreign calendar: title, times, repetition, place and description. */
+export function foreignFormFromEvent(event, ctx) {
+  return { ...formFromEvent(event, ctx), type: undefined, location: event.location ?? '' };
+}
+
 /**
  * The repetitions the form offers for an event. One occurrence of a series
  * cannot stop repeating (that would be a different series), and an
@@ -4329,24 +4359,29 @@ export function fieldSchema(field, value) {
 export function formSchema(
   form,
   ctx,
-  { calendars = [], repeat = ['never', 'daily', 'weekly'], fixedTimes = false } = {},
+  { calendars = [], repeat = ['never', 'daily', 'weekly'], fixedTimes = false, foreign = false } = {},
 ) {
   const schema = [];
-  if (calendars.length > 1) {
+  if (calendars.length > 1 && !foreign) {
     const options = calendars.map((id) => ({ value: id, label: ctx.calendars?.[id]?.name || id }));
     schema.push({ name: 'calendar', required: true, selector: { select: { mode: 'dropdown', options } } });
   }
-  const typeKeys = calendarTypes(form.calendar, ctx);
-  if (form.type && !typeKeys.includes(form.type)) typeKeys.push(form.type);
-  if (typeKeys.length > 1 || (typeKeys.length === 1 && form.type !== typeKeys[0])) {
-    const options = typeKeys.map((key) => ({ value: key, label: ctx.types?.[key]?.name || key }));
-    schema.push({ name: 'type', selector: { select: { mode: 'dropdown', options } } });
+  // A foreign calendar keeps no type, fields or presence (ADR-0011).
+  if (!foreign) {
+    const typeKeys = calendarTypes(form.calendar, ctx);
+    if (form.type && !typeKeys.includes(form.type)) typeKeys.push(form.type);
+    if (typeKeys.length > 1 || (typeKeys.length === 1 && form.type !== typeKeys[0])) {
+      const options = typeKeys.map((key) => ({ value: key, label: ctx.types?.[key]?.name || key }));
+      schema.push({ name: 'type', selector: { select: { mode: 'dropdown', options } } });
+    }
   }
   schema.push({ name: 'summary', selector: { text: {} } });
-  for (const field of ctx.types?.[form.type]?.fields ?? []) {
-    schema.push(fieldSchema(field, form[FIELD_PREFIX + field.key]));
+  if (!foreign) {
+    for (const field of ctx.types?.[form.type]?.fields ?? []) {
+      schema.push(fieldSchema(field, form[FIELD_PREFIX + field.key]));
+    }
+    schema.push(...presenceItem(form, ctx));
   }
-  schema.push(...presenceItem(form, ctx));
   if (fixedTimes) {
     schema.push({ name: 'description', selector: { text: { multiline: true } } });
     return schema;
@@ -4368,6 +4403,7 @@ export function formSchema(
     }
     if (REPEATING.has(form.repeat)) schema.push({ name: 'until', selector: { date: {} } });
   }
+  if (foreign) schema.push({ name: 'location', selector: { text: {} } });
   schema.push({ name: 'description', selector: { text: { multiline: true } } });
   return schema;
 }
@@ -4378,6 +4414,7 @@ export function formLabel(item, ctx, form) {
     const key = item.name.slice(FIELD_PREFIX.length);
     return ctx.types?.[form.type]?.fields?.find((f) => f.key === key)?.name || key;
   }
+  if (item.name === 'location') return t(ctx.lang, 'details_location');
   const name = { start_date: 'start', end_date: 'end' }[item.name] ?? item.name;
   return t(ctx.lang, `form_${name}`);
 }
@@ -4713,6 +4750,102 @@ export function foreignDeletable(member, ctx) {
   );
 }
 
+const FEATURE_UPDATE_EVENT = 4;
+// Home Assistant's own command to change an event of a foreign calendar (ADR-0011).
+export const FOREIGN_UPDATE = 'calendar/event/update';
+
+/**
+ * Whether the user may change this event of a foreign calendar: it has a
+ * `uid`, the user may control the calendar and the entity supports changing
+ * (`supported_features` bit 4, CalendarEntityFeature.UPDATE_EVENT).
+ */
+export function foreignChangeable(member, ctx) {
+  return Boolean(
+    member?.uid &&
+      !isOwnCalendar(member.entity, ctx) &&
+      ctx.foreign?.[member.entity]?.control === true &&
+      (Number(ctx.hass?.states?.[member.entity]?.attributes?.supported_features) & FEATURE_UPDATE_EVENT) !== 0,
+  );
+}
+
+/**
+ * The gray line of an event of a foreign calendar that the user may control
+ * but that cannot be changed (Google): what the calendar can do instead. An
+ * empty string when nothing is said: a calendar of ours, no right, or a
+ * calendar that can neither create nor delete.
+ */
+export function foreignLimit(member, ctx) {
+  if (!member || isOwnCalendar(member.entity, ctx) || ctx.foreign?.[member.entity]?.control !== true) return '';
+  const features = Number(ctx.hass?.states?.[member.entity]?.attributes?.supported_features) || 0;
+  if (features & FEATURE_UPDATE_EVENT) return '';
+  const key = { 1: 'foreign_only_c', 2: 'foreign_only_d', 3: 'foreign_only_cd' }[features & 3];
+  if (!key) return '';
+  const platform = String(ctx.hass?.entities?.[member.entity]?.platform ?? '')
+    .replace(/_/g, ' ')
+    .replace(/^./, (first) => first.toUpperCase());
+  return t(ctx.lang, key, { platform: platform || t(ctx.lang, 'platform_generic') });
+}
+
+/** The one member of a shown event Edit acts on when none of ours is: a single changeable foreign event. */
+export function foreignEditTarget(event, ctx) {
+  const members = membersOf(event);
+  return members.length === 1 && foreignChangeable(members[0], ctx) ? members[0] : null;
+}
+
+/** The foreign event that leads a typed event and may be changed: the button in the note of "Times come from". */
+export function sourceLeader(event, ctx) {
+  if (!event?.source) return null;
+  const foreign = (ctx.all ?? []).flatMap(membersOf).filter((member) => !isOwnCalendar(member.entity, ctx));
+  const leader = sourceCopy(event, foreign);
+  return leader && foreignChangeable(leader, ctx) ? leader : null;
+}
+
+/**
+ * The `event` of `calendar/event/update`: the whole event, as the form shows
+ * it, so unchanged values go along. A repetition the form cannot show is kept
+ * as it was; one occurrence ("only this one") carries no repetition.
+ */
+export function foreignUpdateEvent(form, event, ctx, scope = null) {
+  const custom = form.repeat === 'custom';
+  const data = foreignEvent({ ...form, repeat: custom ? 'never' : form.repeat }, ctx);
+  data.summary = data.summary ?? '';
+  delete data.rrule;
+  if (scope === SCOPE_THIS) return data;
+  if (custom) {
+    if (event?.rrule) data.rrule = event.rrule;
+  } else if (REPEATING.has(form.repeat)) {
+    data.rrule = foreignEvent(form, ctx).rrule;
+  }
+  return data;
+}
+
+/** The calls that change the foreign `targets` with the form; `scope` for a series. */
+export function foreignUpdateCalls(targets, form, ctx, scope = null) {
+  return targets.map((target) => ({
+    entity: target.entity,
+    service: FOREIGN_UPDATE,
+    data: withScope({ event: foreignUpdateEvent(form, target, ctx, scope) }, target, scope),
+  }));
+}
+
+/**
+ * Which events of a foreign series a save may change. Never "all": without
+ * `recurrence_id` the command takes this occurrence's start as the series'
+ * start (Local Calendar), and the earlier occurrences would be gone. The card
+ * does not know the series' start; Home Assistant's own editor offers no
+ * "all" either.
+ */
+export function foreignScopeChoices(event, change) {
+  return scopeChoices(event, change).filter((scope) => scope !== SCOPE_ALL);
+}
+
+/** What a save of the form of a foreign event changes; `changed` is false when nothing did. */
+export function foreignChanges(initial, form, event, ctx) {
+  const change = updateChanges(initial, form, event, ctx);
+  const place = (clean(form.location) ?? '') !== (clean(initial.location) ?? '');
+  return { ...change, changed: place || Object.keys(change.data).length > 0 };
+}
+
 /** The members of a shown event Delete may act on: ours that we may change, and deletable foreign ones. */
 export function deleteTargets(event, ctx) {
   const own = eventTargets(event, ctx);
@@ -4721,7 +4854,7 @@ export function deleteTargets(event, ctx) {
 
 /** The websocket message of a call; a foreign deletion is Home Assistant's own command. */
 export function callMessage(call) {
-  if (call.service === FOREIGN_DELETE) return { type: FOREIGN_DELETE, entity_id: call.entity, ...call.data };
+  if (call.service === FOREIGN_DELETE || call.service === FOREIGN_UPDATE) return { type: call.service, entity_id: call.entity, ...call.data };
   return serviceMessage(call.service, call.entity, call.data);
 }
 
@@ -6148,6 +6281,7 @@ export const STYLES = `
     text-overflow: ellipsis; white-space: nowrap; }
   .person-more { display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px 40px; }
   .person-actions, .details-actions, .details-menu { display: flex; flex-wrap: wrap; gap: 8px; }
+  .details-foreign-note { color: var(--secondary-text-color); font-size: 0.875em; }
   .details-links { display: flex; flex-direction: column; gap: 8px; font-size: 0.875em; }
   .details-link { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .link-text { flex: 1 1 12em; color: var(--secondary-text-color); }
@@ -6794,11 +6928,16 @@ export class CunningPlanCard extends Base {
     const removing = mode === 'delete';
     // Deleting also reaches foreign calendars, which need no calendar of ours.
     const foreignCtx = { calendars: this._calendars, foreign: this._foreign ?? {}, hass: this._hass };
-    if ((!calendars.length && !removing) || this._edit) return;
+    // A foreign event is changed by Home Assistant's command, which needs no calendar of ours.
+    const changing = mode === 'edit' && Boolean(event) && targets.every((target) => foreignChangeable(target, foreignCtx));
+    if ((!calendars.length && !removing && !changing) || this._edit) return;
     if (
       event &&
       !targets.every(
-        (target) => canControl(this._calendars, target.entity) || (removing && foreignDeletable(target, foreignCtx)),
+        (target) =>
+          canControl(this._calendars, target.entity) ||
+          (removing && foreignDeletable(target, foreignCtx)) ||
+          (mode === 'edit' && foreignChangeable(target, foreignCtx)),
       )
     ) {
       return;
@@ -6816,7 +6955,9 @@ export class CunningPlanCard extends Base {
     if (this._view === 'month') shown = this._choice?.day;
     else if (this._view !== 'list') shown = this._anchor;
     const day = shown && shown !== today ? shown : null;
-    const form = event ? formFromEvent(event, ctx) : newForm(calendars[0], ctx, new Date(), day);
+    let form;
+    if (!event) form = newForm(calendars[0], ctx, new Date(), day);
+    else form = changing ? foreignFormFromEvent(event, ctx) : formFromEvent(event, ctx);
     this._edit = {
       event,
       targets,
@@ -6936,10 +7077,12 @@ export class CunningPlanCard extends Base {
     // ADR-0008: the times of a linked event come from the foreign calendar.
     const sourced = edit.targets.find((target) => target.source);
     const fixed = sourced ? fixedTimesNote(sourced, { ...ctx, looks: this._looks, hass: this._hass }) : null;
+    const foreignForm = this._foreignEdit();
     this._dialogForm.schema = formSchema(edit.form, ctx, {
       calendars: edit.calendars,
       repeat: edit.event ? repeatChoices(edit.event) : undefined,
       fixedTimes: Boolean(fixed),
+      foreign: foreignForm,
     });
     this._dialogForm.computeLabel = (item) => formLabel(item, ctx, this._edit?.form ?? edit.form);
     this._dialogForm.disabled = edit.busy;
@@ -6956,8 +7099,14 @@ export class CunningPlanCard extends Base {
     const left = el(document, 'div', 'left');
     const right = el(document, 'div', 'right');
     if (editing) {
+      // The foreign event that leads this one can be changed: its form is one tap away.
+      const leader = fixed ? sourceLeader(sourced, { ...this._foreignContext(), all: this._visible ?? [] }) : null;
+      if (leader) {
+        const name = calendarName(leader.entity, { ...ctx, looks: this._looks, hass: this._hass });
+        extra.push(this._button(t(lang, 'edit_source', { calendar: name }), () => this._editLeader(leader)));
+      }
       // Opened from an event's view, the form only edits; the rest is there.
-      if (edit.event && !this._opened) {
+      if (edit.event && !this._opened && !foreignForm) {
         left.appendChild(this._button(t(lang, 'delete'), () => this._delete(), { danger: true }));
         for (const action of lifecycleActions(edit.event, new Date(), typeInfo(edit.event, ctx.types).def)) {
           const key = { start: 'start_now', finish: 'finish_now', skip: 'skip' }[action];
@@ -7020,6 +7169,22 @@ export class CunningPlanCard extends Base {
     this._dialogButtons.replaceChildren(...buttons);
   }
 
+  _foreignContext() {
+    return { calendars: this._calendars, foreign: this._foreign ?? {}, hass: this._hass };
+  }
+
+  /** Whether the open form changes an event of a foreign calendar (its own form, its own command). */
+  _foreignEdit() {
+    const edit = this._edit;
+    return Boolean(edit?.event) && edit.targets.length > 0 && edit.targets.every((target) => edit.foreign?.has(target.entity));
+  }
+
+  /** Close the form of an event of ours and open the one of the foreign event it follows. */
+  _editLeader(leader) {
+    this._closeDialog();
+    this._openDialog(leader, { targets: [leader] });
+  }
+
   _setMode(mode) {
     this._edit.mode = mode;
     this._edit.error = '';
@@ -7037,6 +7202,21 @@ export class CunningPlanCard extends Base {
     }
     if (!edit.event) {
       this._callTargets([{ entity: edit.form.calendar, service: 'create_event', data: createData(edit.form, ctx) }]);
+      return;
+    }
+    if (this._foreignEdit()) {
+      const foreignChange = foreignChanges(edit.initial, edit.form, edit.event, ctx);
+      if (!foreignChange.changed) {
+        this._closeDialog();
+        return;
+      }
+      const scopes = foreignScopeChoices(edit.event, foreignChange);
+      if (scopes.length) {
+        edit.pending = { kind: 'save', data: {}, scopes };
+        this._setMode('scope');
+        return;
+      }
+      this._callTargets(foreignUpdateCalls(edit.targets, edit.form, ctx));
       return;
     }
     const change = updateChanges(edit.initial, edit.form, edit.event, ctx);
@@ -7112,6 +7292,10 @@ export class CunningPlanCard extends Base {
       this._callTargets(this._deleteCalls(scope));
       return;
     }
+    if (this._foreignEdit()) {
+      this._callTargets(foreignUpdateCalls(targets, this._edit.form, this._editContext(), scope));
+      return;
+    }
     this._callTargets(actionCalls('update', targets, { data: pending.data, scope }));
   }
 
@@ -7136,7 +7320,7 @@ export class CunningPlanCard extends Base {
     this._renderDialog();
     const before = edit.mode;
     const failed = await this._runCalls(calls);
-    if (calls.some((call) => call.service === FOREIGN_DELETE)) {
+    if (calls.some((call) => call.service === FOREIGN_DELETE || call.service === FOREIGN_UPDATE)) {
       // A foreign calendar may report the deletion late: one more reload after a while.
       clearTimeout(this._lateLoad);
       this._lateLoad = setTimeout(() => this._load(), FOREIGN_RELOAD_MS);
@@ -7725,7 +7909,18 @@ export class CunningPlanCard extends Base {
     const opened = this._opened;
     if (!opened?.block) return;
     const ctx = { looks: this._looks, calendars: this._calendars, foreign: this._foreign ?? {}, hass: this._hass };
-    const pool = action === 'delete' ? deleteTargets(opened.block, ctx) : eventTargets(opened.block, ctx);
+    let pool;
+    if (action === 'delete') {
+      pool = deleteTargets(opened.block, ctx);
+    } else if (action === 'edit') {
+      // Edit for everyone is ours only; a foreign event is changed alone, from its row or as the only one.
+      const own = eventTargets(opened.block, ctx);
+      const lone = foreignEditTarget(opened.block, ctx);
+      if (who === 'all') pool = own.length ? own : lone ? [lone] : [];
+      else pool = [...own, ...membersOf(opened.block).filter((member) => foreignChangeable(member, ctx))];
+    } else {
+      pool = eventTargets(opened.block, ctx);
+    }
     const targets = who === 'all' ? pool : pool.filter((member) => member.entity === who);
     if (!targets.length) return;
     opened.menuOpen = false;
