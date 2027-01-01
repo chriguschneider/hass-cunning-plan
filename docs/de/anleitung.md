@@ -147,7 +147,7 @@ Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 Telefon eine Liste der Bereiche, jeder mit Symbol, Name, einer grauen Zeile
 über das Eingestellte und einem Pfeil. Ein Tipp öffnet den Bereich auf der
 ganzen Seite, unter dem Kopf, mit einem Pfeil zurück und dem Namen des
-Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es vier Bereiche:
+Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es fünf Bereiche:
 
 - **Terminarten**: die Überschrift, „Art hinzufügen“ (mit Rand und Plus) und
   eine Zeile pro Art: ihr Symbol in Weiss auf einem runden Abzeichen in ihrer
@@ -197,6 +197,29 @@ Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es vier Bereiche
   und „Zeigen“ mit `cunning_plan/settings/calendars`. Einen Kalender, den du
   nicht steuern darfst, siehst du, kannst ihn aber nicht bearbeiten. Das
   Löschen eines Kalenders bleibt auf der Seite der Integration.
+- **Mit anderen Kalendern verknüpft**: liest die nächsten 30 Tage aller
+  Kalender, wenn der Bereich geöffnet wird (nicht früher), und zeigt zweierlei.
+  Oben, wenn es etwas zu fragen gibt, ein Kasten in der Farbe für Hinweise
+  (Orange zu 20 %) mit einem Ausrufezeichen neben der Überschrift **Derselbe
+  Termin?** und immer einer Frage, bei mehreren „1 von 3“: ein Termin von uns
+  und einer eines anderen Kalenders mit genau der gleichen Zeit und einem
+  anderen Titel, weder verknüpft noch als „nicht derselbe“ gemerkt, beide Titel
+  in Anführungszeichen mit Kalender, Tag und Zeit. **Verknüpfen**
+  (`link_event`) verknüpft das Paar, **Nicht derselbe** (`keep_apart`) hört
+  auf, danach zu fragen; dann folgt die nächste Frage. Ein fehlgeschlagener
+  Aufruf lässt die Frage stehen und sagt unter den Knöpfen, warum. Welche
+  Termine passen, bestimmt `linkOffers`, die Regel des geöffneten Termins, nicht
+  ein zweites Mal geschrieben; eine Serie wird einmal gefragt, und Termine einer
+  Art mit „Alltag“ werden nicht gefragt. Gefragt wird nur bei Kalendern, die du
+  steuern darfst. Darunter eine Zeile pro Verknüpfung, eine Serie einmal und
+  eine Verknüpfung zweier eigener Kalender einmal: die Bilder beider Kalender
+  übereinander, der Titel unseres Termins, darunter in Grau `Gleich wie „Tanzen
+  Alex“` (der Titel im anderen Kalender) und rechts eine Kette. Ein Tipp auf die
+  Kette fragt „Trennen? Unser Termin behält seine letzten Zeiten.“ und ruft
+  dann `unlink_event` auf. Ist der andere Termin weg, sagt die Zeile es. Gibt es
+  nichts zu zeigen: „Keine verknüpften Termine“. Der geöffnete Termin im
+  Kalender bietet weiterhin an, ein als „nicht derselbe“ gemerktes Paar zu
+  verknüpfen: das ist der Weg zurück.
 - **Alltag**: „Das wiederholt sich fast jeden Tag. Monat und Liste fassen es
   in einer Zeile zusammen.“ Eine Zeile pro Typ mit seinem Symbol auf einem
   runden Abzeichen in seiner Farbe, seinem Namen und einem Schalter. Ein

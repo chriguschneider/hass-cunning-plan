@@ -3693,10 +3693,12 @@ describe('opened event', () => {
   describe('linking', () => {
     it('offers to link the same time under another title of another calendar', () => {
       const { details } = open([swim(ALEX, { uid: 'a-1' }), pool()]);
-      expect(details.offers).toEqual([
+      expect(details.offers.map(({ text, call, keep, apart }) => ({ text, call, keep, apart }))).toEqual([
         {
           text: 'Same time in Family: Pool. Same event?',
           call: { entity: ALEX, service: 'link_event', data: { uid: 'a-1', with_calendar: GOOGLE, with_uid: 'g-1' } },
+          keep: { entity: ALEX, service: 'keep_apart', data: { uid: 'a-1', with_calendar: GOOGLE, with_uid: 'g-1' } },
+          apart: false,
         },
       ]);
     });
