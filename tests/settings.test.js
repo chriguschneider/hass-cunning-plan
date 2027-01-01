@@ -122,9 +122,12 @@ function draw(config_, { narrow = false, section = null, ...rest } = {}, handler
 }
 
 describe('helpers', () => {
-  it('names the open section from the address', () => {
-    expect(sectionFromRoute({ path: '/setup/page' })).toBe('page');
-    expect(sectionFromRoute({ path: '/setup/routine' })).toBe('routine');
+  it('names the open page from the address, the overview for everything else', () => {
+    for (const key of ['types', 'calendars', 'links', 'routine', 'name']) {
+      expect(sectionFromRoute({ path: `/setup/${key}` })).toBe(key);
+    }
+    expect(sectionFromRoute({ path: '/setup/overview' })).toBe(null);
+    expect(sectionFromRoute({ path: '/setup/page' })).toBe(null);
     expect(sectionFromRoute({ path: '/setup' })).toBe(null);
     expect(sectionFromRoute({ path: '/today/page' })).toBe(null);
     expect(sectionFromRoute({ path: '/setup/nothing' })).toBe(null);
@@ -149,9 +152,55 @@ describe('helpers', () => {
       ['Mowing', true],
       ['Sleep', true],
     ]);
-    expect(sectionSummary('routine', config(), 'en')).toBe('1 of 2 event types');
-    expect(sectionSummary('routine', config({}, {}), 'en')).toBe('No event types yet');
-    expect(sectionSummary('page', config({ first_tab: 'today' }), 'en')).toBe('Opens with: Today');
+  });
+
+  const many = (count, extra = {}) =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, { key: `t${i}`, name: `Type ${i}`, daily_routine: false, ...extra }]));
+
+  it('sums up the types and the daily routine for the overview', () => {
+    const line = (types, lang = 'en') => sectionSummary('types', config({}, types), lang);
+    expect(line({})).toBe('No event types yet');
+    expect(line({}, 'de')).toBe('Noch keine Arten');
+    expect(line(many(1))).toBe('1 type');
+    expect(line(many(1), 'de')).toBe('1 Art');
+    expect(line(many(6))).toBe('6 types');
+    expect(line({ ...many(4), a: { key: 'a', name: 'A', daily_routine: true }, b: { key: 'b', name: 'B', daily_routine: true } })).toBe('6 types, 2 of them daily routine');
+    expect(line({ ...many(4), a: { key: 'a', name: 'A', daily_routine: true }, b: { key: 'b', name: 'B', daily_routine: true } }, 'de')).toBe('6 Arten, davon 2 Alltag');
+  });
+
+  it('sums up the calendars, the people and the hidden ones', () => {
+    const cals = (n, person) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`calendar.c${i}`, { name: `C${i}`, person: person?.(i) }]));
+    const line = (calendars, extra = {}, lang = 'en') => sectionSummary('calendars', { ...config(), calendars, ...extra }, lang);
+    expect(line({})).toBe('No calendars yet');
+    expect(line(cals(1))).toBe('1 calendar');
+    expect(line(cals(7, (i) => `person.p${i % 4}`), { order: Array.from({ length: 6 }, (_, i) => `calendar.c${i}`) })).toBe('7 calendars for 4 people, 1 not shown');
+    expect(line(cals(7, (i) => `person.p${i % 4}`), { order: Array.from({ length: 6 }, (_, i) => `calendar.c${i}`) }, 'de')).toBe('7 Kalender für 4 Personen, 1 nicht angezeigt');
+    expect(line(cals(2, () => 'person.p0'))).toBe('2 calendars for 1 person');
+    expect(line(cals(2, () => 'person.p0'), {}, 'de')).toBe('2 Kalender für 1 Person');
+  });
+
+  it('sums up the links once they are read, and before', () => {
+    const line = (links, lang = 'en') => sectionSummary('links', config(), lang, links);
+    expect(line(null)).toBe('Same events in several calendars');
+    expect(line({ loading: true, linked: 0, open: 0 }, 'de')).toBe('Gleiche Termine in mehreren Kalendern');
+    expect(line({ loading: false, linked: 2, open: 2 })).toBe('2 linked, 2 questions open');
+    expect(line({ loading: false, linked: 2, open: 2 }, 'de')).toBe('2 verknüpft, 2 Fragen offen');
+    expect(line({ loading: false, linked: 0, open: 1 })).toBe('1 question open');
+    expect(line({ loading: false, linked: 0, open: 1 }, 'de')).toBe('1 Frage offen');
+    expect(line({ loading: false, linked: 1, open: 0 })).toBe('1 linked');
+    expect(line({ loading: false, linked: 0, open: 0 })).toBe('No linked events');
+    expect(line({ loading: false, linked: 0, open: 0 }, 'de')).toBe('Keine verknüpften Termine');
+  });
+
+  it('names the daily routine types, the last one joined with and', () => {
+    const routine = (names, lang = 'en') =>
+      sectionSummary('routine', config({}, Object.fromEntries(names.map((name) => [name, { key: name, name, daily_routine: true }])).valueOf()), lang);
+    expect(routine([])).toBe('None');
+    expect(routine([], 'de')).toBe('Keine');
+    expect(routine(['School'])).toBe('School');
+    expect(routine(['School', 'Sleep'])).toBe('School and Sleep');
+    expect(routine(['School', 'Sleep'], 'de')).toBe('School und Sleep');
+    expect(routine(['A', 'B', 'C'])).toBe('A, B and C');
   });
 
   it('loads the module beside the panel with the same query', () => {
@@ -235,47 +284,124 @@ describe('the tab is there only with the right', () => {
 });
 
 describe('drawing', () => {
-  it('draws the routine, then the page, on a wide screen', () => {
+  const pageBox = (out) => all(out, (n) => n.attributes?.['aria-labelledby'] === 'page-title')[0];
+
+  it('is the areas and This page on a wide screen, in one column when narrow', () => {
     const out = draw(config());
     expect(out.className).toBe('content settings');
-    expect(out.children.map((node) => node.className)).toEqual(['box wide types', 'box third types calendars', 'box third links', 'box third', 'box wide']);
-    const routine = out.children[3];
-    expect(routine.textContent).toContain('and Needs you does not ask about them.');
-    const switches = byRole(routine, 'switch');
-    expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Mowing', 'Sleep']);
-    expect(switches.map((node) => node.attributes['aria-checked'])).toEqual(['false', 'true']);
-    expect(byClass(routine, 'round')).toHaveLength(2);
+    expect(out.children.map((node) => node.className)).toEqual(['col two-thirds', 'col third']);
+    const areas = out.children[0].children[0];
+    expect(all(areas, (n) => n.tagName === 'h2')[0].textContent).toBe('Areas');
+    expect(out.children[1].children.map((node) => node.tagName)).toEqual(['section', 'p']);
+    expect(out.children[1].children[1].attributes.role).toBe('status');
+    const narrow = draw(config(), { narrow: true });
+    expect(narrow.children.map((node) => node.className)).toEqual(['col']);
+    expect(narrow.children[0].children.map((node) => node.tagName)).toEqual(['section', 'section', 'p']);
   });
 
-  it('switches at once, and a switch asks the server for its type', () => {
-    const toggle = vi.fn();
-    const out = draw(config(), {}, { toggle });
-    byRole(out, 'switch')[0].fire('click');
-    expect(toggle).toHaveBeenCalledWith('mowing', true);
-    byRole(out, 'switch')[1].fire('click');
-    expect(toggle).toHaveBeenLastCalledWith('sleep', false);
+  it('has one row per area with its icon, name, summary and a chevron', () => {
+    const open = vi.fn();
+    const out = draw(config(), {}, { open });
+    const rows = all(out.children[0], (n) => n.tagName === 'button' && n.className === 'row');
+    expect(rows.map((row) => row.children[1].children[0].text)).toEqual(['Event types', 'Calendars and people', 'Linked events', 'Daily routine']);
+    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['2 types, 1 of them daily routine', '1 calendar', 'Same events in several calendars', 'Sleep']);
+    expect(rows.map((row) => row.children[0].children[0].attributes.icon)).toEqual(['mdi:shape', 'mdi:calendar-account', 'mdi:link-variant', 'mdi:repeat']);
+    expect(rows.every((row) => row.children.at(-1).attributes.icon === 'mdi:chevron-right')).toBe(true);
+    rows[3].fire('click');
+    expect(open).toHaveBeenCalledWith('routine');
+    const german = renderSettings(doc, settingsModel({ config: config(), hass: hass({ language: 'de', locale: { language: 'de' } }) }), {});
+    const names = all(german.children[0], (n) => n.tagName === 'button' && n.className === 'row').map((row) => row.children[1].children[0].text);
+    expect(names).toEqual(['Terminarten', 'Kalender und Personen', 'Verknüpfte Termine', 'Alltag']);
+    expect(all(german, (n) => n.tagName === 'h2')[0].textContent).toBe('Bereiche');
   });
 
-  it('has both roles in Page, and the note for each', () => {
-    const out = draw(config());
-    const page = out.children[4];
-    const groups = byRole(page, 'radiogroup');
+  it('has the rows of This page in order, for an administrator', () => {
+    const out = draw(config({ sidebar: true, replace_calendar: false }));
+    const box = pageBox(out);
+    expect(all(box, (n) => n.tagName === 'h2')[0].textContent).toBe('This page');
+    const rows = byClass(box, 'row').filter((n) => !String(n.className).includes('humour'));
+    expect(rows.map((row) => row.children[0].children[0].text)).toEqual([
+      'Show in the sidebar',
+      'Name in the sidebar',
+      'Replace the standard calendar',
+      'Opens with',
+      'Who may change the settings',
+      'More in Home Assistant',
+    ]);
+    expect(rows.map((row) => row.className)).toEqual(['row setting', 'row', 'row setting', 'row setting', 'row setting', 'row']);
+    // Sidebar on: no note; the name row says the name or Calendar.
+    expect(byClass(rows[0], 'small')).toHaveLength(0);
+    expect(byClass(rows[1], 'small')[0].textContent).toBe('Calendar');
+    expect(byClass(rows[2], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
+    expect(byClass(rows[4], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
+    expect(byClass(rows[5], 'small')[0].textContent).toBe('Delete, import');
+    expect(rows[1].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
+    expect(box.children.at(-2)).toBe(byClass(box, 'humour')[0]);
+    const groups = byRole(box, 'radiogroup');
     expect(groups.map((node) => node.attributes['aria-label'])).toEqual(['Opens with', 'Who may change the settings']);
     expect(groups[0].children.map((node) => node.textContent)).toEqual(['Calendar', 'Today']);
-    expect(groups[1].children.map((node) => node.textContent)).toEqual(['Only administrators', 'Everyone']);
+    expect(groups[1].children.map((node) => node.textContent)).toEqual(['Admins', 'Everyone']);
     expect(groups[1].children.map((node) => node.attributes['aria-checked'])).toEqual(['true', 'false']);
-    expect(page.textContent).toContain('Everyone who may change events');
+    expect(byRole(box, 'switch').map((node) => node.attributes['aria-label'])).toEqual(['Show in the sidebar', 'Replace the standard calendar', 'I have no sense of humour']);
+    expect(byRole(box, 'switch').map((node) => node.attributes['aria-disabled'])).toEqual([undefined, undefined, undefined]);
   });
 
-  it('shows the access choice disabled, with the reason, without the right to change it', () => {
+  it('names the name in the sidebar and opens its page', () => {
+    const open = vi.fn();
+    const out = draw(config({ sidebar_title: 'Family plan' }), {}, { open });
+    const row = byClass(pageBox(out), 'row').find((n) => n.attributes['data-focus'] === 'name');
+    expect(byClass(row, 'small')[0].textContent).toBe('Family plan');
+    row.fire('click');
+    expect(open).toHaveBeenCalledWith('name');
+  });
+
+  it('switches off the replacement note and the replace switch with the sidebar off', () => {
+    const out = draw(config({ sidebar: false, replace_calendar: true }));
+    const box = pageBox(out);
+    const [sidebar, replace] = byRole(box, 'switch');
+    expect(sidebar.attributes['aria-checked']).toBe('false');
+    expect(replace.attributes['aria-disabled']).toBe('true');
+    expect(box.textContent).toContain('The page stays at /cunning_plan. This switch is also in Home Assistant: Settings > Devices & services > Cunning Plan > Configure.');
+    expect(box.textContent).toContain('Only with “Show in the sidebar”.');
+    expect(box.textContent).not.toContain('This page opens under /calendar.');
     const pick = vi.fn();
-    const out = draw(config({ can_edit_access: false }), {}, { pick });
-    const group = byRole(out, 'radiogroup')[1];
-    expect(group.children.map((node) => node.attributes['aria-disabled'])).toEqual(['true', 'true']);
-    group.children[1].fire('click');
+    replace.fire('click');
     expect(pick).not.toHaveBeenCalled();
-    expect(out.textContent).toContain('Only an administrator can change this');
-    expect(out.textContent).not.toContain('Everyone who may change events');
+  });
+
+  it('disables the switches of someone who is not an administrator, and has no link to more', () => {
+    const pick = vi.fn();
+    const model = settingsModel({ config: config({ settings_access: 'everyone', can_edit_access: false }), hass: hass({ user: { is_admin: false } }) });
+    const box = pageBox(renderSettings(doc, model, { pick }));
+    const [sidebar, replace] = byRole(box, 'switch');
+    expect(sidebar.attributes['aria-disabled']).toBe('true');
+    expect(replace.attributes['aria-disabled']).toBe('true');
+    sidebar.fire('click');
+    replace.fire('click');
+    const who = byRole(box, 'radiogroup')[1];
+    expect(who.children.map((node) => node.attributes['aria-disabled'])).toEqual(['true', 'true']);
+    expect(who.children.map((node) => node.attributes['aria-checked'])).toEqual(['false', 'true']);
+    who.children[0].fire('click');
+    expect(pick).not.toHaveBeenCalled();
+    expect(byClass(box, 'row').some((n) => n.attributes['data-focus'] === 'more')).toBe(false);
+  });
+
+  it('has the replaced route in the model', () => {
+    expect(settingsModel({ config: config(), hass: hass(), prefix: '/calendar' }).page.replaced).toBe(true);
+    expect(settingsModel({ config: config(), hass: hass(), prefix: '/cunning_plan' }).page.replaced).toBe(false);
+  });
+
+  it('saves a switch at once, and the link to more goes to the integration page', () => {
+    const pick = vi.fn();
+    const integration = vi.fn();
+    const box = pageBox(draw(config({ replace_calendar: false }), {}, { pick, integration }));
+    const [sidebar, replace] = byRole(box, 'switch');
+    sidebar.fire('click');
+    expect(pick).toHaveBeenLastCalledWith('sidebar', false);
+    replace.fire('click');
+    expect(pick).toHaveBeenLastCalledWith('replace_calendar', true);
+    byClass(box, 'row').find((n) => n.attributes['data-focus'] === 'more').fire('click');
+    expect(integration).toHaveBeenCalled();
   });
 
   it('picks with a tap or the arrows', () => {
@@ -291,40 +417,73 @@ describe('drawing', () => {
     expect(opens.children.map((node) => node.attributes.tabindex)).toEqual(['0', '-1']);
   });
 
-  it('shows the name field with the gray "Calendar" when empty, and the link only to administrators', () => {
-    const out = draw(config());
-    const input = all(out, (n) => n.tagName === 'input')[0];
-    expect(input.value).toBe('');
-    expect(input.attributes.placeholder).toBe('Calendar');
-    expect(byClass(out.children[4], 'plain')).toHaveLength(1);
-    const member = renderSettings(doc, settingsModel({ config: config(), hass: hass({ user: { is_admin: false } }) }));
-    expect(byClass(member.children[4], 'plain')).toHaveLength(0);
+  it('is a page of its own with the way back at every width', () => {
+    const back = vi.fn();
+    for (const narrow of [false, true]) {
+      const section = draw(config(), { narrow, section: 'routine' }, { back });
+      expect(section.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide in-section']);
+      const button = byClass(section, 'round-only')[0];
+      expect(button.attributes['aria-label']).toBe('Back');
+      expect(section.children[0].textContent).toContain('Daily routine');
+      button.fire('click');
+    }
+    expect(back).toHaveBeenCalledTimes(2);
+    const types = draw(config(), { section: 'types' });
+    expect(types.children).toHaveLength(2);
+    expect(types.children[0].textContent).toContain('Event types');
+    expect(types.children[1].className).toContain('in-section');
   });
 
-  it('is a list of sections when narrow, a section with a back arrow once opened', () => {
-    const open = vi.fn();
-    const back = vi.fn();
-    const list = draw(config(), { narrow: true }, { open, back });
-    expect(list.children.map((node) => node.className)).toEqual(['box rows wide']);
-    const rows = byClass(list, 'row');
-    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['2 event types', '1 calendar', 'Same events in several calendars', '1 of 2 event types', 'Opens with: Calendar']);
-    expect(rows[0].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
-    rows[4].fire('click');
-    expect(open).toHaveBeenCalledWith('page');
+  it('draws the routine with the color of each type and a switch, and the answer', () => {
+    const toggle = vi.fn();
+    const out = draw(config(), { section: 'routine', notes: { routine: { text: 'Saved', problem: false, done: true } } }, { toggle });
+    const box = out.children[1];
+    expect(box.textContent).toContain('and Needs you does not ask about them.');
+    const rows = byClass(box, 'setting');
+    expect(rows).toHaveLength(2);
+    expect(byClass(box, 'round')).toHaveLength(2);
+    const switches = byRole(box, 'switch');
+    expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Mowing', 'Sleep']);
+    expect(switches.map((node) => node.attributes['aria-checked'])).toEqual(['false', 'true']);
+    switches[0].fire('click');
+    expect(toggle).toHaveBeenCalledWith('mowing', true);
+    switches[1].fire('click');
+    expect(toggle).toHaveBeenLastCalledWith('sleep', false);
+    const answer = byRole(box, 'status')[0];
+    expect(answer.textContent).toContain('Saved');
+    expect(answer.children[0].attributes.icon).toBe('mdi:check');
+  });
 
-    const section = draw(config(), { narrow: true, section: 'routine' }, { open, back });
-    expect(section.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide in-section']);
-    const button = byClass(section, 'round-only')[0];
-    expect(button.attributes['aria-label']).toBe('Back');
-    expect(section.children[0].textContent).toContain('Daily routine');
-    button.fire('click');
-    expect(back).toHaveBeenCalled();
+  it('is a form on the page of the name, with Cancel and Save at the end', () => {
+    const name = { input: vi.fn(), save: vi.fn(), cancel: vi.fn() };
+    const out = draw(config({ sidebar_title: 'Plan' }), { section: 'name', nameEdit: { text: 'Plan B' } }, { name });
+    expect(out.children[0].textContent).toContain('Name in the sidebar');
+    const form = byClass(out, 'form')[0];
+    expect(form.children.map((node) => node.className)).toEqual(['field', 'actions']);
+    const input = all(out, (n) => n.tagName === 'input')[0];
+    expect(input.value).toBe('Plan B');
+    expect(input.attributes.placeholder).toBe('Calendar');
+    expect(form.textContent).toContain('Empty means “Calendar” in the language of each user.');
+    const [cancel, save] = byClass(form, 'actions')[0].children;
+    expect([cancel.className, save.className]).toEqual(['button', 'button main']);
+    input.value = 'Typed';
+    input.fire('input');
+    expect(name.input).toHaveBeenCalledWith('Typed');
+    expect(name.save).not.toHaveBeenCalled();
+    save.fire('click');
+    expect(name.save).toHaveBeenCalledWith('Typed');
+    input.fire('keydown', { key: 'Enter' });
+    expect(name.save).toHaveBeenCalledTimes(2);
+    cancel.fire('click');
+    expect(name.cancel).toHaveBeenCalled();
   });
 
   it('writes every text with textContent', () => {
-    const evil = { x: { key: 'x', name: '<img src=x onerror=alert(1)>', daily_routine: false } };
-    const out = draw(config({ sidebar_title: '<b>' }, evil));
+    const evil = { x: { key: 'x', name: '<img src=x onerror=alert(1)>', daily_routine: true } };
+    const out = draw(config({ sidebar_title: '<b>' }, evil), { section: 'routine' });
     expect(byRole(out, 'switch')[0].attributes['aria-label']).toBe('<img src=x onerror=alert(1)>');
+    const overview = draw(config({ sidebar_title: '<b>' }, evil));
+    expect(byClass(overview, 'small').map((n) => n.textContent)).toContain('<b>');
   });
 });
 
@@ -382,52 +541,88 @@ describe('element', () => {
     expect(SETTINGS_TAG).toBe('cunning-plan-settings');
   });
 
-  it('saves the name in the sidebar on leaving the field and with Enter', async () => {
+  const opened = (callWS, cfg = config()) => {
+    const element = start(callWS, cfg);
+    element.onNavigate = vi.fn();
+    element.route = { prefix: '/cunning_plan', path: '/setup/name' };
+    return element;
+  };
+  const press = (element, key) => all(content(element), (n) => n.attributes?.['data-focus'] === key)[0];
+  const later = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+
+  it('saves the name only with Save, after going back to the overview', async () => {
     const callWS = vi.fn(async (msg) => config({ sidebar_title: msg.sidebar_title }).settings);
-    const element = start(callWS);
+    const element = opened(callWS);
     nameField(element).value = '  Family plan ';
-    nameField(element).fire('change');
-    await Promise.resolve();
-    await Promise.resolve();
+    nameField(element).fire('input');
+    await later();
+    expect(callWS).not.toHaveBeenCalled();
+    press(element, 'save').fire('click');
+    expect(element.onNavigate).toHaveBeenCalledWith('overview');
+    await later();
     expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/settings/save', sidebar_title: 'Family plan' });
     expect(element.onChanged).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({ sidebar_title: 'Family plan' }) }));
-    expect(nameField(element).value).toBe('Family plan');
-
-    nameField(element).value = 'Plan';
-    nameField(element).fire('keydown', { key: 'Enter' });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(callWS).toHaveBeenLastCalledWith({ type: 'cunning_plan/settings/save', sidebar_title: 'Plan' });
+    element.route = { prefix: '/cunning_plan', path: '/setup/overview' };
+    const saved = byRole(content(element), 'status').at(-1);
+    expect(saved.textContent).toContain('Saved');
+    expect(saved.children[0].attributes.icon).toBe('mdi:check');
   });
 
-  it('saves an emptied name as empty, and nothing when it did not change', async () => {
+  it('saves with Enter, an emptied name as empty, and nothing when it did not change', async () => {
     const callWS = vi.fn(async (msg) => config({ sidebar_title: msg.sidebar_title }).settings);
-    const element = start(callWS, config({ sidebar_title: 'Family plan' }));
+    const element = opened(callWS, config({ sidebar_title: 'Family plan' }));
+    expect(nameField(element).value).toBe('Family plan');
     nameField(element).value = '   ';
-    nameField(element).fire('change');
-    await Promise.resolve();
-    await Promise.resolve();
+    nameField(element).fire('input');
+    nameField(element).fire('keydown', { key: 'Enter' });
+    await later();
     expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/settings/save', sidebar_title: '' });
-    expect(nameField(element).value).toBe('');
     callWS.mockClear();
-    nameField(element).fire('change');
-    await Promise.resolve();
+    const again = opened(callWS, config({ sidebar_title: '' }));
+    press(again, 'save').fire('click');
+    await later();
     expect(callWS).not.toHaveBeenCalled();
   });
 
-  it('says so and shows the saved name again when the server refuses the name', async () => {
+  it('asks before Cancel and Back drop a changed name, and drops it on Discard', () => {
+    const element = opened(vi.fn());
+    press(element, 'back').fire('click');
+    // Nothing typed: no question.
+    expect(element.onNavigate).toHaveBeenLastCalledWith('overview');
+    nameField(element).value = 'Other';
+    nameField(element).fire('input');
+    element.onNavigate.mockClear();
+    press(element, 'cancel').fire('click');
+    expect(element.onNavigate).not.toHaveBeenCalled();
+    expect(byRole(content(element), 'alertdialog')).toHaveLength(1);
+    press(element, 'keep').fire('click');
+    expect(nameField(element).value).toBe('Other');
+    press(element, 'back').fire('click');
+    expect(byRole(content(element), 'alertdialog')).toHaveLength(1);
+    press(element, 'discard').fire('click');
+    expect(element.onNavigate).toHaveBeenCalledWith('overview');
+    expect(element._nameEdit).toBe(null);
+    // Opened again, the form starts from what is saved.
+    element.route = { prefix: '/cunning_plan', path: '/setup/overview' };
+    element.route = { prefix: '/cunning_plan', path: '/setup/name' };
+    expect(nameField(element).value).toBe('');
+  });
+
+  it('says so when the server refuses the name, and keeps the saved one', async () => {
     const callWS = vi.fn(async () => {
       throw { code: 'invalid_format', message: 'Name too long' };
     });
-    const element = start(callWS, config({ sidebar_title: 'Plan' }));
+    const element = opened(callWS, config({ sidebar_title: 'Plan' }));
     nameField(element).value = 'Something else';
-    nameField(element).fire('change');
-    await Promise.resolve();
-    await Promise.resolve();
+    nameField(element).fire('input');
+    press(element, 'save').fire('click');
+    await later();
+    element.route = { prefix: '/cunning_plan', path: '/setup' };
     const problem = byClass(content(element), 'problem')[0];
     expect(problem.textContent).toBe('Not saved: Name too long');
     expect(problem.attributes.role).toBe('alert');
-    expect(nameField(element).value).toBe('Plan');
     expect(element.onDenied).not.toHaveBeenCalled();
   });
 
@@ -451,6 +646,65 @@ describe('element', () => {
     await Promise.resolve();
     expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/settings/save', first_tab: 'today' });
     expect(byRole(content(element), 'radiogroup')[0].children[1].attributes['aria-checked']).toBe('true');
+    expect(byRole(content(element), 'status').at(-1).textContent).toContain('Saved');
+  });
+
+  it('saves the sidebar and the replacement with the server, and leaves /calendar first when switching off', async () => {
+    const order = [];
+    const callWS = vi.fn(async (msg) => {
+      order.push(`save:${JSON.stringify(msg)}`);
+      return { ...config().settings, sidebar: msg.sidebar ?? true, replace_calendar: msg.replace_calendar ?? false };
+    });
+    const element = start(callWS, config({ sidebar: true, replace_calendar: true }));
+    element.onPath = vi.fn((path, options) => order.push(`go:${path}:${options.replace}`));
+    element.route = { prefix: '/cunning_plan', path: '/setup' };
+    byRole(content(element), 'switch')[1].fire('click');
+    await Promise.resolve();
+    expect(element.onPath).not.toHaveBeenCalled();
+    expect(callWS).toHaveBeenLastCalledWith({ type: 'cunning_plan/settings/save', replace_calendar: false });
+    // At /calendar the move comes before the save, for either switch.
+    element.route = { prefix: '/calendar', path: '/setup' };
+    byRole(content(element), 'switch')[0].fire('click');
+    expect(order.at(-2)).toBe('go:/cunning_plan/setup:true');
+    expect(order.at(-1)).toBe('save:{"type":"cunning_plan/settings/save","sidebar":false}');
+    // Switching on never moves the page.
+    element.onPath.mockClear();
+    byRole(content(element), 'switch')[1].fire('click');
+    await Promise.resolve();
+    expect(element.onPath).not.toHaveBeenCalled();
+  });
+
+  it('keeps the place while the page is built anew for a sidebar change', async () => {
+    const store = new Map();
+    vi.stubGlobal('sessionStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+    const element = start(vi.fn(async () => config({ sidebar: false }).settings));
+    element._scroller = () => ({ scrollTop: 300 });
+    byRole(content(element), 'switch')[0].fire('click');
+    expect(store.size).toBe(1);
+    store.clear();
+    const failing = start(vi.fn(async () => Promise.reject({ code: 'invalid_format', message: 'No' })));
+    failing._scroller = () => ({ scrollTop: 300 });
+    byRole(content(failing), 'switch')[0].fire('click');
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.size).toBe(0);
+    expect(byClass(content(failing), 'problem')[0].textContent).toBe('Not saved: No');
+  });
+
+  it('reads the links for the overview and for their area, once', async () => {
+    const callApi = vi.fn(async () => []);
+    const element = start(vi.fn());
+    element.hass = hass({ callWS: vi.fn(), callApi });
+    await Promise.resolve();
+    const reads = callApi.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    element.route = { prefix: '/cunning_plan', path: '/setup/links' };
+    await Promise.resolve();
+    element.route = { prefix: '/cunning_plan', path: '/setup/overview' };
+    await Promise.resolve();
+    expect(callApi.mock.calls.length).toBe(reads);
   });
 
   it('puts a refused switch back and says why', async () => {
@@ -458,6 +712,7 @@ describe('element', () => {
       throw { code: 'invalid_format', message: 'Type refused' };
     });
     const element = start(callWS);
+    element.section = 'routine';
     const before = byRole(content(element), 'switch')[0];
     before.fire('click');
     expect(byRole(content(element), 'switch')[0].attributes['aria-checked']).toBe('true');
@@ -477,6 +732,7 @@ describe('element', () => {
       return fresh;
     });
     const element = start(callWS);
+    element.section = 'routine';
     byRole(content(element), 'switch')[0].fire('click');
     await vi.advanceTimersByTimeAsync(2500);
     const shown = content(element);
@@ -491,6 +747,7 @@ describe('element', () => {
     expect(byRole(content(element), 'switch')[0].attributes['aria-checked']).toBe('true');
     expect(byRole(content(element), 'switch')[0].attributes['aria-disabled']).toBeUndefined();
     expect(byClass(content(element), 'problem')).toHaveLength(0);
+    expect(content(element).textContent).toContain('Saved');
   });
 
   it('says the change is saved, not failed, when the calendars do not come back in time', async () => {
@@ -500,6 +757,7 @@ describe('element', () => {
       throw new Error('gone');
     });
     const element = start(callWS);
+    element.section = 'routine';
     byRole(content(element), 'switch')[0].fire('click');
     await vi.advanceTimersByTimeAsync(20000);
     const shown = content(element);
@@ -508,14 +766,19 @@ describe('element', () => {
     expect(element.onChanged).toHaveBeenCalledWith(null);
   });
 
-  it('shows the open section from the address', () => {
-    const element = start(vi.fn());
-    element.narrow = true;
-    element.route = { prefix: '/cunning_plan', path: '/setup/page' };
-    expect(element.section).toBe('page');
-    expect(content(element).children[0].className).toBe('way-back wide');
-    element.route = { prefix: '/cunning_plan', path: '/setup' };
-    expect(content(element).children[0].className).toBe('box rows wide');
+  it('shows the open page from the address at every width, the overview otherwise', () => {
+    for (const narrow of [false, true]) {
+      const element = start(vi.fn());
+      element.narrow = narrow;
+      element.route = { prefix: '/cunning_plan', path: '/setup/routine' };
+      expect(element.section).toBe('routine');
+      expect(content(element).children[0].className).toBe('way-back wide');
+      element.route = { prefix: '/cunning_plan', path: '/setup' };
+      expect(content(element).children[0].className).toContain('col');
+      element.route = { prefix: '/cunning_plan', path: '/setup/page' };
+      expect(element.section).toBe(null);
+      expect(content(element).children[0].className).toContain('col');
+    }
   });
 });
 
@@ -744,6 +1007,7 @@ describe('the editor in the element', () => {
     element.hass = hass({ callWS });
     element.narrow = narrow;
     element.config = cfg;
+    element.section = 'types';
     return element;
   }
   const root = (element) => element._content.children[0];
@@ -886,7 +1150,6 @@ describe('the editor in the element', () => {
 
   it('asks on the narrow page too, and a second tap on the arrow keeps the changes', () => {
     const element = start(vi.fn(), typesConfig(), { narrow: true });
-    element.section = 'types';
     focus(element, 'type-sport').fire('click');
     focus(element, 'name').value = 'Mine';
     focus(element, 'name').fire('input');
@@ -948,23 +1211,28 @@ describe('the editor in the element', () => {
     element.onNavigate = vi.fn();
     element.width = 640;
     focus(element, 'type-sport').fire('click');
-    expect(element.onNavigate).toHaveBeenCalledWith('types');
+    // The area has its own address already: Back of the browser leaves it.
+    expect(element.onNavigate).not.toHaveBeenCalled();
     expect(root(element).children).toHaveLength(1);
     expect(byClass(root(element), 'narrow-editor')).toHaveLength(1);
     expect(focus(element, 'type-nap')).toBeUndefined();
-    element.section = 'types';
-    // Back of the browser closes the page again.
+    // Back of the browser leaves the area, which closes the page again.
     element.section = null;
     expect(byClass(root(element), 'types-editor')).toHaveLength(0);
+    element.section = 'types';
     element.width = 1200;
     focus(element, 'type-sport').fire('click');
-    expect(root(element).children).toHaveLength(5);
+    expect(root(element).children).toHaveLength(2);
+    expect(byClass(root(element), 'types-editor')).toHaveLength(1);
   });
 
   it('heads the calendars with their section name', () => {
     const element = start(vi.fn());
+    element.section = 'calendars';
+    expect(root(element).children[0].textContent).toContain('Calendars and people');
     const box = byClass(root(element), 'calendars')[0];
-    expect(all(box, (n) => n.tagName === 'h2')[0].textContent).toBe('Calendars and people');
+    expect(box.className).toContain('in-section');
+    expect(box.className).not.toContain('third');
   });
 
   it('marks a field without a name itself', () => {
@@ -1045,7 +1313,7 @@ describe('the switch "I have no sense of humour"', () => {
   const switchOf = (root) => byClass(row(root), 'switch')[0];
 
   it('is the last setting of Page, off from the start', () => {
-    const page = draw(config()).children[4];
+    const page = all(draw(config()), (n) => n.attributes?.['aria-labelledby'] === 'page-title')[0];
     expect(page.children.at(-2)).toBe(row(page));
     expect(page.children.at(-1).className).toBe('answer');
     expect(row(page).textContent).toContain('I have no sense of humour');

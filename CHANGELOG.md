@@ -15,6 +15,7 @@ release notes.
 
 ### Changed
 
+- Setup starts with an overview at every width: the box **Areas** with a row for Event types, Calendars and people, Linked events and Daily routine, each saying what is set ("6 types, 2 of them daily routine", "2 linked, 2 questions open", "School and Sleep"), and the box **This page** with one row per setting: **Show in the sidebar**, **Name in the sidebar**, **Replace the standard calendar**, **Opens with**, **Who may change the settings**, **More in Home Assistant** (administrators) and the humour switch. Each area opens as a page of its own with the way back, also on a wide screen. Every change says "Saved". The name is a form of its own, saved only with **Save**. Switching the sidebar or the replacement off while the page is open at `/calendar` first moves it to `/cunning_plan/setup`. The old address `/setup/page` shows the overview; frontend only (browser reload).
 - The pages behind a tab in Setup (a section, the type editor, the calendar editor) take over the shared way back of the common design: a round arrow button, the title, and at the end the Save button where there is one; frontend only (browser reload).
 
 ### Fixed

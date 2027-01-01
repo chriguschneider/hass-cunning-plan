@@ -187,11 +187,15 @@ any calendar to show it offers administrators the integration page and
 everyone else the calendar.
 
 The last tab, **Setup**, is there for whoever may change the settings (see
-below) and has its own address, `/cunning_plan/setup`. On a wide screen it
-shows boxes; on a phone a list of the sections, each with its icon, name, one
-gray line of what is set and an arrow. A tap opens the section on the full
-page, under the head, with a back arrow and the section's name; Back of the
-browser closes it. It has five sections so far:
+below) and has its own address, `/cunning_plan/setup`. It starts with an
+**overview** at every width: the box **Areas**, one row per area with its
+icon, name, one gray line of what is set and an arrow, and the box **This
+page** with one row per setting. A tap on an area opens it as a page of its own
+under the head, with a back arrow and the area's name; Back of the browser
+returns to the overview. The addresses are `/setup` and `/setup/overview` for
+the overview and `/setup/types`, `/setup/calendars`, `/setup/links`,
+`/setup/routine` and `/setup/name` for the pages (the old `/setup/page` shows
+the overview). The areas are:
 
 - **Event types**: the heading, "Add type" (outlined, with a plus) and one row
   per type: its icon in white on a round badge in its color, its name, below it
@@ -235,8 +239,9 @@ browser closes it. It has five sections so far:
   waits until the new entity is there), the others, the order and "Show" with
   `cunning_plan/settings/calendars`. A calendar you may not control is shown
   but cannot be edited. Deleting a calendar stays on the integration page.
-- **Linked with other calendars**: reads the next 30 days of all calendars
-  when the section is opened (not before) and shows two things. Above, when
+- **Linked events**: reads the next 30 days of all calendars when the overview
+  or this page is shown (once for both, not for the other pages) and shows two
+  things. Above, when
   there is something to ask, a box in the notice color (orange at 20 %) with
   an exclamation mark beside the heading **Same event?** and one question at a
   time, "1 of 3" when there are several: an event of ours and one of another
@@ -259,15 +264,38 @@ browser closes it. It has five sections so far:
 - **Daily routine**: "These repeat nearly every day. Month and list sum them
   up in one line." One row per event type with its icon on a round badge in its
   color, its name and a switch. A switch moves at once and goes back with the
-  server's message if it is refused. The integration reloads after a change;
-  the tab keeps its content and waits until the calendars are back.
-- **Page**: "Opens with" Calendar or Today; "Who may change the settings":
-  only administrators or everyone (everyone who may change events), which
-  only an administrator can change (for others the choice is shown but
-  disabled); "Name in the sidebar", empty meaning "Calendar", saved on leaving
-  the field or with Enter, the sidebar changes at once and the page comes back
-  at the same place. Administrators also get a link to the integration page
-  for what is only there: sidebar, deleting, import.
+  server's message if it is refused, and "Saved" follows. The integration
+  reloads after a change; the tab keeps its content and waits until the
+  calendars are back.
+
+The lines of the overview: "6 types, 2 of them daily routine"; "7 calendars
+for 4 people, 1 not shown" (parts that are 0 are left out); "2 linked, 2
+questions open" or "No linked events" (until the events are read: "Same events
+in several calendars"); and the names of the daily routine types, "School and
+Sleep", or "None".
+
+**This page** has these rows, in this order; each works at once and is
+followed by "Saved" below the box, a refusal by its reason:
+
+- **Show in the sidebar** (switch; with it off a note says the page stays at
+  `/cunning_plan` and that the switch is also in Home Assistant).
+- **Name in the sidebar**: the name, or "Calendar", and an arrow to a form of
+  its own. Nothing is saved before **Save**, which goes back to the overview
+  and then saves; an empty name means "Calendar" in each user's language.
+  Cancel and the back arrow ask before they drop a changed name.
+- **Replace the standard calendar** (switch, only with the sidebar on). The
+  page opens under `/calendar`; the standard one stays under
+  `/cunning-plan-standard`. Switching this or the sidebar off while the page is
+  open at `/calendar` moves it to `/cunning_plan/setup` first.
+- **Opens with** Calendar or Today.
+- **Who may change the settings**: Admins or Everyone (everyone who may change
+  events).
+- **More in Home Assistant** (administrators only): the integration page, for
+  deleting and importing.
+- **I have no sense of humour**, always last.
+
+The sidebar, replace and "who" settings can only be changed by an
+administrator; for others they are shown but disabled.
 
 The server decides about the rights; if yours is taken away while the tab is
 open, the next save says so and the tab goes.
