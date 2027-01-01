@@ -335,6 +335,22 @@ class CunningPlanEntity(CalendarEntity):
             raise UnreadableMetadataError(uid)
         return read_metadata(current.extras)
 
+    def component_metadata(self, uid: str) -> list[Metadata]:
+        """The readable metadata of every stored component of ``uid``.
+
+        The parts and the overrides of a series alike: a link or a
+        ``not_same`` entry may sit on any of them. Raises ``EventStoreError``
+        for an unknown uid.
+        """
+        components = [e for e in self._loaded_calendar().events if e.uid == uid]
+        if not components:
+            raise EventStoreError(f"No existing event with uid {uid}")
+        return [m for e in components if (m := read_metadata(e.extras)) is not None]
+
+    def entity_id_of(self, calendar: str) -> str:
+        """The current entity id of a calendar stored by registry id."""
+        return self._entity_id_of(calendar)
+
     async def async_create_typed_event(
         self, event: dict[str, Any], metadata: Metadata | None
     ) -> str:
@@ -753,6 +769,8 @@ class CunningPlanEntity(CalendarEntity):
             typed.source[SOURCE_CALENDAR] = self._entity_id_of(
                 typed.source[SOURCE_CALENDAR]
             )
+        for item in typed.not_same:
+            item[SOURCE_CALENDAR] = self._entity_id_of(item[SOURCE_CALENDAR])
         return typed
 
 

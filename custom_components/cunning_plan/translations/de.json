@@ -517,6 +517,24 @@
           "description": "Löst nur dieses Vorkommen. Ohne sie die ganze Serie."
         }
       }
+    },
+    "keep_apart": {
+      "name": "Termine getrennt halten",
+      "description": "Merkt sich, dass zwei Termine nicht derselbe sind, damit niemand mehr gefragt wird. Nichts wird dadurch zusammengeführt oder getrennt. Verknüpfen der beiden hebt es wieder auf.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "Der Termin des Ziel-Kalenders. Immer die ganze Serie."
+        },
+        "with_calendar": {
+          "name": "Mit Kalender",
+          "description": "Der Kalender des anderen Termins."
+        },
+        "with_uid": {
+          "name": "Mit UID",
+          "description": "Die UID des anderen Termins."
+        }
+      }
     }
   },
   "exceptions": {
@@ -603,6 +621,9 @@
     },
     "link_to_itself": {
       "message": "Der Termin {uid} kann nicht mit sich selbst verknüpft werden."
+    },
+    "keep_apart_linked": {
+      "message": "Die Termine {uid} und {with_uid} sind verknüpft. Löse zuerst die Verknüpfung."
     },
     "linked_times": {
       "message": "Dieser Termin übernimmt seine Zeiten aus dem Kalender {calendar}. Ändere sie dort, oder löse zuerst die Verknüpfung."

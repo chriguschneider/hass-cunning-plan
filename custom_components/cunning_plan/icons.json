@@ -26,6 +26,9 @@
     },
     "unlink_event": {
       "service": "mdi:link-variant-off"
+    },
+    "keep_apart": {
+      "service": "mdi:vector-difference"
     }
   },
   "triggers": {

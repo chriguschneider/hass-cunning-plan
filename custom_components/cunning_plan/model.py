@@ -42,9 +42,11 @@ EVENT_PRESENCE_VALUES = frozenset({PRESENCE_AWAY, PRESENCE_HOME, PRESENCE_NONE})
 _KNOWN_KEYS = frozenset(
     {"v", "type", "fields", "progress", "reason", "planned", "source", "group"}
 )
-# ``presence`` is not in _KNOWN_KEYS: a value this version does not know reads
-# as inherit and stays in ``unknown``, so it goes back into the file.
+# ``presence`` and ``not_same`` are not in _KNOWN_KEYS: a value this version
+# cannot read is ignored (inherit, an empty list) and stays in ``unknown``, so
+# it goes back into the file and never makes the event untyped.
 _PRESENCE_KEY = "presence"
+_NOT_SAME_KEY = "not_same"
 
 # Keys of ``source`` (ADR-0008). ``calendar`` is the entity registry id of the
 # foreign calendar, or its entity id where it has no registry entry.
@@ -69,6 +71,9 @@ class Metadata:
     source: dict[str, Any] | None = None
     # Shared by linked events of typed calendars (ADR-0008).
     group: str | None = None
+    # Events somebody said are not the same as this one (ADR-0008, amendment
+    # 2027-01-01): ``{"calendar", "uid"}``, ``calendar`` a registry id.
+    not_same: list[dict[str, str]] = field(default_factory=list)
     # The event's own presence, one of EVENT_PRESENCE_VALUES; None inherits.
     presence: str | None = None
     # Keys this version does not know. A newer release may have written them
@@ -93,6 +98,8 @@ class TypedEvent(CalendarEvent):
     # As stored, except that ``calendar`` is the current entity id.
     source: dict[str, Any] | None = None
     group: str | None = None
+    # As stored, except that ``calendar`` is the current entity id.
+    not_same: list[dict[str, str]] = field(default_factory=list)
     # What applies (away, home or None), worked out from the event's own value
     # and its type when reading; ``presence_override`` is the stored value.
     presence: str | None = None
@@ -109,6 +116,7 @@ class TypedEvent(CalendarEvent):
             "fields": copy.deepcopy(self.fields),
             "source": copy.deepcopy(self.source),
             "group": self.group,
+            "not_same": copy.deepcopy(self.not_same),
             "presence": self.presence,
             "presence_override": self.presence_override,
         }
@@ -141,6 +149,9 @@ def parse_metadata(raw: str) -> Metadata | None:
     presence = data.get(_PRESENCE_KEY)
     if not (isinstance(presence, str) and presence in EVENT_PRESENCE_VALUES):
         presence = None
+    not_same = data.get(_NOT_SAME_KEY)
+    if not _is_not_same(not_same):
+        not_same = []
     if (
         not _is_optional_str(event_type)
         or not isinstance(fields, dict)
@@ -167,11 +178,14 @@ def parse_metadata(raw: str) -> Metadata | None:
         planned_end=planned_end,
         source=source,
         group=group,
+        not_same=not_same,
         presence=presence,
         unknown={
             k: v
             for k, v in data.items()
-            if k not in _KNOWN_KEYS and not (k == _PRESENCE_KEY and presence)
+            if k not in _KNOWN_KEYS
+            and not (k == _PRESENCE_KEY and presence)
+            and not (k == _NOT_SAME_KEY and not_same)
         },
     )
 
@@ -194,6 +208,8 @@ def dump_metadata(metadata: Metadata) -> str:
         data["source"] = metadata.source
     if metadata.group is not None:
         data["group"] = metadata.group
+    if metadata.not_same:
+        data[_NOT_SAME_KEY] = metadata.not_same
     if metadata.presence is not None:
         data[_PRESENCE_KEY] = metadata.presence
     for key, value in metadata.unknown.items():
@@ -266,6 +282,7 @@ def typed_event(
         reason=metadata.reason,
         source=copy.deepcopy(metadata.source),
         group=metadata.group,
+        not_same=copy.deepcopy(metadata.not_same),
         presence=effective_presence(metadata, type_presence or {}),
         presence_override=metadata.presence,
     )
@@ -305,6 +322,22 @@ def _is_source(value: Any) -> bool:
         and bool(value[SOURCE_UID])
         and _is_optional_str(value.get(SOURCE_RECURRENCE_ID))
         and isinstance(value.get(SOURCE_MISSING, False), bool)
+    )
+
+
+def _is_not_same(value: Any) -> bool:
+    """Whether ``value`` is a non-empty list of ``{"calendar", "uid"}``."""
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(
+            isinstance(item, dict)
+            and isinstance(item.get("calendar"), str)
+            and bool(item["calendar"])
+            and isinstance(item.get("uid"), str)
+            and bool(item["uid"])
+            for item in value
+        )
     )
 
 

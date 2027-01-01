@@ -402,6 +402,7 @@ All actions take a typed calendar as target.
 | `cunning_plan.skip_event` | Marks a planned event as skipped. | `tolerance` (3 hours), `reason` |
 | `cunning_plan.link_event` | Links an event with an event of another calendar. | `uid`, `recurrence_id` (one occurrence, else the whole series), `with_calendar`, `with_uid`, `with_recurrence_id` |
 | `cunning_plan.unlink_event` | Removes the link; the event keeps its last times. | `uid`, `recurrence_id` |
+| `cunning_plan.keep_apart` | Remembers that two events are not the same, so the calendar page does not ask again. Always the whole series; linking the two removes it; linked events are refused. | `uid`, `with_calendar`, `with_uid` |
 
 Start, finish and skip find the event by `uid` (and `recurrence_id`), or by
 `event_type` and `fields`: start and skip take the planned event starting

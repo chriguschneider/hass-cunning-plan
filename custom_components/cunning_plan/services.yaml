@@ -379,6 +379,29 @@ link_event:
       selector:
         text:
 
+keep_apart:
+  target:
+    entity:
+      integration: cunning_plan
+      domain: calendar
+  fields:
+    uid:
+      required: true
+      example: "dentist-alex"
+      selector:
+        text:
+    with_calendar:
+      required: true
+      example: "calendar.family"
+      selector:
+        entity:
+          domain: calendar
+    with_uid:
+      required: true
+      example: "abc123@google.com"
+      selector:
+        text:
+
 unlink_event:
   target:
     entity:

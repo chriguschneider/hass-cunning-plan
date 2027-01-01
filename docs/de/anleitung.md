@@ -378,6 +378,7 @@ Alle Aktionen haben einen Cunning-Plan-Kalender als Ziel.
 | `cunning_plan.skip_event` | Markiert einen geplanten Termin als übersprungen. | `tolerance` (3 Stunden), `reason` |
 | `cunning_plan.link_event` | Verknüpft einen Termin mit einem Termin eines anderen Kalenders. | `uid`, `recurrence_id` (ein Vorkommen, sonst die ganze Serie), `with_calendar`, `with_uid`, `with_recurrence_id` |
 | `cunning_plan.unlink_event` | Löst die Verknüpfung; der Termin behält seine letzten Zeiten. | `uid`, `recurrence_id` |
+| `cunning_plan.keep_apart` | Merkt sich, dass zwei Termine nicht derselbe sind, damit die Kalenderseite nicht erneut fragt. Immer die ganze Serie; Verknüpfen der beiden hebt es auf; verknüpfte Termine werden abgelehnt. | `uid`, `with_calendar`, `with_uid` |
 
 Beginnen, Beenden und Überspringen finden den Termin über die `uid` (und
 `recurrence_id`) oder über `event_type` und `fields`: Beginnen und

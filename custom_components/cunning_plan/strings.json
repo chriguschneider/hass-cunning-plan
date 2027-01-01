@@ -517,6 +517,24 @@
           "description": "Unlinks only this occurrence. Without it the whole series."
         }
       }
+    },
+    "keep_apart": {
+      "name": "Keep events apart",
+      "description": "Remembers that two events are not the same, so nobody is asked again. Nothing is merged or separated by it. Linking the two removes it again.",
+      "fields": {
+        "uid": {
+          "name": "UID",
+          "description": "The event of the targeted calendar. Always the whole series."
+        },
+        "with_calendar": {
+          "name": "With calendar",
+          "description": "The calendar of the other event."
+        },
+        "with_uid": {
+          "name": "With UID",
+          "description": "The UID of the other event."
+        }
+      }
     }
   },
   "exceptions": {
@@ -603,6 +621,9 @@
     },
     "link_to_itself": {
       "message": "The event {uid} cannot be linked with itself."
+    },
+    "keep_apart_linked": {
+      "message": "The events {uid} and {with_uid} are linked. Unlink them first."
     },
     "linked_times": {
       "message": "This event takes its times from the calendar {calendar}. Change them there, or unlink the event first."

@@ -376,3 +376,57 @@ def test_untyped_event_has_both_presence_keys() -> None:
     as_dict = event.as_dict()
     assert as_dict["presence"] is None
     assert as_dict["presence_override"] is None
+
+
+# --- not_same (ADR-0008, amendment 2027-01-01) -----------------------------
+
+NOT_SAME = [
+    {"calendar": "reg-1", "uid": "abc@google.com"},
+    {"calendar": "c", "uid": "u"},
+]
+
+
+def test_not_same_round_trip() -> None:
+    metadata = Metadata(event_type="school", not_same=[dict(i) for i in NOT_SAME])
+    extras = _round_trip_through_file(replace_metadata([], metadata))
+    assert read_metadata(extras) == metadata
+    assert json.loads(dump_metadata(metadata))["not_same"] == NOT_SAME
+    assert "not_same" not in json.loads(dump_metadata(Metadata(event_type="school")))
+
+
+@pytest.mark.parametrize(
+    "raw_value",
+    [
+        '"x"',
+        "7",
+        "{}",
+        "[]",
+        '["x"]',
+        '[{"calendar":"a"}]',
+        '[{"calendar":"a","uid":""}]',
+        '[{"calendar":"a","uid":"u"},{"calendar":1,"uid":"u"}]',
+    ],
+)
+def test_a_broken_not_same_is_ignored_and_kept(raw_value: str) -> None:
+    raw = '{"v":1,"type":"school","not_same":' + raw_value + "}"
+    metadata = parse_metadata(raw)
+    assert metadata is not None
+    assert metadata.event_type == "school"
+    assert metadata.not_same == []
+
+    metadata.fields["person"] = "person.alex"
+    assert json.loads(dump_metadata(metadata))["not_same"] == json.loads(raw_value)
+
+
+def test_not_same_is_shown_and_copied_on_the_event() -> None:
+    metadata = Metadata(event_type="school", not_same=[dict(NOT_SAME[0])])
+    event = typed_event(
+        metadata, auto_done_types=set(), now=START, summary="S", start=START, end=END
+    )
+    event.not_same[0]["calendar"] = "calendar.changed"
+    assert metadata.not_same == [NOT_SAME[0]]
+    assert event.as_dict()["not_same"][0]["uid"] == "abc@google.com"
+    untyped = typed_event(
+        None, auto_done_types=set(), now=START, summary="S", start=START, end=END
+    )
+    assert untyped.as_dict()["not_same"] == []
