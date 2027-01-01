@@ -4708,7 +4708,7 @@ describe('quick new event', () => {
       const tap = ({ onEvent = false, pointer = { x: 50, y: 315 }, at = { x: 50, y: 315 } } = {}) => {
         const card = {
           _pointer: pointer,
-          _controllable: () => [ALEX],
+          _addTargets: () => [ALEX],
           _hass: { config: { time_zone: TZ }, locale: { language: 'en', time_zone: 'server' } },
           started: null,
           _openQuick(value) {

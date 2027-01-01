@@ -506,7 +506,20 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
 
 - **Wer**: die Cunning-Plan-Kalender, die du ändern darfst; wähle einen oder
   mehrere. Jeder bekommt einen eigenen Termin mit gleichem Titel und gleichen
-  Zeiten, darum erscheinen sie als einer.
+  Zeiten, darum erscheinen sie als einer. Fremde Kalender wie Google werden
+  danach angeboten, wenn du sie ändern darfst und der Kalender das Anlegen von
+  Terminen unterstützt; einer wird nie von selbst gewählt, ausser die Karte hat
+  keinen anderen. Sind nur solche gewählt, gibt es keine Kacheln für Terminarten
+  und keine Felder, und der Titel, der dort nötig ist, steht oben statt unter
+  «Mehr». Zusammen mit einem eigenen Kalender gelten Terminart und Felder für
+  den eigenen, und die Karte sagt das in einer grauen Zeile («Terminart und
+  Felder werden nur in Alex gespeichert»); der Titel ist nötig. Ein fremder
+  Kalender bekommt Titel, Zeiten (mit der Zeitzone von Home Assistant), Ort,
+  Beschreibung und die Wiederholung über den eigenen Befehl von Home Assistant;
+  nichts von uns wird hineingeschrieben, und der neue Termin wird nicht von
+  selbst verknüpft. Die Karte zeigt ihn, sobald der Kalender ihn meldet, spätestens
+  nach einem weiteren Laden 5 Sekunden später. Scheitert ein Kalender, nennt ihn
+  die Karte, und die anderen bleiben angelegt.
 - **Was**: eine Kachel pro Terminart, die jeder gewählte Kalender erlaubt, und
   darunter die Felder der Terminart. Wer die Einstellungen der Seite ändern darf
   (Administratoren, oder alle, wenn die Einstellungen es so sagen), sieht
@@ -747,4 +760,7 @@ Zeiten.
 - Es synchronisiert nicht mit Google- oder CalDAV-Kalendern. Ein verknüpfter
   Termin übernimmt Zeiten und Ort aus einem Kalender, den Home Assistant
   schon hat; zurückgeschrieben wird nichts, und fremde Termine werden nie von
-  selbst übernommen.
+  selbst übernommen. Nur dein Antippen legt in einem solchen Kalender einen
+  Termin an (Neuer Termin), über den eigenen Befehl von Home Assistant und nur,
+  wenn der Kalender es unterstützt; Terminart und Felder von uns werden dort nie
+  gespeichert, und der Termin wird nicht von selbst verknüpft.

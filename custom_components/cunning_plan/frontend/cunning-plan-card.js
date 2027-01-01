@@ -194,6 +194,8 @@ export const TEXTS = {
     quick_take_over: 'Or take over',
     error_who: 'Choose who the event is for.',
     error_what: 'Choose a type or enter a title.',
+    error_title: 'Enter a title.',
+    quick_foreign_note: 'Type and fields are only kept in {calendars}.',
     not_linked: 'Created in {calendar}, but not linked with {source}: {error}',
     newtype_tile: 'New type',
     newtype_name: 'Name',
@@ -342,6 +344,8 @@ export const TEXTS = {
     quick_take_over: 'Oder übernehmen',
     error_who: 'Wähle, für wen der Termin ist.',
     error_what: 'Wähle eine Terminart oder gib einen Titel ein.',
+    error_title: 'Gib einen Titel ein.',
+    quick_foreign_note: 'Terminart und Felder werden nur in {calendars} gespeichert.',
     not_linked: 'In {calendar} erstellt, aber nicht mit {source} verknüpft: {error}',
     newtype_tile: 'Neue Terminart',
     newtype_name: 'Name',
@@ -4581,6 +4585,10 @@ const TAP_ROUND_MINUTES = 30;
 // A pointer that moved this far between down and click scrolled, it did not tap.
 export const TAP_SLOP_PX = 10;
 export const QUICK_MORE_ID = 'quick-more';
+// Home Assistant's command for a foreign calendar; it answers without a uid.
+export const FOREIGN_CREATE = 'calendar/event/create';
+// A foreign calendar may report a new event late; one more reload after this.
+export const FOREIGN_RELOAD_MS = 5000;
 
 /**
  * The wall-clock minute of a tap `y` px below the top of a day column
@@ -4638,8 +4646,31 @@ export function shiftZone(local, from, to) {
   return localDateTime(new Date(instant), to);
 }
 
-/** Keys of the types every chosen calendar allows, and the card shows (`ctx.only`). */
-export function commonTypes(chosen, ctx) {
+/** Whether a calendar is one of ours (it is in the answer of cunning_plan/config). */
+export function isOwnCalendar(entity, ctx) {
+  return Boolean(ctx.calendars?.[entity]);
+}
+
+/**
+ * The shown foreign calendars a new event may go to (ADR-0011): the user may
+ * control them and the entity supports creating (`supported_features` bit 1,
+ * CalendarEntityFeature.CREATE_EVENT; a missing attribute means no).
+ */
+export function writableForeign(entities, ctx) {
+  return (entities ?? []).filter(
+    (entity) =>
+      !isOwnCalendar(entity, ctx) &&
+      ctx.foreign?.[entity]?.control === true &&
+      (Number(ctx.hass?.states?.[entity]?.attributes?.supported_features) & FEATURE_CREATE_EVENT) !== 0,
+  );
+}
+
+const FEATURE_CREATE_EVENT = 1;
+
+/** Keys of the types every chosen calendar of ours allows, and the card shows (`ctx.only`). */
+export function commonTypes(allChosen, ctx) {
+  // A foreign calendar keeps no type.
+  const chosen = allChosen.filter((id) => isOwnCalendar(id, ctx));
   if (!chosen.length) return [];
   const [first, ...rest] = chosen.map((id) => calendarTypes(id, ctx));
   const only = ctx.only?.length ? new Set(ctx.only) : null;
@@ -4648,7 +4679,8 @@ export function commonTypes(chosen, ctx) {
 
 // The type a choice of calendars starts with: the current one if all allow
 // it, else their common default type, else the only one offered.
-function quickType(chosen, ctx, current) {
+function quickType(allChosen, ctx, current) {
+  const chosen = allChosen.filter((id) => isOwnCalendar(id, ctx));
   const offered = commonTypes(chosen, ctx);
   if (current && offered.includes(current)) return current;
   const defaults = new Set(chosen.map((id) => ctx.calendars?.[id]?.default_type));
@@ -4689,12 +4721,15 @@ export function takeOverOffers(events, ctx) {
 }
 
 /**
- * A new quick event. `calendars`: the typed calendars the user may change;
- * the first one switched on is chosen. `start`: floating local time.
- * `ctx.events` gives the preset length.
+ * A new quick event. `calendars`: the calendars the user may add to, ours
+ * first, then foreign ones; the first of ours that is switched on is chosen,
+ * a foreign one only when there is none of ours (ADR-0011). `start`: floating
+ * local time. `ctx.events` gives the preset length.
  */
 export function newQuick(calendars, ctx, start, hidden = new Set()) {
-  const chosen = [calendars.find((id) => !hidden.has(id)) ?? calendars[0]];
+  const ours = calendars.filter((id) => isOwnCalendar(id, ctx));
+  const pool = ours.length ? ours : calendars;
+  const chosen = [pool.find((id) => !hidden.has(id)) ?? pool[0]];
   const type = quickType(chosen, ctx);
   return {
     calendars,
@@ -4747,6 +4782,8 @@ export function quickChange(previous, { act, value, key }, ctx) {
       if (chosen.has(value)) chosen.delete(value);
       else chosen.add(value);
       quick.chosen = quick.calendars.filter((id) => chosen.has(id));
+      // A link belongs to an event of ours: without one nothing is taken over.
+      if (!quick.chosen.some((id) => isOwnCalendar(id, ctx))) quick.source = null;
       const type = quickType(quick.chosen, ctx, quick.type);
       if (type !== quick.type) return quickChange(quick, { act: 'type', value: type ?? null }, ctx);
       break;
@@ -4906,8 +4943,62 @@ export function quickForm(quick, ctx) {
 /** The text key of what keeps the quick event from being saved, or null. */
 export function quickError(quick, ctx) {
   if (!quick.chosen.length) return 'error_who';
-  if (!quick.type && !clean(quick.summary)) return 'error_what';
+  if (!clean(quick.summary)) {
+    // A foreign calendar has no type that could stand for the title.
+    if (quick.chosen.some((id) => !isOwnCalendar(id, ctx))) return 'error_title';
+    if (!quick.type) return 'error_what';
+  }
   return formError(quickForm(quick, ctx));
+}
+
+/** `HH:MM` offset text of a zone at an instant: "+02:00". */
+function offsetText(date, timeZone) {
+  const minutes = Math.round(offsetMs(date, timeZone) / 60000);
+  const sign = minutes < 0 ? '-' : '+';
+  return `${sign}${pad2(Math.floor(Math.abs(minutes) / 60))}:${pad2(Math.abs(minutes) % 60)}`;
+}
+
+// The instant of a floating local time in a zone, as startOfDay finds it.
+function zonedInstant(local, timeZone) {
+  const guess = Date.UTC(...localParts(local));
+  let instant = guess - offsetMs(new Date(guess), timeZone);
+  instant = guess - offsetMs(new Date(instant), timeZone);
+  return new Date(instant);
+}
+
+/** A floating local time with the offset of the zone at that time: "2027-03-28T10:00:00+02:00". */
+export function withOffset(local, timeZone) {
+  const zone = zoneName(timeZone);
+  return `${local.replace(' ', 'T')}${offsetText(zonedInstant(local, zone), zone)}`;
+}
+
+/**
+ * The `event` of `calendar/event/create` for the form (docs/upstream.md:
+ * dtstart, dtend, summary, description, location, rrule). A timed event
+ * carries the offset of Home Assistant's zone; an all-day one has dates, the
+ * end the day after the last. With a zoned start a repetition must end in UTC
+ * (RFC 5545, 3.3.10), so the last day's end is converted.
+ */
+export function foreignEvent(form, ctx) {
+  const times = formTimes(form);
+  const event = form.all_day
+    ? { dtstart: times.start_date, dtend: times.end_date }
+    : { dtstart: withOffset(times.start_date_time, ctx.timeZone), dtend: withOffset(times.end_date_time, ctx.timeZone) };
+  event.summary = clean(form.summary);
+  const description = clean(form.description);
+  if (description) event.description = description;
+  const location = clean(form.location);
+  if (location) event.location = location;
+  if (REPEATING.has(form.repeat)) {
+    let rule = buildRrule(form, form.all_day);
+    if (!form.all_day && form.until) {
+      const zone = zoneName(ctx.timeZone);
+      const last = zonedInstant(`${form.until} 23:59:59`, zone);
+      rule = rule.replace(/UNTIL=[^;]*/, `UNTIL=${last.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`);
+    }
+    event.rrule = rule;
+  }
+  return event;
 }
 
 /**
@@ -4916,9 +5007,12 @@ export function quickError(quick, ctx) {
  * `link_event` data without the new uid, which only the answer tells.
  */
 export function quickCalls(quick, ctx) {
-  const data = createData(quickForm(quick, ctx), ctx);
+  const form = quickForm(quick, ctx);
+  const data = createData(form, ctx);
   const source = quick.source;
   return quick.chosen.map((entity) => {
+    // Home Assistant's own command, with nothing of ours in it (ADR-0011).
+    if (!isOwnCalendar(entity, ctx)) return { entity, service: FOREIGN_CREATE, data: foreignEvent(form, ctx) };
     const call = { entity, service: 'create_event', data: { ...data } };
     if (source) {
       call.link = { with_calendar: source.entity, with_uid: source.uid };
@@ -4939,6 +5033,11 @@ export async function runQuickCalls(calls, send) {
   for (const call of calls) {
     let answer;
     try {
+      if (call.service === FOREIGN_CREATE) {
+        await send({ type: FOREIGN_CREATE, entity_id: call.entity, event: call.data });
+        result.created.push(call.entity);
+        continue;
+      }
       answer = await send({ ...serviceMessage(call.service, call.entity, call.data), return_response: true });
     } catch (error) {
       result.failed.push({ call, error });
@@ -5090,6 +5189,8 @@ export function quickModel(quick, ctx) {
     return { key: field.key, name: field.name || field.key, options, value };
   });
   const source = quick.source;
+  const ownChosen = quick.chosen.filter((id) => isOwnCalendar(id, ctx));
+  const foreignChosen = quick.chosen.length > ownChosen.length;
   let fixed = null;
   if (source) {
     const range = source.allDay ? t(lang, 'all_day') : formatRange(source.start, source.end, ctx.display ?? ctx);
@@ -5099,7 +5200,13 @@ export function quickModel(quick, ctx) {
     busy: quick.busy || Boolean(quick.newType?.busy),
     error: quick.error,
     note: quick.note ?? '',
-    canCreateType: canCreateType(ctx),
+    canCreateType: canCreateType(ctx) && ownChosen.length > 0,
+    // The title is needed for a foreign calendar, so it stands at the top.
+    titleTop: foreignChosen,
+    foreignNote:
+      foreignChosen && ownChosen.length
+        ? t(lang, 'quick_foreign_note', { calendars: ownChosen.map((id) => ctx.looks?.[id]?.name || calendarName(id, ctx)).join(', ') })
+        : '',
     newType: quick.newType
       ? {
           ...quick.newType,
@@ -5155,7 +5262,7 @@ export function quickModel(quick, ctx) {
     summary: quick.summary,
     location: quick.location,
     description: quick.description,
-    offers: (ctx.offers ?? []).map((event) => {
+    offers: (ownChosen.length ? (ctx.offers ?? []) : []).map((event) => {
       const look = ctx.looks?.[event.entity] ?? {};
       const when = event.allDay ? t(lang, 'all_day') : formatRange(event.start, event.end, ctx.display ?? ctx);
       return {
@@ -5276,6 +5383,13 @@ export function renderQuick(doc, model, ctx) {
   }
 
   if (model.note) box.appendChild(el(doc, 'div', 'message', model.note));
+
+  if (model.titleTop) {
+    const title = quickSection(doc, t(lang, 'form_summary'), 'quick-title-field');
+    title.appendChild(quickInput(doc, 'summary', 'text', model.summary, t(lang, 'form_summary')));
+    box.appendChild(title);
+  }
+  if (model.foreignNote) box.appendChild(el(doc, 'div', 'message', model.foreignNote));
 
   if (model.types.length || model.canCreateType) {
     const what = quickSection(doc, t(lang, 'quick_what'), 'quick-what');
@@ -5455,7 +5569,9 @@ export function renderQuick(doc, model, ctx) {
   extra.setAttribute('id', QUICK_MORE_ID);
   extra.hidden = !model.more;
   if (model.more) {
-    extra.appendChild(labelled(doc, t(lang, 'form_summary'), quickInput(doc, 'summary', 'text', model.summary, t(lang, 'form_summary'))));
+    if (!model.titleTop) {
+      extra.appendChild(labelled(doc, t(lang, 'form_summary'), quickInput(doc, 'summary', 'text', model.summary, t(lang, 'form_summary'))));
+    }
     extra.appendChild(
       labelled(doc, t(lang, 'details_location'), quickInput(doc, 'location', 'text', model.location, t(lang, 'details_location'))),
     );
@@ -6210,6 +6326,7 @@ export class CunningPlanCard extends Base {
   disconnectedCallback() {
     clearInterval(this._timer);
     clearTimeout(this._retry);
+    clearTimeout(this._lateLoad);
     this._resizeObserver?.disconnect();
     this._unwatchConnection();
     this._watch?.drop();
@@ -6235,7 +6352,7 @@ export class CunningPlanCard extends Base {
 
   /** Whether the user may add events; the page shows its own button by it. */
   get canAdd() {
-    return this._controllable().length > 0;
+    return this._addTargets().length > 0;
   }
 
   /** Whether a new or opened event, or a dialog, covers the card (issue #111). */
@@ -6545,6 +6662,12 @@ export class CunningPlanCard extends Base {
   /** The shown calendars the user may change. */
   _controllable() {
     return (this._config?.entities ?? []).filter((entity) => canControl(this._calendars, entity));
+  }
+
+  /** Where a new event may go: ours first, then foreign ones that can be written to (ADR-0011). */
+  _addTargets() {
+    const foreign = writableForeign(this._config?.entities, { calendars: this._calendars, foreign: this._foreign, hass: this._hass });
+    return [...this._controllable(), ...foreign];
   }
 
   _editContext() {
@@ -7123,6 +7246,7 @@ export class CunningPlanCard extends Base {
       only: this._config?.types ?? [],
       events: this._events ?? [],
       canEdit: this._canEdit === true,
+      foreign: this._foreign ?? {},
       pickers: this._pickers ?? null,
       onPick: (act, value) => this._pick(act, value),
     };
@@ -7136,7 +7260,7 @@ export class CunningPlanCard extends Base {
    * month) if that is not today.
    */
   _openQuick(start = null) {
-    const calendars = this._controllable();
+    const calendars = this._addTargets();
     if (!calendars.length || this._edit) return;
     const ctx = this._quickContext();
     if (!start) {
@@ -7292,6 +7416,11 @@ export class CunningPlanCard extends Base {
     const result = await runQuickCalls(calls, (message) => this._hass.callWS(message));
     if (this._quick !== quick) return;
     const text = quickResultText(result, calls.length, { ...ctx, looks: this._looks });
+    // A foreign calendar may report the event late: one more reload after a while.
+    if (result.created.some((entity) => !isOwnCalendar(entity, ctx))) {
+      clearTimeout(this._lateLoad);
+      this._lateLoad = setTimeout(() => this._load(), FOREIGN_RELOAD_MS);
+    }
     if (!result.failed.length) {
       // Saved; a link that failed is said by the card, the events stay.
       this._quick = null;
@@ -7346,7 +7475,7 @@ export class CunningPlanCard extends Base {
     if (!column || !isTap(down, { x: ev.clientX, y: ev.clientY })) return false;
     const rect = column.getBoundingClientRect();
     const minutes = tapMinutes(ev.clientY - rect.top, rect.height);
-    if (minutes == null || !this._controllable().length) return false;
+    if (minutes == null || !this._addTargets().length) return false;
     const wall = dayTime(column.getAttribute('data-date'), minutes);
     this._openQuick(shiftZone(wall, displayContext(this._hass).timeZone, this._hass.config?.time_zone));
     return true;
@@ -7710,7 +7839,7 @@ export class CunningPlanCard extends Base {
     this._addButton.textContent = t(ctx.lang, 'add_event');
     // With a panel "Add event" is in it: a button when wide, + when narrow.
     // A page has its own (issue #107).
-    const add = addButtons({ layout, canAdd: this._controllable().length > 0, page });
+    const add = addButtons({ layout, canAdd: this._addTargets().length > 0, page });
     this._canAddInPanel = add.panel;
     this._actions.hidden = !add.actions;
     const fab = fabState({
