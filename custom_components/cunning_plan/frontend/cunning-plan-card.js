@@ -1011,9 +1011,14 @@ export const BLOCK_CHAR_PX = 6.5;
 // A character of a time of digits only ("08:20"), which is narrower than text.
 export const BLOCK_DIGIT_PX = 5.8;
 export const BLOCK_ICON_PX = 14;
-// Pictures in a block overlap like a stack: each further one adds this much.
+// Pictures in a block overlap like a stack, by a quarter of their width at
+// most (issue #104): each further one adds this much.
 export const PICTURE_PX = 16;
-export const PICTURE_STEP_PX = 10;
+export const PICTURE_STEP_PX = 12;
+// The pictures of a compact block, which is lower than a line of text.
+export const COMPACT_PICTURE_PX = 12;
+// Where pictures have to be left out for a title, it keeps this many characters.
+export const TITLE_MIN_CHARS = 4;
 const AXIS_PX = 32;
 // Room a classic scroll bar may take; an overlay scroll bar takes none.
 const SCROLLBAR_PX = 12;
@@ -1048,16 +1053,40 @@ export function columnWidth(scale, days) {
 const textPx = (text) => String(text ?? '').length * BLOCK_CHAR_PX;
 const timePx = (text) => (/^[\d:.]+$/.test(text) ? text.length * BLOCK_DIGIT_PX : textPx(text));
 
-/** How wide `count` stacked pictures are. */
-export function picturesWidth(count) {
-  return count > 0 ? PICTURE_PX + (count - 1) * PICTURE_STEP_PX : 0;
+/** How wide `count` stacked pictures of `size` px are. */
+export function picturesWidth(count, size = PICTURE_PX) {
+  return count > 0 ? size + (count - 1) * size * (PICTURE_STEP_PX / PICTURE_PX) : 0;
 }
 
 /** How many of `count` stacked pictures fit into `free` px, counted from the first. */
-export function picturesThatFit(free, count) {
+export function picturesThatFit(free, count, size = PICTURE_PX) {
   let n = 0;
-  while (n < count && picturesWidth(n + 1) <= free) n += 1;
+  while (n < count && picturesWidth(n + 1, size) <= free) n += 1;
   return n;
+}
+
+/**
+ * What of `count` people stands in `free` px: `pictures`, and `more` for the
+ * rest, which one further circle shows as "+n". Both 0 if not even one fits.
+ */
+export function fitPictures(free, count, size = PICTURE_PX) {
+  const slots = picturesThatFit(free, count, size);
+  if (slots === count) return { pictures: count, more: 0 };
+  if (!slots) return { pictures: 0, more: 0 };
+  return { pictures: slots - 1, more: count - slots + 1 };
+}
+
+const titleMinPx = (title) => Math.min(textPx(title), TITLE_MIN_CHARS * BLOCK_CHAR_PX);
+
+/**
+ * The pictures beside a title on its line, `free` px wide without the icons:
+ * what fits beside the whole title. Where nothing does, one circle stays if
+ * the title still keeps a few letters.
+ */
+export function picturesBesideTitle(free, title, count, size = PICTURE_PX) {
+  const beside = fitPictures(free - textPx(title), count, size);
+  if (beside.pictures || beside.more || !count) return beside;
+  return free - titleMinPx(title) >= size ? fitPictures(size, count, size) : beside;
 }
 
 /**
@@ -1065,16 +1094,17 @@ export function picturesThatFit(free, count) {
  * unknown, everything fits): `lines` of text; `titleLines` (1 or 2, 2 only
  * for a title of several words, as a word is never broken); `time` ('range',
  * 'start' or null: a time is shown whole or not at all) and whether it stands `inline` behind the
- * title; how many `pictures` and whether they share the last text line
- * (`sharePictures`, they stand at its right end) or have a row of their own.
- * The title wins: pictures are left out from the end when it needs the room.
+ * title; how many `pictures` and how many people are `more` (the "+n" circle),
+ * and whether they share the last text line (`sharePictures`, they stand at its
+ * right end) or have a row of their own. The title wins: pictures are left out
+ * from the end when it needs the room.
  */
 export function blockContent({ height, width = null, title = '', start = '', end = '', people = 0 }) {
   const lines = Math.max(0, Math.floor((height - BLOCK_EDGE_PX) / BLOCK_LINE_PX));
   const inner = width == null ? Infinity : Math.max(0, width - BLOCK_SIDES_PX);
   const range = `${start} – ${end}`;
   const fits = (text, free) => textPx(text) <= free;
-  const result = { lines, titleLines: 1, time: null, inline: false, pictures: 0, sharePictures: true };
+  const result = { lines, titleLines: 1, time: null, inline: false, pictures: 0, more: 0, sharePictures: true };
   if (lines < 1) {
     result.pictures = people;
     return result;
@@ -1088,9 +1118,9 @@ export function blockContent({ height, width = null, title = '', start = '', end
     if (result.time) {
       result.inline = true;
       free -= gap + textPx(result.time === 'range' ? range : start);
+      return Object.assign(result, fitPictures(free, people));
     }
-    result.pictures = picturesThatFit(free, people);
-    return result;
+    return Object.assign(result, picturesBesideTitle(inner - BLOCK_ICON_PX, title, people));
   }
   if (start && fits(range, inner)) result.time = 'range';
   else if (start && timePx(start) <= inner) result.time = 'start';
@@ -1098,12 +1128,13 @@ export function blockContent({ height, width = null, title = '', start = '', end
   const used = result.titleLines + (result.time ? 1 : 0);
   if (lines > used) {
     result.sharePictures = false;
-    result.pictures = picturesThatFit(inner, people);
-  } else {
-    const last = result.time ? textPx(result.time === 'range' ? range : start) : titlePx;
-    result.pictures = picturesThatFit(inner - last - BLOCK_CHAR_PX, people);
+    return Object.assign(result, fitPictures(inner, people));
   }
-  return result;
+  if (result.time) {
+    const last = textPx(result.time === 'range' ? range : start);
+    return Object.assign(result, fitPictures(inner - last - BLOCK_CHAR_PX, people));
+  }
+  return Object.assign(result, picturesBesideTitle(inner - BLOCK_ICON_PX - BLOCK_CHAR_PX, title, people));
 }
 
 // An event without length still takes a moment, so that two of them at the
@@ -1741,7 +1772,7 @@ export function renderDayRows(doc, group, ctx, open = new Set()) {
  * first letter of the name, else the calendar's icon. Each names its person
  * in `title`; the event's own label names them all.
  */
-export function renderPeople(doc, people) {
+export function renderPeople(doc, people, more = 0) {
   const box = el(doc, 'span', 'people');
   for (const person of people) {
     const node = avatar(doc, person);
@@ -1749,6 +1780,7 @@ export function renderPeople(doc, people) {
     if (person.skipped) node.setAttribute('data-skipped', '');
     box.appendChild(node);
   }
+  if (more) box.appendChild(el(doc, 'span', 'avatar avatar-more', `+${more}`));
   return box;
 }
 
@@ -1846,8 +1878,20 @@ function markEvent(node, view) {
   }
 }
 
-/** A block or chip in the type's color, with icon and title. */
-export function renderBlock(doc, view, className = 'block') {
+/**
+ * The people of a block, chip or bar `width` px wide (null: unknown, all of
+ * them), whose icons take `icons` px beside the title.
+ */
+function peopleThatFit(view, width, icons, size = PICTURE_PX) {
+  const count = view.people?.length ?? 0;
+  if (width == null) return { pictures: count, more: 0 };
+  return picturesBesideTitle(width - BLOCK_SIDES_PX - icons, view.title, count, size);
+}
+
+const stateIconPx = (view) => (view.state && BLOCK_STATE_ICONS.has(view.state) ? BLOCK_ICON_PX : 0);
+
+/** A block or chip in the type's color, with icon and title; `fit` is peopleThatFit's answer. */
+export function renderBlock(doc, view, className = 'block', fit = null) {
   const node = el(doc, 'div', className);
   markEvent(node, view);
   paint(node, view);
@@ -1862,7 +1906,9 @@ export function renderBlock(doc, view, className = 'block') {
   node.appendChild(el(doc, 'span', 'block-title', view.title));
   if (view.people?.length) {
     node.setAttribute('data-people', '');
-    node.appendChild(renderPeople(doc, view.people));
+    const people = fit ? view.people.slice(0, fit.pictures) : view.people;
+    const more = fit?.more ?? 0;
+    if (people.length || more) node.appendChild(renderPeople(doc, people, more));
   }
   return node;
 }
@@ -1902,11 +1948,12 @@ export function renderGridBlock(doc, view, content, times) {
     }
   }
   const people = (view.people ?? []).slice(0, content.pictures);
-  if (people.length) {
+  const circles = people.length + (content.more ? 1 : 0);
+  if (circles) {
     node.setAttribute('data-people', '');
-    node.appendChild(renderPeople(doc, people));
+    node.appendChild(renderPeople(doc, people, content.more));
     // The line the pictures stand in ends before them.
-    if (content.sharePictures) last.style.paddingRight = `${picturesWidth(people.length) + 2}px`;
+    if (content.sharePictures) last.style.paddingRight = `${picturesWidth(circles) + 2}px`;
   }
   return node;
 }
@@ -1914,6 +1961,8 @@ export function renderGridBlock(doc, view, content, times) {
 // The bands of a bar lie on top of each other: side by side, each person
 // would seem to have only some of its days.
 const BAR_BAND_ANGLE = 180;
+// What an arrow of a bar takes with its gap.
+const BAR_ARROW_PX = 12;
 
 /** The first to the last day of an all-day event, in words. */
 function dayRangeText(event, ctx) {
@@ -1926,7 +1975,7 @@ function dayRangeText(event, ctx) {
  * then the title; an arrow on a side where it goes on outside the days shown.
  * Its label names the whole range of dates.
  */
-function renderBar(doc, view, bar, ctx) {
+function renderBar(doc, view, bar, ctx, columnPx) {
   const node = el(doc, 'div', 'chip allday-bar');
   markEvent(node, view);
   paint(node, view, BAR_BAND_ANGLE);
@@ -1945,8 +1994,12 @@ function renderBar(doc, view, bar, ctx) {
     state.setAttribute('icon', view.stateIcon);
     node.appendChild(state);
   }
-  if (view.people?.length) node.appendChild(renderPeople(doc, view.people));
-  else {
+  if (view.people?.length) {
+    const arrows = (bar.continuesBefore ? 1 : 0) + (bar.continuesAfter ? 1 : 0);
+    const width = columnPx == null ? null : columnPx * bar.span;
+    const fit = peopleThatFit(view, width, arrows * BAR_ARROW_PX + stateIconPx(view));
+    if (fit.pictures || fit.more) node.appendChild(renderPeople(doc, view.people.slice(0, fit.pictures), fit.more));
+  } else {
     const icon = el(doc, 'ha-icon', 'block-icon');
     icon.setAttribute('icon', view.icon);
     node.appendChild(icon);
@@ -1985,6 +2038,12 @@ export function renderTimeGrid(doc, period, events, ctx) {
   head.appendChild(el(doc, 'div', 'axis-head'));
   for (const day of period.days) head.appendChild(dayHead(doc, day, ctx, period));
   grid.appendChild(head);
+  // The width of a day's column, for what fits into blocks, chips and bars.
+  const dayPx = ctx.grid ? columnWidth(ctx.grid, period.days.length) : null;
+  const chip = (event) => {
+    const view = eventView(event, ctx);
+    return renderBlock(doc, view, 'chip', peopleThatFit(view, dayPx, BLOCK_ICON_PX + stateIconPx(view)));
+  };
 
   const allDay = period.days.map((day) => allDayOn(events, day));
   if (allDay.some((list) => list.length)) {
@@ -1998,7 +2057,7 @@ export function renderTimeGrid(doc, period, events, ctx) {
     if (!laid) {
       for (const list of allDay) {
         const cell = el(doc, 'div', 'allday-cell');
-        for (const event of list) cell.appendChild(renderBlock(doc, eventView(event, ctx), 'chip'));
+        for (const event of list) cell.appendChild(chip(event));
         row.appendChild(cell);
       }
     } else {
@@ -2014,8 +2073,9 @@ export function renderTimeGrid(doc, period, events, ctx) {
         row.appendChild(cell);
       });
       for (const bar of laid.bars) {
-        const view = eventView(bar.event, ctx);
-        const node = isMultiDay(bar.event) ? renderBar(doc, view, bar, ctx) : renderBlock(doc, view, 'chip');
+        const node = isMultiDay(bar.event)
+          ? renderBar(doc, eventView(bar.event, ctx), bar, ctx, dayPx)
+          : chip(bar.event);
         node.style.gridRow = `${bar.lane + 1}`;
         node.style.gridColumn = `${bar.from + 2} / span ${bar.span}`;
         row.appendChild(node);
@@ -2040,8 +2100,14 @@ export function renderTimeGrid(doc, period, events, ctx) {
   }
   body.appendChild(axis);
   const minMinutes = blockMinMinutes(scale);
-  const colPx = scale ? columnWidth(scale, period.days.length) : null;
   const clock = scale ? timeFormat(ctx, { hour: '2-digit', minute: '2-digit' }) : null;
+  const compact = (view, item) => {
+    const width = dayPx == null ? null : dayPx / item.columns;
+    const icons = BLOCK_ICON_PX + stateIconPx(view);
+    const block = renderBlock(doc, view, 'block', peopleThatFit(view, width, icons, COMPACT_PICTURE_PX));
+    block.setAttribute('data-compact', '');
+    return block;
+  };
   for (const day of period.days) {
     const column = el(doc, 'div', day === ctx.today ? 'col today' : 'col');
     column.setAttribute('data-date', day);
@@ -2052,16 +2118,23 @@ export function renderTimeGrid(doc, period, events, ctx) {
         const times = { start: clock.format(item.event.start), end: clock.format(item.event.end) };
         const content = blockContent({
           height: ((item.bottom - item.top) / 60) * scale.hourPx,
-          width: colPx == null ? null : colPx / item.columns,
+          width: dayPx == null ? null : dayPx / item.columns,
           title: view.title,
           ...times,
           people: view.people?.length ?? 0,
         });
-        block = content.lines < 1 ? renderBlock(doc, view) : renderGridBlock(doc, view, content, times);
-        if (content.lines < 1) block.setAttribute('data-compact', '');
+        block = content.lines < 1 ? compact(view, item) : renderGridBlock(doc, view, content, times);
+      } else if (item.bottom - item.top < BLOCK_LABEL_MINUTES) {
+        block = compact(view, item);
       } else {
-        block = renderBlock(doc, view);
-        if (item.bottom - item.top < BLOCK_LABEL_MINUTES) block.setAttribute('data-compact', '');
+        const width = dayPx == null ? null : dayPx / item.columns;
+        // In the 480 px day a higher block has a row of its own for the pictures, below the title.
+        const height = ((item.bottom - item.top) / 60) * GRID_HOUR_PX.off;
+        const ownRow = width != null && height >= BLOCK_EDGE_PX + BLOCK_LINE_PX + PICTURE_PX;
+        const fit = ownRow
+          ? fitPictures(width - BLOCK_SIDES_PX, view.people?.length ?? 0)
+          : peopleThatFit(view, width, BLOCK_ICON_PX + stateIconPx(view));
+        block = renderBlock(doc, view, 'block', fit);
       }
       if (item.continuesBefore) block.setAttribute('data-continues-before', '');
       if (item.continuesAfter) block.setAttribute('data-continues-after', '');
@@ -5217,8 +5290,14 @@ export const STYLES = `
   .event .avatar { width: 24px; height: 24px; font-size: 12px; --mdc-icon-size: 16px; }
   .block[data-people] .people { position: absolute; right: 1px; bottom: 1px; max-width: calc(100% - 2px); }
   .block[data-compact][data-people] { align-items: center; }
-  .block[data-compact][data-people] .people { position: static; flex: 0 1 auto; min-width: 0; }
-  .block[data-compact][data-people] .avatar { width: 12px; height: 12px; font-size: 8px; --mdc-icon-size: 8px; }
+  .block[data-compact][data-people] .people { position: static; flex: none; }
+  .block[data-compact][data-people] .avatar { width: ${COMPACT_PICTURE_PX}px; height: ${COMPACT_PICTURE_PX}px; font-size: 8px;
+    --mdc-icon-size: 8px; }
+  /* Pictures in the grid overlap by a quarter at most (issue #104). */
+  .block .people, .chip .people { gap: 0; }
+  .block .avatar + .avatar, .chip .avatar + .avatar { margin-left: ${PICTURE_STEP_PX - PICTURE_PX}px; }
+  .block[data-compact][data-people] .avatar + .avatar { margin-left: -${COMPACT_PICTURE_PX / 4}px; }
+  .avatar.avatar-more { font-size: 9px; font-weight: 500; letter-spacing: -0.02em; border-color: var(--divider-color); }
   .chip { min-height: 18px; align-items: center; }
   /* A bar over several days (issue #103): the events lie in lanes across the columns. */
   .grid-allday.lanes { row-gap: 1px; padding: 1px 0; }
@@ -5226,8 +5305,6 @@ export const STYLES = `
   .grid-allday.lanes .chip { margin: 0 1px 0 2px; }
   .chip.allday-bar { gap: 4px; padding: 1px 4px; }
   .allday-bar .block-title { font-weight: 500; }
-  .allday-bar .people { gap: 0; }
-  .allday-bar .avatar + .avatar { margin-left: -4px; }
   .bar-arrow { --mdc-icon-size: 16px; flex: none; margin: 0 -4px; }
   .allday-bar .bar-arrow:last-child { margin-left: auto; }
   .grid-allday.lanes .chip[data-continues-before] { margin-left: 0; border-left-width: 0;
@@ -5275,8 +5352,6 @@ export const STYLES = `
   /* Two lines wrap between words only; a word too long for its line ends in an ellipsis (issue #100). */
   .block-title[data-two-lines] { white-space: normal; overflow-wrap: normal; word-break: normal; display: -webkit-box;
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .grid.scroll .block:not([data-compact]) .people { gap: 0; }
-  .grid.scroll .block:not([data-compact]) .avatar + .avatar { margin-left: ${PICTURE_STEP_PX - PICTURE_PX}px; }
   .grid.scroll .block:not([data-compact]) .avatar { box-shadow: 0 0 0 1px var(--card-background-color, #fff); }
   /* Beside the panel the list may be as high as the grid. */
   .layout.wide .timeline { max-height: ${GRID_VISIBLE_PX.wide}px; }
