@@ -963,6 +963,120 @@ export function daySegment(event, day, timeZone) {
  */
 export const BLOCK_LABEL_MINUTES = 48;
 
+// With a panel the grid is higher and scrolls inside the card (issue #95,
+// ADR-0007 amendment): an hour is this many px beside the panel (`wide`) or
+// below it (`narrow`), and this much of the 24 h is visible. Without a panel
+// (`off`) it stays the 480 px day that fits in a pop-up.
+export const GRID_HOUR_PX = Object.freeze({ wide: 48, narrow: 34, off: 480 / 24 });
+export const GRID_VISIBLE_PX = Object.freeze({ wide: 720, narrow: 480, off: 480 });
+// A scrolling grid opens at 06:00 and keeps its place after that.
+export const GRID_START_MINUTES = 6 * 60;
+// Hours between two labels of the axis (and the grid lines).
+export const GRID_LABEL_HOURS = Object.freeze({ scroll: 2, fixed: 3 });
+// One line of block text, and what a block needs around it (2 px border top
+// and bottom); the smallest block of a scrolling grid holds one line.
+export const BLOCK_LINE_PX = 14;
+export const BLOCK_EDGE_PX = 4;
+export const BLOCK_MIN_PX = BLOCK_LINE_PX + BLOCK_EDGE_PX;
+// Left and right: border and padding, the 2 px gap between blocks and the
+// 1 px margin (STYLES).
+export const BLOCK_SIDES_PX = 11;
+// An estimate of one character at the grid's 0.75em, and of the icon with
+// its gap; the card has no text metrics outside a browser.
+export const BLOCK_CHAR_PX = 6.5;
+export const BLOCK_ICON_PX = 14;
+// Pictures in a block overlap like a stack: each further one adds this much.
+export const PICTURE_PX = 16;
+export const PICTURE_STEP_PX = 10;
+const AXIS_PX = 32;
+// Room a classic scroll bar may take; an overlay scroll bar takes none.
+const SCROLLBAR_PX = 12;
+
+/**
+ * The grid's scale for a panel layout (`wide`, `narrow`, `off`): px per
+ * hour, visible px, and whether it scrolls. `width` (px of the grid incl.
+ * axis, null if unknown) lets blocks estimate what fits.
+ */
+export function gridScale(layout, width = null) {
+  const key = layout === 'wide' || layout === 'narrow' ? layout : 'off';
+  return {
+    layout: key,
+    hourPx: GRID_HOUR_PX[key],
+    visiblePx: GRID_VISIBLE_PX[key],
+    scroll: key !== 'off',
+    width: Number.isFinite(width) && width > 0 ? width : null,
+  };
+}
+
+/** The smallest block in minutes: one line of text when the grid scrolls, else an hour. */
+export function blockMinMinutes(scale) {
+  return scale?.scroll ? (BLOCK_MIN_PX / scale.hourPx) * 60 : BLOCK_MIN_MINUTES;
+}
+
+/** The width of one day's column in px, or null if the grid's width is unknown. */
+export function columnWidth(scale, days) {
+  if (!scale?.width || !(days > 0)) return null;
+  return Math.max(0, (scale.width - AXIS_PX - (scale.scroll ? SCROLLBAR_PX : 0)) / days);
+}
+
+const textPx = (text) => String(text ?? '').length * BLOCK_CHAR_PX;
+
+/** How wide `count` stacked pictures are. */
+export function picturesWidth(count) {
+  return count > 0 ? PICTURE_PX + (count - 1) * PICTURE_STEP_PX : 0;
+}
+
+/** How many of `count` stacked pictures fit into `free` px, counted from the first. */
+export function picturesThatFit(free, count) {
+  let n = 0;
+  while (n < count && picturesWidth(n + 1) <= free) n += 1;
+  return n;
+}
+
+/**
+ * What a block of a scrolling grid shows, `height` × `width` px (width null:
+ * unknown, everything fits): `lines` of text; `titleLines` (1 or 2); `time`
+ * ('range', 'start' or null) and whether it stands `inline` behind the
+ * title; how many `pictures` and whether they share the last text line
+ * (`sharePictures`, they stand at its right end) or have a row of their own.
+ * The title wins: pictures are left out from the end when it needs the room.
+ */
+export function blockContent({ height, width = null, title = '', start = '', end = '', people = 0 }) {
+  const lines = Math.max(0, Math.floor((height - BLOCK_EDGE_PX) / BLOCK_LINE_PX));
+  const inner = width == null ? Infinity : Math.max(0, width - BLOCK_SIDES_PX);
+  const range = `${start} – ${end}`;
+  const fits = (text, free) => textPx(text) <= free;
+  const result = { lines, titleLines: 1, time: null, inline: false, pictures: 0, sharePictures: true };
+  if (lines < 1) {
+    result.pictures = people;
+    return result;
+  }
+  const titlePx = BLOCK_ICON_PX + textPx(title);
+  if (lines === 1) {
+    let free = inner - titlePx;
+    const gap = BLOCK_CHAR_PX;
+    if (start && fits(range, free - gap)) result.time = 'range';
+    else if (start && fits(start, free - gap)) result.time = 'start';
+    if (result.time) {
+      result.inline = true;
+      free -= gap + textPx(result.time === 'range' ? range : start);
+    }
+    result.pictures = picturesThatFit(free, people);
+    return result;
+  }
+  if (start) result.time = fits(range, inner) ? 'range' : 'start';
+  if (lines >= 3 && titlePx > inner) result.titleLines = 2;
+  const used = result.titleLines + (result.time ? 1 : 0);
+  if (lines > used) {
+    result.sharePictures = false;
+    result.pictures = picturesThatFit(inner, people);
+  } else {
+    const last = result.time ? textPx(result.time === 'range' ? range : start) : titlePx;
+    result.pictures = picturesThatFit(inner - last - BLOCK_CHAR_PX, people);
+  }
+  return result;
+}
+
 // An event without length still takes a moment, so that two of them at the
 // same time sit side by side. Positions are whole minutes, so any value
 // below one minute keeps it apart from an event that starts a minute later.
@@ -973,11 +1087,11 @@ const POINT_MINUTES = 0.5;
  * `column` of `columns` for events that overlap and share the width side by
  * side. Overlap follows the real times: an event that ends when the next one
  * starts does not share the width with it. A short block grows to
- * BLOCK_MIN_MINUTES only into free space: it ends where the next block it
+ * `minMinutes` only into free space: it ends where the next block it
  * would cover starts, but never before its real end, and it stays inside
  * the day.
  */
-export function layoutDay(events, day, timeZone) {
+export function layoutDay(events, day, timeZone, minMinutes = BLOCK_MIN_MINUTES) {
   const items = [];
   for (const event of events) {
     if (event.allDay) continue;
@@ -1016,12 +1130,12 @@ export function layoutDay(events, day, timeZone) {
     for (const other of items) {
       if (other !== item && other.from >= item.end && sideBySide(item, other)) limit = Math.min(limit, other.from);
     }
-    item.bottom = Math.max(item.to, Math.min(item.from + BLOCK_MIN_MINUTES, limit));
+    item.bottom = Math.max(item.to, Math.min(item.from + minMinutes, limit));
   }
   // At the end of the day a short block grows upwards instead, again only
   // into free space.
   for (const item of items) {
-    const short = BLOCK_MIN_MINUTES - (item.bottom - item.from);
+    const short = minMinutes - (item.bottom - item.from);
     if (short <= 0 || item.bottom < DAY_MINUTES) continue;
     let limit = 0;
     for (const other of items) {
@@ -1652,6 +1766,50 @@ export function renderBlock(doc, view, className = 'block') {
   return node;
 }
 
+/**
+ * A block of a scrolling grid (issue #95): title (one or two lines), the
+ * time below it or behind it, and stacked pictures at the lower right that
+ * never cover text; `content` is blockContent's answer. The label names
+ * everybody, also those whose picture is left out.
+ */
+export function renderGridBlock(doc, view, content, times) {
+  const node = el(doc, 'div', 'block');
+  markEvent(node, view);
+  paint(node, view);
+  node.setAttribute('data-lines', String(content.lines));
+  const head = el(doc, 'div', 'block-head');
+  if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
+    const state = el(doc, 'ha-icon', 'block-state');
+    state.setAttribute('icon', view.stateIcon);
+    head.appendChild(state);
+  }
+  const icon = el(doc, 'ha-icon', 'block-icon');
+  icon.setAttribute('icon', view.icon);
+  head.appendChild(icon);
+  const title = el(doc, 'span', 'block-title', view.title);
+  if (content.titleLines === 2) title.setAttribute('data-two-lines', '');
+  head.appendChild(title);
+  node.appendChild(head);
+  let last = head;
+  if (content.time) {
+    const text = content.time === 'range' ? `${times.start} – ${times.end}` : times.start;
+    const time = el(doc, 'span', 'block-time', text);
+    if (content.inline) head.appendChild(time);
+    else {
+      node.appendChild(time);
+      last = time;
+    }
+  }
+  const people = (view.people ?? []).slice(0, content.pictures);
+  if (people.length) {
+    node.setAttribute('data-people', '');
+    node.appendChild(renderPeople(doc, people));
+    // The line the pictures stand in ends before them.
+    if (content.sharePictures) last.style.paddingRight = `${picturesWidth(people.length) + 2}px`;
+  }
+  return node;
+}
+
 const percent = (minutes) => `${(minutes / DAY_MINUTES) * 100}%`;
 
 function dayHead(doc, day, ctx, period) {
@@ -1698,25 +1856,47 @@ export function renderTimeGrid(doc, period, events, ctx) {
     grid.appendChild(row);
   }
 
+  // With a panel the grid is higher and scrolls below the heads (issue #95);
+  // without one it is the 480 px day as before.
+  const scale = ctx.grid?.scroll ? ctx.grid : null;
   const body = el(doc, 'div', 'grid-row grid-body');
   body.style.gridTemplateColumns = columns;
   const axis = el(doc, 'div', 'axis');
   // The axis is wall-clock time: any day formatted in UTC gives its labels.
   const hourFormat = timeFormat({ ...ctx, timeZone: 'UTC' }, { hour: 'numeric' });
-  for (let hour = 3; hour < 24; hour += 3) {
+  const every = scale ? GRID_LABEL_HOURS.scroll : GRID_LABEL_HOURS.fixed;
+  for (let hour = every; hour < 24; hour += every) {
     const label = el(doc, 'span', 'hour', hourFormat.format(new Date(Date.UTC(2027, 0, 4, hour))));
     label.style.top = percent(hour * 60);
     axis.appendChild(label);
   }
   body.appendChild(axis);
+  const minMinutes = blockMinMinutes(scale);
+  const colPx = scale ? columnWidth(scale, period.days.length) : null;
+  const clock = scale ? timeFormat(ctx, { hour: '2-digit', minute: '2-digit' }) : null;
   for (const day of period.days) {
     const column = el(doc, 'div', day === ctx.today ? 'col today' : 'col');
     column.setAttribute('data-date', day);
-    for (const item of layoutDay(events, day, ctx.timeZone)) {
-      const block = renderBlock(doc, eventView(item.event, ctx));
+    for (const item of layoutDay(events, day, ctx.timeZone, minMinutes)) {
+      const view = eventView(item.event, ctx);
+      let block;
+      if (scale) {
+        const times = { start: clock.format(item.event.start), end: clock.format(item.event.end) };
+        const content = blockContent({
+          height: ((item.bottom - item.top) / 60) * scale.hourPx,
+          width: colPx == null ? null : colPx / item.columns,
+          title: view.title,
+          ...times,
+          people: view.people?.length ?? 0,
+        });
+        block = content.lines < 1 ? renderBlock(doc, view) : renderGridBlock(doc, view, content, times);
+        if (content.lines < 1) block.setAttribute('data-compact', '');
+      } else {
+        block = renderBlock(doc, view);
+        if (item.bottom - item.top < BLOCK_LABEL_MINUTES) block.setAttribute('data-compact', '');
+      }
       if (item.continuesBefore) block.setAttribute('data-continues-before', '');
       if (item.continuesAfter) block.setAttribute('data-continues-after', '');
-      if (item.bottom - item.top < BLOCK_LABEL_MINUTES) block.setAttribute('data-compact', '');
       block.style.top = percent(item.top);
       block.style.height = percent(item.bottom - item.top);
       block.style.left = `${(item.column / item.columns) * 100}%`;
@@ -1731,8 +1911,27 @@ export function renderTimeGrid(doc, period, events, ctx) {
     }
     body.appendChild(column);
   }
-  grid.appendChild(body);
+  if (!scale) {
+    grid.appendChild(body);
+    return grid;
+  }
+  grid.className = 'grid scroll';
+  body.style.height = `${24 * scale.hourPx}px`;
+  const scroller = el(doc, 'div', 'grid-scroll');
+  scroller.style.maxHeight = `${scale.visiblePx}px`;
+  scroller.appendChild(body);
+  grid.appendChild(scroller);
   return grid;
+}
+
+/** The scrollTop of a scrolling grid that shows `minutes` at its top. */
+export function gridScrollTop(minutes, scale) {
+  return (minutes / 60) * scale.hourPx;
+}
+
+/** The minute at the top of a scrolling grid scrolled `scrollTop` px. */
+export function gridScrollMinutes(scrollTop, scale) {
+  return Math.min(Math.max((scrollTop / scale.hourPx) * 60, 0), DAY_MINUTES);
 }
 
 const OUTLINE_TINT = '14%';
@@ -4672,6 +4871,28 @@ export const STYLES = `
   }
   .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--error-color, #db4437);
     pointer-events: none; z-index: 1; }
+  /* With a panel (issue #95) the hours scroll below the heads; both reserve
+     the same scroll bar gutter, so the heads stay above their columns. */
+  .grid.scroll > .grid-head, .grid.scroll > .grid-allday { overflow-y: hidden; scrollbar-gutter: stable; }
+  .grid-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+  .grid-scroll .grid-body { border-top: none; }
+  .grid.scroll .col { background-image: repeating-linear-gradient(to bottom, var(--divider-color) 0 1px,
+    transparent 1px calc(100% / ${24 / GRID_LABEL_HOURS.scroll})); }
+  .grid.scroll .block:not([data-compact]) { flex-direction: column; align-items: stretch; gap: 0;
+    padding: 0 2px; line-height: ${BLOCK_LINE_PX}px; }
+  .block-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
+  .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: none; opacity: 0.9; }
+  .block-head .block-time { flex: 0 1 auto; margin-left: 4px; }
+  .block-head .block-title { flex: 0 1 auto; }
+  .block-title[data-two-lines] { white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .grid.scroll .block:not([data-compact]) .people { gap: 0; }
+  .grid.scroll .block:not([data-compact]) .avatar + .avatar { margin-left: ${PICTURE_STEP_PX - PICTURE_PX}px; }
+  .grid.scroll .block:not([data-compact]) .avatar { box-shadow: 0 0 0 1px var(--card-background-color, #fff); }
+  /* Beside the panel the list may be as high as the grid. */
+  .layout.wide .timeline { max-height: ${GRID_VISIBLE_PX.wide}px; }
 
   .calendar-view { container-type: inline-size; }
   .month { container-type: inline-size; font-size: 0.75em; }
@@ -5023,7 +5244,15 @@ export class CunningPlanCard extends Base {
     this._width = width;
     if (!this._config) return;
     const layout = panelLayout(this._config.panel, width, this._layout);
-    if (layout !== this._layout) this._render();
+    // A scrolling grid also redraws when its width changed noticeably, so
+    // that times and pictures fit the new columns.
+    const grid = layout !== 'off' && this._view !== 'list' && this._view !== 'month';
+    const moved = grid && Math.abs(width - (this._drawnWidth ?? width)) >= 16;
+    this._drawnWidth ??= width;
+    if (layout !== this._layout || moved) {
+      this._drawnWidth = width;
+      this._render();
+    }
   }
 
   /** The period of the current view; `_anchor` null means "around today". */
@@ -5992,6 +6221,45 @@ export class CunningPlanCard extends Base {
     this._render();
   }
 
+  /**
+   * The width of the time grid in px: as laid out, else estimated from the
+   * card's width, else null.
+   */
+  _gridWidth(layout) {
+    const measured = this._timeline?.clientWidth;
+    if (measured > 0) return measured;
+    const card = this._width ?? this.clientWidth;
+    if (!(card > 0)) return null;
+    // 16 px padding on each side; beside the panel also its column and gap.
+    return card - 32 - (layout === 'wide' ? PANEL_WIDTH_PX + 16 : 0);
+  }
+
+  /**
+   * A scrolling grid shows the minute it showed before (06:00 at first):
+   * every redraw (minute tick, new data, an opened event) and every change
+   * of view or period keep it. It is kept in minutes, so a grid that changes
+   * its hour height keeps the same time at its top.
+   */
+  _keepGridScroll(grid, scale) {
+    const scroller = scale?.scroll ? grid.querySelector?.('.grid-scroll') : null;
+    if (!scroller) return;
+    const want = gridScrollTop(this._gridMinutes ?? GRID_START_MINUTES, scale);
+    scroller.scrollTop = want;
+    // A card that is not laid out yet cannot scroll; try again once it is.
+    if (Math.abs(scroller.scrollTop - want) > 1 && globalThis.requestAnimationFrame) {
+      requestAnimationFrame(() => {
+        if (scroller.isConnected && Math.abs(scroller.scrollTop - want) > 1) scroller.scrollTop = want;
+      });
+    }
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        this._gridMinutes = gridScrollMinutes(scroller.scrollTop, scale);
+      },
+      { passive: true },
+    );
+  }
+
   /** Redraw the view; an event or day that had the keyboard focus keeps it. */
   _replaceView(nodes) {
     const focused = this._root.activeElement;
@@ -6199,7 +6467,10 @@ export class CunningPlanCard extends Base {
     }
     if (this._view !== 'list') {
       this._timeline.className = 'calendar-view';
-      this._replaceView([renderTimeGrid(document, period, events, ctx)]);
+      ctx.grid = gridScale(layout, this._gridWidth(layout));
+      const grid = renderTimeGrid(document, period, events, ctx);
+      this._replaceView([grid]);
+      this._keepGridScroll(grid, ctx.grid);
       return;
     }
     this._timeline.className = 'timeline';
