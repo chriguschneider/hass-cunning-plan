@@ -50,6 +50,14 @@ CONF_STORAGE_KEY = "storage_key"
 CONF_SIDEBAR = "sidebar"
 CONF_SIDEBAR_TITLE = "sidebar_title"
 DEFAULT_SIDEBAR = True
+# Which tab the page opens on; a missing or unknown value is the first.
+CONF_FIRST_TAB = "first_tab"
+FIRST_TABS = ["calendar", "today"]
+# Who may change the page's settings; a missing or unknown value is the first.
+CONF_SETTINGS_ACCESS = "settings_access"
+SETTINGS_ACCESS_ADMIN = "admin"
+SETTINGS_ACCESS_EVERYONE = "everyone"
+SETTINGS_ACCESS = [SETTINGS_ACCESS_ADMIN, SETTINGS_ACCESS_EVERYONE]
 
 ATTR_REVISION = "revision"
 
