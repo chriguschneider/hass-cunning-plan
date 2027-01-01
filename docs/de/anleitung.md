@@ -242,19 +242,27 @@ nichts wird gespeichert.
 - Ab 900 px Kartenbreite ist die Leiste eine Spalte links, mit dem heutigen
   Datum oben und "Termin hinzufügen" unten. Daneben eine Zeile: der gezeigte
   Zeitraum in grosser Schrift, "Zurück", "Heute", "Weiter" und am rechten
-  Rand die Ansichten in Worten (Tag, 3 Tage, Woche, Monat, Liste, in der
-  Reihenfolge von `views`); passen sie nicht, rücken sie in eine zweite Zeile.
+  Rand die Ansichten als Symbole (in der Reihenfolge von `views`); passen
+  sie nicht, rücken sie in eine zweite Zeile.
 - In einer schmaleren Karte stehen in der ersten Zeile der Name des
-  gezeigten Zeitraums, "Zurück", "Heute", "Weiter" und ein rundes **+**, das
-  tut, was "Termin hinzufügen" tut (nur für Personen, die Termine anlegen dürfen; einen
-  Knopf "Termin hinzufügen" unter dem Kalender gibt es dann nicht). Darunter
-  die Bilder (eines antippen schaltet diesen Kalender aus oder ein) und der
-  nächste Termin, dann die Ansichten in Worten, die in einer sehr schmalen
-  Karte seitlich scrollen. Antippen des Namens des gezeigten Zeitraums öffnet
-  den kleinen Monat und die ganze Liste der Schalter, nochmaliges Antippen
-  schliesst sie. Unter 350 px lässt der Name das Jahr weg.
+  gezeigten Zeitraums, "Zurück", "Heute" und "Weiter". Darunter die Bilder
+  (eines antippen schaltet diesen Kalender aus oder ein) und der nächste
+  Termin, dann die Ansichten als Symbole in einer Zeile gleich breiter
+  Knöpfe. Antippen des Namens des gezeigten Zeitraums öffnet den kleinen
+  Monat und die ganze Liste der Schalter, nochmaliges Antippen schliesst
+  sie. Unter 350 px lässt der Name das Jahr weg. Für Personen, die Termine
+  anlegen dürfen, schwebt unten rechts ein **+** mit abgerundeten Ecken und
+  bleibt beim Scrollen sichtbar; es tut, was "Termin hinzufügen" tut, ist
+  versteckt, solange ein Termin, der neue Termin oder ein Dialog offen ist,
+  und die Karte lässt am Ende Platz, damit sich der letzte Termin unter ihm
+  hervorscrollen lässt.
 
-Eine Karte mit einem Kalender oder `panel: off` behält ihre Knopfzeile mit Symbolen.
+Die Ansichten sind in jeder Karte ein Kalenderblatt mit der Zahl der Tage
+(1 bis 7 für Tag, *n* Tage und Woche; ein **M** für Monat, Linien für
+Liste). Jeder Knopf heisst in Worten (Tag, 3 Tage, Woche, Monat, Liste),
+für Screenreader und als Hinweistext. Eine Karte mit einem Kalender oder
+`panel: off` behält ihre Knopfzeile und den Knopf "Termin hinzufügen" unter
+dem Kalender.
 
 Die Breite der Karte entscheidet, nicht die des Bildschirms, und sie folgt
 einer Änderung sofort.

@@ -280,18 +280,24 @@ choice is kept until the page is reloaded, nothing is stored.
 - From a card width of 900 px the panel is a column on the left, with
   today's date on top and "Add event" at the bottom. Beside it one row: the
   shown period in large type, "Previous", "Today", "Next" and at the right
-  edge the views in words (Day, 3 days, Week, Month, List, in the order of
-  `views`); if they do not fit, the views go to a second row.
+  edge the views as icons (in the order of `views`); if they do not fit,
+  the views go to a second row.
 - In a narrower card the first row holds the name of the shown period,
-  "Previous", "Today", "Next" and a round **+** that does what "Add event"
-  does (shown to those who may add events; there is no "Add event" button
-  below the calendar then). Below it the pictures (tap one to switch that
-  calendar off or on) and the next event, then the views in words, which
-  scroll sideways in a very narrow card. Tapping the name of the shown
-  period opens the small month and the full list of switches, tapping it
-  again closes it. Below 350 px the name leaves out the year.
+  "Previous", "Today" and "Next". Below it the pictures (tap one to switch
+  that calendar off or on) and the next event, then the views as icons in
+  one row of equal widths. Tapping the name of the shown period opens the
+  small month and the full list of switches, tapping it again closes it.
+  Below 350 px the name leaves out the year. For those who may add events a
+  round-cornered **+** floats at the bottom right and stays in view while
+  you scroll; it does what "Add event" does, is hidden while an event, the
+  new event or a dialog is open, and the card leaves room at its end so
+  that the last event can be scrolled out from under it.
 
-A card with one calendar or `panel: off` keeps its toolbar with icons.
+The views are drawn as a calendar sheet with the number of days (1 to 7 for
+Day, *n* days and Week; a **M** for Month, lines for List) in every card.
+Each button is named in words (Day, 3 days, Week, Month, List) for screen
+readers and as a tooltip. A card with one calendar or `panel: off` keeps
+its toolbar and its "Add event" button below the calendar.
 
 The width of the card decides, not the screen's, and it follows a change
 at once.
