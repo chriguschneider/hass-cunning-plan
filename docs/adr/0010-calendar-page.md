@@ -170,3 +170,27 @@ symbol.
   the page (#193).
 - **No `config_panel_domain`.** "Configure" of the integration keeps opening
   the options dialog, the way back inside Home Assistant.
+
+## Amendment 2027-01-01: the server keeps the setup (#195)
+
+The guided setup on the page (#193) needs a state that is shared by the
+household, so one goes on on another device, and a way to create several
+calendars and types with one reload. The page does not use them yet. Decided
+by: owner's maintainer (#195).
+
+- **Three option keys** of the config entry: `setup_done` (bool), `setup_step`
+  (1-5, 5 is the summary) and `setup_left_out` (list of the steps 1-4). A
+  missing `setup_done` means done, so existing installations never fall into
+  the first start and need no migration; only the config flow writes
+  `setup_done: false`, into a new entry. The state is never derived from the
+  number of calendars. `cunning_plan/config` reads it as `settings.setup`;
+  unknown stored values fall back to the default. The options dialog keeps
+  the keys.
+- **`cunning_plan/setup/save`** stores them; **`cunning_plan/setup/create`**
+  creates calendars and types in one go, with the checks of `calendar/save`
+  and `type/save`, skips what is already there (a calendar with the same
+  person, or without person with the same name; a type with the same name,
+  case-insensitive) and reloads the entry once, only if something was
+  created. Both are for administrators, also when `settings_access` is
+  `everyone`: the setup decides what the whole household sees. Nothing is
+  deleted.

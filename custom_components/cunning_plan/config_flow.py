@@ -53,6 +53,7 @@ from .const import (
     CONF_PERSON,
     CONF_PRESENCE,
     CONF_REPLACE_CALENDAR,
+    CONF_SETUP_DONE,
     CONF_SIDEBAR,
     CONF_SIDEBAR_TITLE,
     CONF_STORAGE_KEY,
@@ -160,7 +161,10 @@ class CunningPlanConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Confirm the setup. There is nothing to ask at this level."""
         if user_input is not None:
-            return self.async_create_entry(title="Cunning Plan", data={})
+            # Only a new entry starts with the guided setup (#195).
+            return self.async_create_entry(
+                title="Cunning Plan", data={}, options={CONF_SETUP_DONE: False}
+            )
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     @staticmethod

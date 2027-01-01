@@ -64,6 +64,14 @@ SETTINGS_ACCESS_ADMIN = "admin"
 SETTINGS_ACCESS_EVERYONE = "everyone"
 SETTINGS_ACCESS = [SETTINGS_ACCESS_ADMIN, SETTINGS_ACCESS_EVERYONE]
 
+# Where the setup stands, shared by the household (#195, ADR-0010). A missing
+# setup_done means done, so installations from before never see the first start.
+CONF_SETUP_DONE = "setup_done"
+CONF_SETUP_STEP = "setup_step"
+CONF_SETUP_LEFT_OUT = "setup_left_out"
+SETUP_STEPS = 5  # 1-4 are the steps, 5 the summary
+SETUP_LEFT_OUT_STEPS = 4
+
 # Order and looks of all calendars on the page (ADR-0010): an ordered list of
 # {CONF_ID, CONF_SHOWN} and, for foreign calendars, the optional CONF_PERSON,
 # CONF_COLOR, CONF_ICON and CONF_NAME. CONF_ID is the entity registry id, the

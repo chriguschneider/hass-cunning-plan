@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Under the hood
+
+- The server now keeps where the guided setup stands (`setup_done`, `setup_step`, `setup_left_out` in the options; a new installation starts not done, an existing one counts as done) and has two administrator-only commands, `cunning_plan/setup/save` and `cunning_plan/setup/create` (several calendars and types in one go, one reload, what is there is skipped). The page does not use them yet; requires restart.
+
 ### Changed
 
 - The pages behind a tab in Setup (a section, the type editor, the calendar editor) take over the shared way back of the common design: a round arrow button, the title, and at the end the Save button where there is one; frontend only (browser reload).
