@@ -105,6 +105,23 @@ auf einen Blick, von oben nach unten:
   nichts mehr, sagt es, was gerade läuft („Jetzt: Klavier, Alex“), oder was
   morgen ansteht („Morgen: 5 Termine“, „Morgen: nichts geplant“). Kann ein
   Kalender nicht gelesen werden, ist das Feld rot und nennt ihn.
+- **Braucht dich**: direkt unter dem Statusfeld, bei jeder Breite, die Frage
+  „Hat das stattgefunden?“ für Termine, die vorbei sind und die niemand
+  gemeldet hat: geplant, in den letzten 7 Tagen zu Ende gegangen, der neueste
+  zuerst, aus Kalendern, die du ändern darfst (nicht Termine von Typen, die
+  von selbst als erledigt zählen, und nicht untypisierte, fremde,
+  übersprungene oder laufende). Jede Zeile hat das Bild, den Titel und „Heute,
+  12:00 – 13:15“ (oder „Gestern“ oder das Datum). **Hat stattgefunden** beendet
+  den Termin zur gezeigten Endzeit und lässt den geplanten Beginn stehen (ein
+  ganztägiger Termin wird als erledigt markiert); **Übersprungen** überspringt
+  ihn ohne Grund. Ein Termin mehrerer Personen ist eine Zeile, und die Knöpfe
+  gelten für alle, die noch nicht erfasst sind. Ein Tipp auf die Zeile öffnet
+  den Termin im Kalender, wo die Zeit geändert werden kann. Die Zeile
+  verschwindet, wenn Home Assistant geantwortet hat; schlägt der Aufruf fehl,
+  bleibt sie mit der Meldung. Auf dem Telefon sind die Knöpfe zwei runde rechts,
+  ein Kreuz und ein Haken. Die Anzahl der Zeilen steht neben „Braucht dich“ und
+  auf dem Reiter Heute, auch bei einem anderen offenen Reiter. Gibt es keine,
+  wird der Block nicht gezeigt.
 - **Eine Kachel pro Person**: Kalender mit derselben Person teilen sich eine;
   ein Kalender ohne Person bekommt nur an einem Tag mit Termin eine. Sie zeigt
   den Termin von jetzt in der Farbe des Kalenders, gefüllt, sobald er läuft

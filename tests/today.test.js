@@ -9,6 +9,7 @@ import {
   clockText,
   emptyModel,
   isNow,
+  needsCalls,
   renderToday,
   shownCalendars,
   todayModel,
@@ -530,7 +531,8 @@ describe('element', () => {
     element.connectedCallback();
     await vi.advanceTimersByTimeAsync(0);
     const [, path] = callApi.mock.calls.at(-1);
-    expect(path).toContain('start=2027-01-12T23%3A00%3A00.000Z');
+    // Seven days back, for Needs you.
+    expect(path).toContain('start=2027-01-05T23%3A00%3A00.000Z');
     expect(path).toContain('end=2027-01-14T23%3A00%3A00.000Z');
     expect(element.shadow.textContent).toContain('A calendar cannot be read');
     const calls = callApi.mock.calls.length;
@@ -542,5 +544,239 @@ describe('element', () => {
     expect(callApi.mock.calls.length).toBeGreaterThan(calls);
     element.disconnectedCallback();
     expect(TODAY_TAG).toBe('cunning-plan-today');
+  });
+});
+
+// --- Needs you (issue #113) ------------------------------------------------
+
+const CONTROLLED = Object.fromEntries(Object.entries(CALENDARS).map(([id, value]) => [id, { ...value, control: true }]));
+const NEEDS_TYPES = { ...TYPES, sleep: { key: 'sleep', name: 'Sleep', icon: 'mdi:sleep', auto_done: true } };
+
+function needs(events, { calendars = CONTROLLED, ...options } = {}) {
+  return todayModel({
+    entities: [...ENTITIES, 'calendar.holidays'],
+    events,
+    calendars,
+    types: NEEDS_TYPES,
+    hass: hass(options),
+    now: options.now ?? NOW,
+    problems: options.problems,
+  });
+}
+
+function overdue() {
+  return [
+    timed('calendar.sam', 'Library', '2027-01-12T12:00', '2027-01-12T13:15', { event_type: 'library' }),
+    timed('calendar.mia', 'Football', '2027-01-13T12:00', '2027-01-13T13:15', { event_type: 'football' }),
+  ];
+}
+
+describe('Needs you', () => {
+  it('lists events that are over and unreported, newest first', () => {
+    const m = needs(overdue());
+    expect(m.needs.map((row) => [row.title, row.when])).toEqual([
+      ['Football', 'Today, 12:00 – 13:15'],
+      ['Library', 'Yesterday, 12:00 – 13:15'],
+    ]);
+    const older = timed('calendar.sam', 'Choir', '2027-01-09T09:00', '2027-01-09T10:00', { event_type: 'piano' });
+    expect(needs([...overdue(), older]).needs.at(-1).when).toMatch(/^Sat.*Jan.*9.*, 09:00 – 10:00$/);
+  });
+
+  it('leaves out what is older than 7 days, running, later, done, skipped, untyped, foreign or auto_done', () => {
+    const events = [
+      ...overdue(),
+      timed('calendar.sam', 'Old', '2027-01-05T10:00', '2027-01-05T11:00', { event_type: 'library' }),
+      timed('calendar.sam', 'Running', '2027-01-13T12:00', '2027-01-13T13:30', { event_type: 'library', progress: 'running' }),
+      timed('calendar.sam', 'Later', '2027-01-13T15:00', '2027-01-13T16:00', { event_type: 'library' }),
+      timed('calendar.sam', 'Done', '2027-01-12T09:00', '2027-01-12T10:00', { event_type: 'library', progress: 'done' }),
+      timed('calendar.sam', 'Skipped', '2027-01-12T09:00', '2027-01-12T10:00', { event_type: 'library', progress: 'skipped' }),
+      timed('calendar.sam', 'Untyped', '2027-01-12T09:00', '2027-01-12T10:00', { progress: null }),
+      timed('calendar.holidays', 'Foreign', '2027-01-12T09:00', '2027-01-12T10:00', { progress: null }),
+      timed('calendar.sam', 'Night', '2027-01-12T09:00', '2027-01-12T10:00', { event_type: 'sleep' }),
+    ];
+    expect(needs(events).needs.map((row) => row.title)).toEqual(['Football', 'Library']);
+    // Only calendars the user may control.
+    const some = { ...CONTROLLED, 'calendar.mia': { ...CALENDARS['calendar.mia'], control: false } };
+    expect(needs(overdue(), { calendars: some }).needs.map((row) => row.title)).toEqual(['Library']);
+    expect(needs(overdue(), { calendars: CALENDARS }).needs).toEqual([]);
+  });
+
+  it('does not change what the rest of the tab shows', () => {
+    const old = timed('calendar.sam', 'Running', '2027-01-12T12:00', '2027-01-12T13:30', { event_type: 'library', progress: 'running' });
+    const m = needs([old]);
+    expect(tile(m, 'Sam').now).toBe(null);
+    expect(m.status.detail).toBe('Tomorrow: nothing planned');
+  });
+
+  it('is one row for a merged event, with those not recorded yet as targets', () => {
+    const swim = (entity, extra) =>
+      timed(entity, 'Swimming', '2027-01-12T17:00', '2027-01-12T18:00', { event_type: 'swimming', ...extra });
+    const one = needs([swim('calendar.alex_sport'), swim('calendar.sam', { progress: 'done' })]);
+    expect(one.needs).toHaveLength(1);
+    expect(one.needs[0].targets.map((target) => target.entity)).toEqual(['calendar.alex_sport']);
+    expect(needsCalls(one.needs[0], 'skip').map((call) => call.entity)).toEqual(['calendar.alex_sport']);
+    const both = needs([swim('calendar.alex_sport'), swim('calendar.sam')]);
+    expect(both.needs).toHaveLength(1);
+    expect(needsCalls(both.needs[0], 'done').map((call) => call.entity)).toEqual(['calendar.alex_sport', 'calendar.sam']);
+  });
+
+  it('finishes at the shown end, skips without a reason, and marks an all-day event done', () => {
+    const [row] = needs([overdue()[0]]).needs;
+    const uid = row.targets[0].uid;
+    expect(needsCalls(row, 'done')).toEqual([
+      { entity: 'calendar.sam', service: 'finish_event', data: { uid, time: '2027-01-12T12:15:00.000Z' } },
+    ]);
+    expect(needsCalls(row, 'skip')).toEqual([{ entity: 'calendar.sam', service: 'skip_event', data: { uid } }]);
+    const mowing = allDay('calendar.family', 'Mowing', '2027-01-11', '2027-01-12', { event_type: 'library', progress: 'planned' });
+    const [day] = needs([mowing]).needs;
+    expect(day.when).toMatch(/^Mon.*11.*, All day$/);
+    expect(needsCalls(day, 'done')).toEqual([
+      { entity: 'calendar.family', service: 'update_event', data: { uid: mowing.uid, progress: 'done' } },
+    ]);
+    expect(needsCalls(day, 'skip')[0].service).toBe('skip_event');
+  });
+
+  it('acts on this occurrence only', () => {
+    const one = timed('calendar.sam', 'Library', '2027-01-12T12:00', '2027-01-12T13:15', {
+      event_type: 'library',
+      recurrence_id: '20270112T120000',
+    });
+    const [row] = needs([one]).needs;
+    for (const action of ['done', 'skip']) {
+      expect(needsCalls(row, action)[0].data).toMatchObject({ uid: one.uid, recurrence_id: '20270112T120000' });
+    }
+  });
+});
+
+describe('Needs you, drawn', () => {
+  it('stands below the status field and above the tiles', () => {
+    const out = render(needs(overdue()));
+    expect(out.children[0].className).toContain('status');
+    expect(out.children[1].className).toBe('box needs wide');
+    expect(out.children[2].className).toContain('tile');
+    const head = byClass(out.children[1], 'top')[0];
+    expect(head.textContent).toContain('Needs you');
+    expect(byClass(head, 'count')[0].textContent).toBe('2');
+    expect(head.textContent).toContain('Did this happen?');
+    expect(render(needs([])).children.map((node) => node.className)).not.toContain('box needs wide');
+  });
+
+  it('has two labelled buttons wide and two round ones narrow', () => {
+    const wide = render(needs(overdue()));
+    const buttons = byClass(byClass(wide, 'answers')[0], 'button');
+    expect(buttons.map((b) => b.textContent.trim())).toEqual(['Took place', 'Skipped']);
+    expect(buttons[0].className).toContain('main');
+    const narrow = render(needs(overdue()), { narrow: true });
+    const round = byClass(byClass(narrow, 'answers')[0], 'button');
+    expect(round.map((b) => b.attributes['aria-label'])).toEqual(['Skipped', 'Took place']);
+    expect(round.every((b) => b.className.includes('round-only'))).toBe(true);
+    expect(round[1].className).toContain('main');
+    expect(todayText('de', 'needs_title')).toBe('Braucht dich');
+    expect(todayText('de', 'needs_question')).toBe('Hat das stattgefunden?');
+  });
+
+  it('opens a tapped row in Calendar and answers with the button', () => {
+    const open = vi.fn();
+    const answer = vi.fn();
+    const out = render(needs(overdue()), { open, answer });
+    byClass(out, 'open')[1].fire('click');
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ entity: 'calendar.sam', day: '2027-01-12' }));
+    byClass(byClass(out, 'answers')[1], 'button')[1].fire('click');
+    expect(answer).toHaveBeenCalledWith(expect.objectContaining({ title: 'Library' }), 'skip');
+  });
+
+  it('shows the message of a failed call on its row', () => {
+    const events = overdue();
+    const key = needs(events).needs[1].key;
+    const out = render(needs(events, { problems: { [key]: 'Not allowed' } }));
+    expect(byClass(out, 'problem')[0].textContent).toBe('Not allowed');
+    expect(byClass(out, 'problem')[0].attributes.role).toBe('alert');
+  });
+});
+
+describe('Needs you, element', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  async function start(callWS, rawEvents) {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.stubGlobal('document', doc);
+    const base = {
+      ...hass(),
+      callApi: vi.fn(async (method, path) => (path.includes('calendar.sam') ? rawEvents() : [])),
+      callWS,
+    };
+    const element = new CunningPlanToday();
+    element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
+    element.hass = base;
+    element.calendars = ['calendar.sam'];
+    element.connectedCallback();
+    await vi.advanceTimersByTimeAsync(0);
+    return element;
+  }
+
+  const raw = (extra = {}) => ({
+    uid: 'u1',
+    summary: 'Library',
+    event_type: 'library',
+    progress: 'planned',
+    start: { dateTime: '2027-01-12T12:00:00+01:00' },
+    end: { dateTime: '2027-01-12T13:15:00+01:00' },
+    ...extra,
+  });
+
+  it('tells the page the number, and drops the row once the server answered', async () => {
+    let answered = false;
+    const callWS = vi.fn(async (message) => {
+      if (message.type === 'cunning_plan/config') return { types: NEEDS_TYPES, calendars: CONTROLLED };
+      answered = true;
+      return null;
+    });
+    const counts = [];
+    const element = new CunningPlanToday();
+    element.onCount = (count) => counts.push(count);
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.stubGlobal('document', doc);
+    element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
+    element.hass = {
+      ...hass(),
+      callApi: vi.fn(async (method, path) => (path.includes('calendar.sam') ? (answered ? [raw({ progress: 'done' })] : [raw()]) : [])),
+      callWS,
+    };
+    element.calendars = ['calendar.sam'];
+    element.connectedCallback();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(counts).toEqual([1]);
+    expect(element.needsCount).toBe(1);
+    byClass(element.shadow, 'answers')[0].children[0].fire('click');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callWS).toHaveBeenCalledWith({
+      type: 'call_service',
+      domain: 'cunning_plan',
+      service: 'finish_event',
+      service_data: { uid: 'u1', time: '2027-01-12T12:15:00.000Z' },
+      target: { entity_id: 'calendar.sam' },
+    });
+    expect(byClass(element.shadow, 'needs')).toHaveLength(0);
+    expect(counts).toEqual([1, 0]);
+    element.disconnectedCallback();
+  });
+
+  it('keeps the row with the message when the call fails', async () => {
+    const callWS = vi.fn(async (message) => {
+      if (message.type === 'cunning_plan/config') return { types: NEEDS_TYPES, calendars: CONTROLLED };
+      throw new Error('Not allowed');
+    });
+    const element = await start(callWS, () => [raw()]);
+    byClass(element.shadow, 'answers')[0].children[1].fire('click');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(byClass(element.shadow, 'problem')[0].textContent).toBe('Not allowed');
+    expect(byClass(element.shadow, 'need')).toHaveLength(1);
+    expect(element.needsCount).toBe(1);
+    element.disconnectedCallback();
   });
 });

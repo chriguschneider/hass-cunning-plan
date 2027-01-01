@@ -150,6 +150,21 @@ from top to bottom:
   to come it says what runs now ("Now: Piano, Alex") or what tomorrow holds
   ("Tomorrow: 5 events", "Tomorrow: nothing planned"). When a calendar cannot
   be read, the field is red and names it.
+- **Needs you**: directly below the status field, at every width, the
+  question "Did this happen?" for events that are over and that nobody
+  reported: planned, ended in the last 7 days, newest first, of calendars
+  you may change (not events of types that count as done by themselves, nor
+  untyped, foreign, skipped or running ones). Each row has the picture, the
+  title and "Today, 12:00 – 13:15" (or "Yesterday", or the date). **Took
+  place** finishes the event at the shown end and keeps the planned start (an
+  all-day event is marked done); **Skipped** skips it without a reason. An
+  event of several people is one row and the buttons apply to everyone not
+  recorded yet. A tap on the row opens the event in Calendar, where the time
+  can be changed. The row goes when Home Assistant has answered; if the call
+  fails it stays with the message. On a phone the buttons are two round ones
+  at the right, a cross and a check. The number of rows stands beside
+  "Needs you" and on the tab Today, also while another tab is open. Without
+  any the block is not shown.
 - **One tile per person**: calendars with the same person share one; a
   calendar without a person gets one only on a day with an event. It shows
   the event on now in the calendar's color, filled once it runs or was
