@@ -18,13 +18,16 @@ from .const import (
     CONF_AUTO_DONE,
     CONF_COLOR,
     CONF_DAILY_ROUTINE,
+    CONF_DEFAULT_TYPE,
     CONF_FIELDS,
     CONF_ICON,
     CONF_KEY,
     CONF_KIND,
     CONF_NAME,
     CONF_OPTIONS,
+    CONF_PERSON,
     CONF_PRESENCE,
+    CONF_TYPES,
     KIND_CHOICE,
     KIND_TEXT,
 )
@@ -32,6 +35,7 @@ from .model import TYPE_PRESENCE_VALUES
 
 # Error keys, as in strings.json.
 ERROR_FIELD_KEY_CHANGED = "field_key_changed"
+ERROR_DEFAULT_TYPE_NOT_ALLOWED = "default_type_not_allowed"
 
 
 def event_type_data(values: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
@@ -53,6 +57,32 @@ def event_type_data(values: Mapping[str, Any]) -> tuple[dict[str, Any], str | No
     if (presence := values.get(CONF_PRESENCE)) in TYPE_PRESENCE_VALUES:
         data[CONF_PRESENCE] = presence
     data[CONF_FIELDS] = fields
+    return data, None
+
+
+def calendar_data(values: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Subentry data of a calendar, or the error key.
+
+    ``values`` holds the color as ``#rrggbb``; an empty or missing default
+    type, person, color or icon is left out. An empty list of types allows
+    every type, so any default is allowed then.
+    """
+    types = list(dict.fromkeys(values.get(CONF_TYPES) or []))
+    default = values.get(CONF_DEFAULT_TYPE) or None
+    if default and types and default not in types:
+        return {}, ERROR_DEFAULT_TYPE_NOT_ALLOWED
+    data: dict[str, Any] = {
+        CONF_NAME: (values.get(CONF_NAME) or "").strip(),
+        CONF_TYPES: types,
+    }
+    if default:
+        data[CONF_DEFAULT_TYPE] = default
+    if person := values.get(CONF_PERSON):
+        data[CONF_PERSON] = person
+    if color := values.get(CONF_COLOR):
+        data[CONF_COLOR] = color.lower()
+    if icon := values.get(CONF_ICON):
+        data[CONF_ICON] = icon
     return data, None
 
 

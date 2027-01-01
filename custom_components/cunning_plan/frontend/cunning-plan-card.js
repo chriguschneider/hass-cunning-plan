@@ -199,6 +199,8 @@ export const TEXTS = {
     newtype_name: 'Name',
     newtype_icon: 'Icon (for example mdi:flower)',
     newtype_color: 'Color',
+    newtype_symbol: 'Symbol',
+    newtype_allow: 'Also allow it for {name}',
     newtype_create: 'Create type',
     newtype_hint: 'Fields and "counts as done when it is over" are set on the integration page.',
     newtype_waiting: 'Creating the type and reloading the calendars…',
@@ -345,6 +347,8 @@ export const TEXTS = {
     newtype_name: 'Name',
     newtype_icon: 'Symbol (zum Beispiel mdi:flower)',
     newtype_color: 'Farbe',
+    newtype_symbol: 'Symbol',
+    newtype_allow: 'Auch für {name} erlauben',
     newtype_create: 'Terminart erstellen',
     newtype_hint: 'Felder und "gilt als erledigt, wenn er vorbei ist" stellst du auf der Seite der Integration ein.',
     newtype_waiting: 'Die Terminart wird erstellt und die Kalender werden neu geladen…',
@@ -4637,10 +4641,20 @@ export function quickChange(previous, { act, value, key }, ctx) {
       break;
     case 'nt-open':
       quick.note = '';
-      quick.newType = quick.newType ?? { name: '', icon: '', color: '', flowId: null, busy: false, error: '' };
+      quick.newType = quick.newType ?? { name: '', icon: '', color: '', query: '', off: [], busy: false, error: '' };
       break;
     case 'nt-cancel':
       quick.newType = null;
+      break;
+    case 'nt-query':
+      if (quick.newType) quick.newType = { ...quick.newType, query: value ?? '' };
+      break;
+    case 'nt-allow':
+      // `off` lists the calendars whose switch is turned off; all start on.
+      if (quick.newType) {
+        const off = quick.newType.off;
+        quick.newType = { ...quick.newType, off: off.includes(value) ? off.filter((id) => id !== value) : [...off, value] };
+      }
       break;
     case 'nt-name':
     case 'nt-icon':
@@ -4781,38 +4795,50 @@ export function quickResultText(result, total, ctx) {
   return lines.join('\n');
 }
 
-// --- New type from the card (issue #67) ------------------------------------
-// Home Assistant's own subentry flow, which needs an administrator
-// (docs/upstream.md): the card starts it and sends name, icon and color. The
-// integration reloads afterwards, so the card waits until the calendars are
+// --- New type from the card (issues #67, #122) ------------------------------
+// cunning_plan/type/save (ADR-0010) for everyone the settings allow, with the
+// calendars that limit their types named in `allow_in`. The integration
+// reloads afterwards, so the card waits until the type and the calendars are
 // back. Fields and "counts as done" stay on the integration page.
 
-export const TYPE_FLOW_PATH = 'config/config_entries/subentries/flow';
 export const TYPE_WAIT_MS = 15000;
 export const TYPE_POLL_MS = 1000;
 
-/** Whether the "New type" tile is offered: an administrator, and the entry id of cunning_plan/config. */
+/** Whether the "New type" tile is offered: cunning_plan/config says the user may change settings. */
 export function canCreateType(ctx) {
-  return Boolean(ctx.hass?.user?.is_admin && ctx.entryId);
+  return ctx.canEdit === true;
 }
 
 export const NEW_TYPE_COLOR = '#3f51b5';
 
-function hexToRgb(hex) {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '');
-  return match ? match.slice(1).map((part) => parseInt(part, 16)) : null;
+/** The chosen calendars that limit their types: each gets a switch. */
+export function limitedCalendars(quick, ctx) {
+  return quick.chosen.filter((id) => (ctx.calendars?.[id]?.types ?? []).length > 0);
 }
 
-/** The input of the flow's form, or null without a name. A color left alone is not sent. */
-export function typeFlowInput(newType) {
-  const name = clean(newType.name);
+/** The switches of the form: limited calendars, with their names, on unless turned off. */
+export function allowSwitches(quick, ctx) {
+  const off = quick.newType?.off ?? [];
+  return limitedCalendars(quick, ctx).map((entity) => ({
+    entity,
+    name: ctx.looks?.[entity]?.name || calendarName(entity, ctx),
+    on: !off.includes(entity),
+  }));
+}
+
+/** The cunning_plan/type/save message, or null without a name. Symbol and color left alone are not sent. */
+export function typeSaveMessage(quick, ctx) {
+  const newType = quick.newType;
+  const name = clean(newType?.name);
   if (!name) return null;
-  const input = { name };
+  const message = { type: `${DOMAIN}/type/save`, name };
   const icon = clean(newType.icon);
-  if (icon) input.icon = icon;
-  const rgb = newType.color ? hexToRgb(newType.color) : null;
-  if (rgb) input.color = rgb;
-  return input;
+  if (icon) message.icon = icon;
+  if (newType.color) message.color = newType.color;
+  message.allow_in = allowSwitches(quick, ctx)
+    .filter((sw) => sw.on)
+    .map((sw) => sw.entity);
+  return message;
 }
 
 function apiErrorText(error, lang) {
@@ -4820,39 +4846,13 @@ function apiErrorText(error, lang) {
 }
 
 /**
- * Start the flow (unless `flowId` continues one) and send the input. `api` is
- * hass.callApi. Returns `{status: 'created'}`, `{status: 'form', flowId, error}`
- * when the flow refused the input (it stays open for another try) or
- * `{status: 'error', error}`.
- */
-export async function runTypeFlow(api, entryId, input, flowId = null, lang = 'en') {
-  try {
-    let id = flowId;
-    if (!id) {
-      const start = await api('POST', TYPE_FLOW_PATH, { handler: [entryId, 'event_type'] });
-      if (start?.type !== 'form' || !start.flow_id) throw new Error(start?.reason ?? '');
-      id = start.flow_id;
-    }
-    const result = await api('POST', `${TYPE_FLOW_PATH}/${id}`, input);
-    if (result?.type === 'create_entry') return { status: 'created' };
-    if (result?.type === 'form') {
-      const errors = Object.values(result.errors ?? {});
-      return { status: 'form', flowId: id, error: errors.join(', ') || t(lang, 'error_unknown') };
-    }
-    return { status: 'error', error: result?.reason ?? t(lang, 'error_unknown') };
-  } catch (error) {
-    return { status: 'error', error: apiErrorText(error, lang) };
-  }
-}
-
-/**
- * Poll cunning_plan/config (`send`) until a type that is not in `known`
- * shows up and the `calendars` are back, since the reload takes them away for
- * a moment. Returns `{key, setup}`, or null after `timeout` ms.
+ * Poll cunning_plan/config (`send`) until the type `key` shows up and the
+ * `calendars` are back, since the reload takes them away for a moment.
+ * Returns `{key, setup}`, or null after `timeout` ms.
  */
 export async function waitForType(
   send,
-  known,
+  key,
   calendars,
   { timeout = TYPE_WAIT_MS, interval = TYPE_POLL_MS, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), now = () => Date.now() } = {},
 ) {
@@ -4860,8 +4860,7 @@ export async function waitForType(
   for (;;) {
     try {
       const setup = await send({ type: `${DOMAIN}/config` });
-      const key = Object.keys(setup?.types ?? {}).find((name) => !known.has(name));
-      if (key && calendars.every((id) => id in (setup.calendars ?? {}))) return { key, setup };
+      if (key in (setup?.types ?? {}) && calendars.every((id) => id in (setup.calendars ?? {}))) return { key, setup };
     } catch {
       // The reload may cut the command off; ask again.
     }
@@ -4924,7 +4923,12 @@ export function quickModel(quick, ctx) {
     note: quick.note ?? '',
     canCreateType: canCreateType(ctx),
     newType: quick.newType
-      ? { ...quick.newType, color: quick.newType.color || NEW_TYPE_COLOR, colorSet: Boolean(quick.newType.color) }
+      ? {
+          ...quick.newType,
+          color: quick.newType.color || NEW_TYPE_COLOR,
+          colorSet: Boolean(quick.newType.color),
+          allow: allowSwitches(quick, ctx),
+        }
       : null,
     who:
       quick.calendars.length > 1
@@ -5130,8 +5134,38 @@ export function renderQuick(doc, model, ctx) {
         form.appendChild(error);
       }
       form.appendChild(labelled(doc, t(lang, 'newtype_name'), quickInput(doc, 'nt-name', 'text', nt.name, t(lang, 'newtype_name'))));
-      form.appendChild(labelled(doc, t(lang, 'newtype_icon'), quickInput(doc, 'nt-icon', 'text', nt.icon, t(lang, 'newtype_icon'))));
-      form.appendChild(labelled(doc, t(lang, 'newtype_color'), quickInput(doc, 'nt-color', 'color', nt.color, t(lang, 'newtype_color'))));
+      const pickers = ctx.pickers;
+      if (pickers) {
+        // The pickers of #120, loaded when this form opens; callbacks come from the host.
+        const pick = (act) => (value) => ctx.onPick?.(act, value);
+        form.appendChild(
+          labelled(
+            doc,
+            t(lang, 'newtype_symbol'),
+            pickers.renderSymbolPicker(doc, {
+              value: nt.icon,
+              color: nt.colorSet ? nt.color : '',
+              lang,
+              query: nt.query,
+              onChange: pick('nt-icon'),
+              onSearch: pick('nt-query'),
+            }),
+          ),
+        );
+        form.appendChild(
+          labelled(doc, t(lang, 'newtype_color'), pickers.renderColorPicker(doc, { value: nt.colorSet ? nt.color : '', lang, onChange: pick('nt-color') })),
+        );
+      } else {
+        form.appendChild(labelled(doc, t(lang, 'newtype_icon'), quickInput(doc, 'nt-icon', 'text', nt.icon, t(lang, 'newtype_icon'))));
+        form.appendChild(labelled(doc, t(lang, 'newtype_color'), quickInput(doc, 'nt-color', 'color', nt.color, t(lang, 'newtype_color'))));
+      }
+      for (const sw of nt.allow) {
+        const box = quickInput(doc, 'nt-allow', 'checkbox', sw.entity, t(lang, 'newtype_allow', { name: sw.name }), sw.entity);
+        box.setAttribute('role', 'switch');
+        if (sw.on) box.setAttribute('checked', '');
+        box.checked = sw.on;
+        form.appendChild(labelled(doc, t(lang, 'newtype_allow', { name: sw.name }), box));
+      }
       form.appendChild(el(doc, 'div', 'message', t(lang, 'newtype_hint')));
       if (nt.busy) {
         const waiting = el(doc, 'div', 'message', t(lang, 'newtype_waiting'));
@@ -6188,11 +6222,13 @@ export class CunningPlanCard extends Base {
     ]);
     if (seq !== this._seq) return;
     // While our integration reloads, the answer has no settings and lacks
-    // types and calendars: a page keeps what it has and asks again.
+    // types and calendars: a page keeps what it has, also the right to create
+    // a type, and asks again.
     const notReady = Boolean(this._page && !setup.settings);
     if (!notReady || !Object.keys(this._calendars ?? {}).length) {
       this._types = setup.types ?? {};
       this._calendars = setup.calendars ?? {};
+      this._canEdit = setup.settings?.can_edit === true;
       this._entryId = setup.entry_id ?? null;
     }
     this._retryWhenReady(notReady);
@@ -6784,7 +6820,9 @@ export class CunningPlanCard extends Base {
       looks: this._looks ?? {},
       only: this._config?.types ?? [],
       events: this._events ?? [],
-      entryId: this._entryId ?? null,
+      canEdit: this._canEdit === true,
+      pickers: this._pickers ?? null,
+      onPick: (act, value) => this._pick(act, value),
     };
     ctx.offers = takeOverOffers(this._visible ?? [], ctx);
     return ctx;
@@ -6812,60 +6850,81 @@ export class CunningPlanCard extends Base {
     this._render();
   }
 
-  /** Close a flow the user refused or left, so Home Assistant does not keep it open. */
-  _abortTypeFlow(quick) {
-    const flowId = quick?.newType?.flowId;
-    if (!flowId) return;
-    quick.newType.flowId = null;
-    this._hass.callApi('DELETE', `${TYPE_FLOW_PATH}/${flowId}`).catch(() => {});
+  /** Load the symbol and color pickers once, when the form of a new type opens. */
+  async _loadPickers() {
+    if (this._pickers || this._pickersLoading) return;
+    this._pickersLoading = true;
+    try {
+      const pickers = await import('./cunning-plan-symbols.js');
+      const style = document.createElement('style');
+      style.textContent = pickers.SYMBOL_STYLES;
+      this._root?.appendChild(style);
+      this._pickers = pickers;
+    } catch {
+      // Without the pickers the form keeps its plain fields.
+    }
+    this._pickersLoading = false;
+    if (this._quick?.newType) {
+      this._quick.rev += 1;
+      this._render();
+    }
   }
 
-  /** Create the type with the subentry flow, wait for the reload, choose the type. */
+  /** A picker of the new type's form chose something. */
+  _pick(act, value) {
+    const quick = this._quick;
+    if (!quick?.newType) return;
+    this._quick = { ...quickChange(quick, { act, value }, this._quickContext()), rev: quick.rev + 1 };
+    this._render();
+    if (act === 'nt-query') {
+      // The redraw made a new search field; give the caret back.
+      const search = this._root?.querySelector?.('.cp-symbol-search');
+      search?.focus?.();
+      search?.setSelectionRange?.(value.length, value.length);
+    }
+  }
+
+  /** Create the type over cunning_plan/type/save, wait for the reload, choose the type. */
   async _createType() {
     const quick = this._quick;
     const nt = quick?.newType;
-    if (!nt || nt.busy || !this._entryId) return;
+    if (!nt || nt.busy) return;
     const ctx = this._quickContext();
     const show = (changes, extra = {}) => {
       Object.assign(quick, extra, { newType: changes && { ...quick.newType, ...changes }, rev: quick.rev + 1 });
       this._render();
     };
-    const input = typeFlowInput(nt);
-    if (!input) {
+    const message = typeSaveMessage(quick, ctx);
+    if (!message) {
       show({ error: t(ctx.lang, 'error_type_name') });
       return;
     }
-    const known = new Set(Object.keys(this._types ?? {}));
     show({ busy: true, error: '' });
-    const flow = await runTypeFlow(
-      (method, path, body) => this._hass.callApi(method, path, body),
-      this._entryId,
-      input,
-      nt.flowId,
-      ctx.lang,
-    );
-    if (this._quick !== quick) return;
-    if (flow.status !== 'created') {
-      show({
-        busy: false,
-        flowId: flow.flowId ?? null,
-        error: flow.status === 'form' ? flow.error : t(ctx.lang, 'newtype_failed', { error: flow.error }),
-      });
+    let saved;
+    try {
+      saved = await this._hass.callWS(message);
+    } catch (error) {
+      if (this._quick !== quick) return;
+      show({ busy: false, error: t(ctx.lang, 'newtype_failed', { error: apiErrorText(error, ctx.lang) }) });
       return;
     }
-    const found = await waitForType((message) => this._hass.callWS(message), known, quick.calendars.filter((id) => id in (this._calendars ?? {})));
+    if (this._quick !== quick) return;
+    const key = saved?.key;
+    const found = key
+      ? await waitForType((msg) => this._hass.callWS(msg), key, quick.calendars.filter((id) => id in (this._calendars ?? {})))
+      : null;
     if (this._quick !== quick) return;
     if (!found) {
-      show(null, { note: t(ctx.lang, 'newtype_timeout', { name: input.name }) });
+      show(null, { note: t(ctx.lang, 'newtype_timeout', { name: message.name }) });
       return;
     }
     this._types = found.setup.types ?? {};
     this._calendars = found.setup.calendars ?? {};
-    this._entryId = found.setup.entry_id ?? this._entryId;
+    this._canEdit = found.setup.settings?.can_edit === true;
     const after = this._quickContext();
     const blocked = calendarsWithout(quick, found.key, after);
     if (blocked.length) {
-      show(null, { note: t(after.lang, 'newtype_not_allowed', { name: input.name, calendars: blocked.join(', ') }) });
+      show(null, { note: t(after.lang, 'newtype_not_allowed', { name: message.name, calendars: blocked.join(', ') }) });
       return;
     }
     this._quick = { ...quickChange(quick, { act: 'type', value: found.key }, after), newType: null, rev: quick.rev + 1 };
@@ -6874,7 +6933,6 @@ export class CunningPlanCard extends Base {
 
   _closeQuick() {
     if (!this._quick) return;
-    this._abortTypeFlow(this._quick);
     this._quick = null;
     this._quickDrawn = null;
     this._render();
@@ -6904,7 +6962,7 @@ export class CunningPlanCard extends Base {
       this._createType();
       return;
     }
-    if (act === 'nt-cancel') this._abortTypeFlow(quick);
+    if (act === 'nt-open') this._loadPickers();
     const value = control ? node.value : node.getAttribute('data-value');
     const next = quickChange(quick, { act, value, key: node.getAttribute('data-key') }, this._quickContext());
     next.rev = quick.rev + (QUICK_TEXT_ACTS.has(act) ? 0 : 1);

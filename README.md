@@ -133,8 +133,8 @@ planned 21:00 – 07:00 and recorded 21:25 – 06:50 keeps both.
 ### The calendar page
 
 After the installation the sidebar has an item **Calendar** (in each user's
-language, with the symbol of a calendar with a check mark), next to Home
-Assistant's own calendar. It opens the card on a full page, for every user:
+language, with Cunning Plan's own symbol, so it is told apart from the
+standard one), next to Home Assistant's own calendar. It opens the card on a full page, for every user:
 your Cunning Plan calendars first, then every other calendar that is not
 hidden, each by name. Another calendar that is unavailable is left out until
 it is back. It opens on the week, on a phone on the next days, and remembers
@@ -387,13 +387,15 @@ panel beside the calendar, else as a sheet from below.
 - **Who**: the typed calendars you may change; choose one or several. Each
   gets its own event with the same title and times, so they show as one.
 - **What**: a tile per event type that every chosen calendar allows, and the
-  type's fields below it. Administrators also see the tile "New type": name,
-  icon and color create an event type without leaving the card, with Home
-  Assistant's own flow. The card keeps what you entered, waits until the
-  calendars are back after the reload and chooses the new type. If that takes
-  15 seconds, it says the type was created and can be chosen after reloading
-  the page. A calendar that limits its types does not allow the new one; the
-  card says which, the limit stays as it is. Fields and "counts as done when
+  type's fields below it. Everyone who may change the page's settings (administrators, or
+  everyone if the settings say so) also sees the tile "New type": name, symbol
+  and color create an event type without leaving the card. For each chosen
+  calendar that limits its types there is a switch "Also allow it for Alex",
+  on by default. The card keeps what you entered, waits until the calendars
+  are back after the reload and chooses the new type. If that takes 15
+  seconds, it says the type was created and can be chosen after reloading the
+  page. A calendar whose switch you turned off does not allow the new type;
+  the card says which, the limit stays as it is. Fields and "counts as done when
   it is over" are set on the integration page.
 - **When**: the day, the start (− and + move it by 15 minutes, or type a
   time) and the length (30 min, 1 h, 2 h, or an end time). The length starts

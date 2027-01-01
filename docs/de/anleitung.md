@@ -86,8 +86,9 @@ Eine Nacht, geplant 21:00 – 07:00 und erfasst 21:25 – 06:50, behält beides.
 ### Die Kalenderseite
 
 Nach der Installation hat die Seitenleiste einen Eintrag **Kalender** (in der
-Sprache jedes Benutzers, mit dem Symbol eines Kalenders mit Häkchen), neben
-dem Kalender von Home Assistant. Er öffnet die Karte auf einer ganzen Seite,
+Sprache jedes Benutzers, mit dem eigenen Symbol von Cunning Plan, damit er
+sich vom Standardkalender unterscheidet), neben dem Kalender von Home
+Assistant. Er öffnet die Karte auf einer ganzen Seite,
 für alle Benutzer: zuerst deine Cunning-Plan-Kalender, dann alle anderen
 Kalender, die nicht ausgeblendet sind, jeweils nach Namen. Ein anderer
 Kalender, der nicht verfügbar ist, fehlt, bis er wieder da ist. Sie öffnet die
@@ -363,14 +364,17 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   mehrere. Jeder bekommt einen eigenen Termin mit gleichem Titel und gleichen
   Zeiten, darum erscheinen sie als einer.
 - **Was**: eine Kachel pro Terminart, die jeder gewählte Kalender erlaubt, und
-  darunter die Felder der Terminart. Administratoren sehen zusätzlich die
-  Kachel «Neue Terminart»: Name, Symbol und Farbe legen eine Terminart an,
-  ohne die Karte zu verlassen, mit dem eigenen Ablauf von Home Assistant. Die
-  Karte behält, was du eingegeben hast, wartet nach dem Neuladen, bis die
-  Kalender zurück sind, und wählt die neue Terminart. Dauert das 15 Sekunden,
-  sagt sie, dass die Terminart erstellt wurde und nach dem Neuladen der Seite
-  gewählt werden kann. Ein Kalender, der seine Terminarten einschränkt, erlaubt
-  die neue nicht; die Karte nennt ihn, die Einschränkung bleibt. Felder und
+  darunter die Felder der Terminart. Wer die Einstellungen der Seite ändern darf
+  (Administratoren, oder alle, wenn die Einstellungen es so sagen), sieht
+  zusätzlich die Kachel «Neue Terminart»: Name, Symbol und Farbe legen eine
+  Terminart an, ohne die Karte zu verlassen. Für jeden gewählten Kalender, der
+  seine Terminarten einschränkt, gibt es einen Schalter «Auch für Alex
+  erlauben», standardmässig an. Die Karte behält, was du eingegeben hast,
+  wartet nach dem Neuladen, bis die Kalender zurück sind, und wählt die neue
+  Terminart. Dauert das 15 Sekunden, sagt sie, dass die Terminart erstellt
+  wurde und nach dem Neuladen der Seite gewählt werden kann. Bei einem Kalender
+  mit ausgeschaltetem Schalter ist die neue Terminart nicht erlaubt; die Karte
+  nennt ihn, die Einschränkung bleibt. Felder und
   «gilt als erledigt, wenn er vorbei ist» stellst du auf der Seite der
   Integration ein.
 - **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder

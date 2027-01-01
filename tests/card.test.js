@@ -5692,7 +5692,7 @@ describe('calendars a page cannot load (issue #111)', () => {
         callWS: async () =>
           server.early
             ? { types: {}, calendars: {} }
-            : { types: TYPES, calendars: { [ALEX]: { control: true } }, entry_id: 'one', settings: {} },
+            : { types: TYPES, calendars: { [ALEX]: { control: true } }, entry_id: 'one', settings: { can_edit: true } },
         callApi: async (method, path) => {
           const entity = [ALEX, SAM].find((id) => path.includes(id));
           if (server.down.has(entity)) throw new Error('down');
@@ -5733,12 +5733,13 @@ describe('calendars a page cannot load (issue #111)', () => {
       expect(server.down.size).toBe(0);
     });
 
-    it('keeps types, calendars and the right to add while the integration reloads', async () => {
+    it('keeps types, calendars and the rights to add and to create a type while the integration reloads', async () => {
       const { card, server } = await setup();
       server.early = true;
       await card._load();
       expect(card._types).toBe(TYPES);
       expect(card.canAdd).toBe(true);
+      expect(card._quickContext().canEdit).toBe(true);
       expect(card._notReady).toBe(true);
       server.early = false;
       await card._load();

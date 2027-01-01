@@ -7,7 +7,11 @@ from types import MappingProxyType
 from unittest.mock import patch
 
 from homeassistant.components import frontend
-from homeassistant.components.frontend import DATA_PANELS, EVENT_PANELS_UPDATED
+from homeassistant.components.frontend import (
+    DATA_EXTRA_MODULE_URL,
+    DATA_PANELS,
+    EVENT_PANELS_UPDATED,
+)
 from homeassistant.config_entries import (
     ConfigEntryDisabler,
     ConfigEntryState,
@@ -21,6 +25,9 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 )
 
 from custom_components.cunning_plan import (
+    CARD_URL,
+    ICONS_FILENAME,
+    ICONS_URL,
     PANEL_DEFAULT_TITLE,
     PANEL_ELEMENT,
     PANEL_FILENAME,
@@ -74,7 +81,7 @@ async def test_registered_after_setup(
     assert panel is not None
     assert panel.component_name == "custom"
     assert panel.sidebar_title == PANEL_DEFAULT_TITLE == "calendar"
-    assert panel.sidebar_icon == PANEL_ICON == "mdi:calendar-check"
+    assert panel.sidebar_icon == PANEL_ICON == "cunning_plan:cunning_plan"
     assert panel.require_admin is False
     custom = panel.config["_panel_custom"]
     assert custom["name"] == PANEL_ELEMENT == "cunning-plan-panel"
@@ -180,6 +187,84 @@ async def test_gone_after_removing(
     await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
     assert _panel(hass) is None
+
+
+def _our_modules(hass: HomeAssistant) -> list[str]:
+    """Our module URLs that every page of the frontend loads."""
+    return sorted(u for u in hass.data[DATA_EXTRA_MODULE_URL].urls if DOMAIN in u)
+
+
+async def test_icon_set_is_served_and_loaded_with_the_panel(
+    hass: HomeAssistant, hass_client, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    # The card and the symbol; the page itself loads only when it is opened.
+    assert _our_modules(hass) == sorted([CARD_URL, ICONS_URL])
+    assert ICONS_URL.endswith(f"/{ICONS_FILENAME}?v={VERSION}")
+    client = await hass_client()
+    response = await client.get(ICONS_URL)
+    assert response.status == HTTPStatus.OK
+    body = await response.text()
+    assert "export const ICON_SET = 'cunning_plan';" in body
+
+
+async def test_icon_set_stays_once_over_a_reload(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    added: list[str] = []
+    manager = hass.data[DATA_EXTRA_MODULE_URL]
+    original = manager.add
+
+    def _add(url: str) -> None:
+        added.append(url)
+        original(url)
+
+    with patch.object(manager, "add", _add):
+        assert await hass.config_entries.async_reload(config_entry.entry_id)
+        await hass.async_block_till_done()
+    # The panel stays over a reload, and so does its symbol: not added again.
+    assert ICONS_URL in manager.urls
+    assert added == [CARD_URL]
+
+    # Like the panel, a plain unload keeps it.
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _our_modules(hass) == [ICONS_URL]
+
+
+async def test_icon_set_gone_after_disabling_and_removing(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    assert await hass.config_entries.async_set_disabled_by(
+        config_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    assert _our_modules(hass) == []
+
+    assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, None)
+    await hass.async_block_till_done()
+    assert ICONS_URL in _our_modules(hass)
+
+    await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _our_modules(hass) == []
+
+
+async def test_icon_set_follows_the_sidebar_option(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _set_options(hass, config_entry, sidebar=False, sidebar_title="")
+    assert ICONS_URL not in _our_modules(hass)
+    await _set_options(hass, config_entry, sidebar=True, sidebar_title="")
+    assert ICONS_URL in _our_modules(hass)
+
+    # A new name keeps the symbol.
+    await _set_options(hass, config_entry, sidebar=True, sidebar_title=CUSTOM_NAME)
+    assert _panel(hass).sidebar_icon == PANEL_ICON
+    assert _our_modules(hass).count(ICONS_URL) == 1
 
 
 async def test_the_module_file_is_served(
@@ -307,6 +392,18 @@ async def test_another_panel_at_our_address_is_left_alone(
     )
     await _set_options(hass, config_entry, sidebar=False)
     assert _panel(hass).component_name == "iframe"
+
+
+async def test_a_taken_address_loads_no_icon_set(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    frontend.async_register_built_in_panel(
+        hass, "iframe", "Other", frontend_url_path=PANEL_URL_PATH, config={"url": "/x"}
+    )
+    await _setup(hass, config_entry)
+    assert _panel(hass).component_name == "iframe"
+    # Without our entry its symbol has nothing to do.
+    assert _our_modules(hass) == [CARD_URL]
 
 
 async def test_diagnostics_leave_the_name_out(

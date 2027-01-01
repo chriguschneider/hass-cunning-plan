@@ -2,16 +2,15 @@
 // the reload and who sees the tile.
 import { describe, expect, it } from 'vitest';
 import {
-  TYPE_FLOW_PATH,
   TYPE_WAIT_MS,
+  allowSwitches,
   calendarsWithout,
   canCreateType,
   newQuick,
   quickChange,
   quickModel,
   renderQuick,
-  runTypeFlow,
-  typeFlowInput,
+  typeSaveMessage,
   waitForType,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
@@ -51,21 +50,24 @@ const CALS = {
   [SAM]: { name: 'Sam', types: ['sleep'], default_type: null, control: true },
 };
 const base = { lang: 'en', locale: 'en-GB', timeZone: 'UTC', types: TYPES, calendars: CALS, events: [], offers: [] };
-const admin = { ...base, hass: { user: { is_admin: true } }, entryId: 'entry1' };
+const admin = { ...base, canEdit: true };
 const start = '2027-01-12 10:30:00';
 
 const render = (quick, ctx) => walk(renderQuick(fakeDocument(), { ...quickModel(quick, ctx), sheet: false }, ctx));
 const tiles = (ctx) => render(newQuick([ALEX], ctx, start), ctx).filter((n) => n.attributes['data-q'] === 'nt-open');
 
 describe('new type from the quick view', () => {
-  it('shows the tile to administrators with an entry id only', () => {
+  it('shows the tile by the right to change settings, not by role', () => {
     expect(canCreateType(admin)).toBe(true);
     expect(tiles(admin)).toHaveLength(1);
-    const other = { ...admin, hass: { user: { is_admin: false } } };
-    expect(canCreateType(other)).toBe(false);
-    expect(tiles(other)).toHaveLength(0);
-    expect(canCreateType({ ...admin, entryId: null })).toBe(false);
-    expect(tiles({ ...admin, entryId: undefined })).toHaveLength(0);
+    // An administrator without the right, and a non-administrator with it.
+    const denied = { ...admin, canEdit: false, hass: { user: { is_admin: true } } };
+    expect(canCreateType(denied)).toBe(false);
+    expect(tiles(denied)).toHaveLength(0);
+    const everyone = { ...admin, hass: { user: { is_admin: false } } };
+    expect(canCreateType(everyone)).toBe(true);
+    expect(tiles(everyone)).toHaveLength(1);
+    expect(tiles({ ...admin, canEdit: undefined })).toHaveLength(0);
   });
 
   it('opens a form that keeps its input next to the event, and cancels', () => {
@@ -81,42 +83,71 @@ describe('new type from the quick view', () => {
     expect(quickChange(quick, { act: 'nt-cancel' }, admin).newType).toBeNull();
   });
 
-  it('sends name, icon and color to the flow in two calls', async () => {
-    expect(typeFlowInput({ name: '  ', icon: '', color: '' })).toBeNull();
-    const input = typeFlowInput({ name: ' Mowing ', icon: 'mdi:flower', color: '#ff8800' });
-    expect(input).toEqual({ name: 'Mowing', icon: 'mdi:flower', color: [255, 136, 0] });
-    expect(typeFlowInput({ name: 'Mowing', icon: '', color: '' })).toEqual({ name: 'Mowing' });
-    const calls = [];
-    const api = async (method, path, body) => {
-      calls.push([method, path, body]);
-      return path === TYPE_FLOW_PATH ? { type: 'form', flow_id: 'f1' } : { type: 'create_entry' };
+  it('sends name, symbol, color and the calendars to allow in one message', () => {
+    const open = (chosen, act) => {
+      let quick = { ...newQuick([ALEX, SAM], admin, start), chosen };
+      quick = quickChange(quick, { act: 'nt-open' }, admin);
+      return act ? act(quick) : quick;
     };
-    expect(await runTypeFlow(api, 'entry1', input)).toEqual({ status: 'created' });
-    expect(calls).toEqual([
-      ['POST', TYPE_FLOW_PATH, { handler: ['entry1', 'event_type'] }],
-      ['POST', `${TYPE_FLOW_PATH}/f1`, input],
-    ]);
+    const set = (quick, act, value) => quickChange(quick, { act, value }, admin);
+    expect(typeSaveMessage(open([ALEX]), admin)).toBeNull();
+    let quick = set(set(set(open([ALEX, SAM]), 'nt-name', ' Mowing '), 'nt-icon', 'mdi:flower'), 'nt-color', '#ff8800');
+    // Alex has no limit and needs no switch; Sam limits his types.
+    expect(allowSwitches(quick, admin)).toEqual([{ entity: SAM, name: 'Sam', on: true }]);
+    expect(typeSaveMessage(quick, admin)).toEqual({
+      type: 'cunning_plan/type/save',
+      name: 'Mowing',
+      icon: 'mdi:flower',
+      color: '#ff8800',
+      allow_in: [SAM],
+    });
+    quick = set(quick, 'nt-allow', SAM);
+    expect(allowSwitches(quick, admin)[0].on).toBe(false);
+    expect(typeSaveMessage(quick, admin).allow_in).toEqual([]);
+    quick = set(quick, 'nt-allow', SAM);
+    expect(typeSaveMessage(quick, admin).allow_in).toEqual([SAM]);
+    // Nothing is sent for a symbol and color left alone; no switch without a limited calendar.
+    const plain = set(open([ALEX]), 'nt-name', 'Mowing');
+    expect(typeSaveMessage(plain, admin)).toEqual({ type: 'cunning_plan/type/save', name: 'Mowing', allow_in: [] });
+    expect(allowSwitches(plain, admin)).toEqual([]);
   });
 
-  it('reports an error of the flow and keeps the flow open for another try', async () => {
-    const api = async (method, path) =>
-      path === TYPE_FLOW_PATH ? { type: 'form', flow_id: 'f1' } : { type: 'form', errors: { name: 'invalid' } };
-    expect(await runTypeFlow(api, 'entry1', { name: 'x' })).toEqual({ status: 'form', flowId: 'f1', error: 'invalid' });
-    const paths = [];
-    const again = async (method, path) => {
-      paths.push(path);
-      return { type: 'create_entry' };
+  it('draws one switch per limited calendar, on by default', () => {
+    const quick = quickChange({ ...newQuick([ALEX, SAM], admin, start), chosen: [ALEX, SAM] }, { act: 'nt-open' }, admin);
+    const switches = render(quick, admin).filter((n) => n.attributes['data-q'] === 'nt-allow');
+    expect(switches).toHaveLength(1);
+    expect(switches[0].attributes.checked).toBe('');
+    const texts = render(quick, admin).map((n) => n.textContent);
+    expect(texts).toContain('Also allow it for Sam');
+    const off = quickChange(quick, { act: 'nt-allow', value: SAM }, admin);
+    expect(render(off, admin).find((n) => n.attributes['data-q'] === 'nt-allow').attributes.checked).toBeUndefined();
+  });
+
+  it('uses the pickers once they are loaded, and the plain fields before', () => {
+    const quick = quickChange(newQuick([ALEX], admin, start), { act: 'nt-open' }, admin);
+    expect(render(quick, admin).some((n) => n.attributes['data-q'] === 'nt-icon')).toBe(true);
+    const picked = [];
+    const pickers = {
+      renderSymbolPicker: (doc, options) => {
+        picked.push(['symbol', options.value]);
+        return doc.createElement('div');
+      },
+      renderColorPicker: (doc, options) => {
+        picked.push(['color', options.value]);
+        return doc.createElement('div');
+      },
     };
-    await runTypeFlow(again, 'entry1', { name: 'x' }, 'f1');
-    expect(paths).toEqual([`${TYPE_FLOW_PATH}/f1`]);
-    const refused = async () => {
-      throw { body: { message: 'Unauthorized' } };
-    };
-    expect(await runTypeFlow(refused, 'entry1', { name: 'x' })).toEqual({ status: 'error', error: 'Unauthorized' });
+    const ctx = { ...admin, pickers };
+    const nodes = render(quick, ctx);
+    expect(nodes.some((n) => n.attributes['data-q'] === 'nt-icon')).toBe(false);
+    expect(picked).toEqual([
+      ['symbol', ''],
+      ['color', ''],
+    ]);
+    expect(quickChange(quick, { act: 'nt-query', value: 'flo' }, admin).newType.query).toBe('flo');
   });
 
   it('waits for the new type and the calendars, and gives up after the timeout', async () => {
-    const known = new Set(['sleep']);
     const answers = [
       { types: {}, calendars: {} },
       null,
@@ -130,13 +161,13 @@ describe('new type from the quick view', () => {
       if (!answer) throw new Error('reloading');
       return answer;
     };
-    const found = await waitForType(send, known, [ALEX, SAM], clock);
+    const found = await waitForType(send, 'mowing', [ALEX, SAM], clock);
     expect(found.key).toBe('mowing');
     expect(time).toBe(3000);
 
     time = 0;
     const never = async () => ({ types: { sleep: {} }, calendars: {} });
-    expect(await waitForType(never, known, [ALEX], clock)).toBeNull();
+    expect(await waitForType(never, 'mowing', [ALEX], clock)).toBeNull();
     expect(time).toBeGreaterThanOrEqual(TYPE_WAIT_MS - 1000);
     expect(time).toBeLessThanOrEqual(TYPE_WAIT_MS);
   });

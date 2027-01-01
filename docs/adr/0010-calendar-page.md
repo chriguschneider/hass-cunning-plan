@@ -111,3 +111,32 @@ by: owner.
 - **Symbol in the sidebar:** `mdi:calendar-check` until an own icon set is
   proven on a test instance. Then `docs/icons/sidebar/cunning-plan.svg` of
   repo-standard, always the same and without a number.
+
+## Amendment 2027-01-01: the own symbol in the sidebar (#139)
+
+The symbol of the amendment above is switched on, done the same way as Lares
+(chriguschneider/hass-lares PR 44). Decided by: owner (#139).
+
+- **An icon set of its own**, `window.customIcons['cunning_plan']`, in
+  `frontend/cunning-plan-icons.js`; `sidebar_icon` is
+  `cunning_plan:cunning_plan`. One path, no `secondaryPath`, the default
+  viewBox; the path is `docs/icons/sidebar/cunning-plan.svg` of repo-standard,
+  compared with a fixture by `tests/icons.test.js`.
+- **The second module on every page.** The sidebar is drawn on every page of
+  the frontend before any panel module loads, so the set comes with
+  `frontend.add_extra_js_url`, like the card. It only defines the set and
+  imports nothing; the page itself still loads only when it is opened.
+- **Comes and goes with the panel**, not with the entry: added just before
+  the panel and kept over a reload, as the panel is; removed when the panel
+  is removed (option off, entry disabled or removed) and never added when
+  another panel has the address.
+- **When it comes too late**, the entry is drawn empty already and Home
+  Assistant does not ask again. Right after defining the set, once, the
+  module looks for the `ha-icon` of `#sidebar-panel-cunning_plan` through the
+  shadow roots of `home-assistant`, `home-assistant-main` and `ha-sidebar`,
+  sets a stock symbol, waits for `updateComplete` and sets the name back.
+  Every step is optional; no timer, no observer, no other change of the
+  sidebar.
+- **To be checked on a test instance** (cold start, a slow phone, light and
+  dark at 24 px). If the symbol stays empty, this amendment is taken back and
+  `mdi:calendar-check` returns.
