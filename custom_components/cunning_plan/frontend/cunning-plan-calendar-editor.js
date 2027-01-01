@@ -523,7 +523,7 @@ function renderEditor(doc, model, h) {
   if (busy) root.setAttribute('aria-busy', 'true');
   const saveButton = () =>
     textButton(doc, calendarText(lang, editor.isNew ? 'create' : 'save'), 'button main', 'save', () => h.save?.(), { disabled: off });
-  const head = el(doc, 'div', narrow ? 'top editor-head' : 'editor-title');
+  const head = el(doc, 'div', narrow ? 'way-back' : 'editor-title');
   if (narrow) {
     head.append(iconButton(doc, calendarText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()), el(doc, 'h2', 'cut', editor.heading));
     if (editor.editable) head.append(saveButton());

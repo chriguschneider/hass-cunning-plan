@@ -634,7 +634,7 @@ function renderEditor(doc, model, h) {
   const saveButton = () => textButton(doc, editorText(lang, 'save'), 'button main', 'save', () => h.save?.(), { disabled: busy });
   const preview = badge(doc, draft.icon, draft.color || null);
   if (narrow) {
-    const head = el(doc, 'div', 'top editor-head');
+    const head = el(doc, 'div', 'way-back');
     head.append(
       iconButton(doc, editorText(lang, 'back'), 'mdi:arrow-left', 'back', () => h.cancel?.()),
       el(doc, 'h2', 'cut', editor.heading),
@@ -805,8 +805,6 @@ export const TYPES_STYLE = `
   .narrow-editor { gap: 12px; width: 100%; max-width: 640px; justify-self: center; margin-inline: auto; }
   .narrow-editor .types-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .narrow-editor .types-body > .form > .box { display: grid; gap: var(--s2); }
-  .editor-head > h2 { flex: 1; min-width: 0; }
-  .top > .button.round-only:first-child { flex: none; }
   .editor-title { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
   .editor-title > h3 { margin: 0; flex: 1; }
   .label { font-size: 13px; color: var(--secondary-text-color); margin-bottom: var(--s2); }
@@ -829,7 +827,7 @@ export const TYPES_STYLE = `
   .button.outlined { background: none; border: 1px solid var(--accent-text); color: var(--accent-text); font-weight: 600; }
   .row.chosen { background: var(--accent-soft, var(--soft)); border-radius: var(--part); padding-inline: var(--s2); }
   .types-list > .row { text-align: left; }
-  .types .cut, .editor-head .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .types .cut, .way-back .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .types .text > .cut { display: block; }
   .types .text { min-width: 0; }
   .round.ring { width: 32px; height: 32px; background: var(--card-background-color); border: 2px solid var(--divider-color); box-sizing: border-box; overflow: hidden; }

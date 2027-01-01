@@ -953,8 +953,14 @@ describe('page colors', () => {
 // The common design (issue #159). A newer one is copied whole, with its commit
 // and its hash here.
 describe('design.css', () => {
-  const COMMIT = 'a73b3e5';
-  const SHA256 = '8c6105cd092737f778fb2afd94ffd628123c0f96afb51faff1c147b2ebc8fa3a';
+  const COMMIT = '799b4f9';
+  const SHA256 = '178b3d998af473f4a9864ea29bc4d753dde7c2611d71f9a1bc7a4eb4463aca76';
+
+  it('has the way back, the steps, the ways, a setting and a select', () => {
+    for (const part of ['.way-back {', '.steps {', '.ways {', '.setting {', '.select {']) {
+      expect(DESIGN).toContain(part);
+    }
+  });
 
   it('is the whole file of repo-standard, unchanged, with its commit', () => {
     expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(SHA256);

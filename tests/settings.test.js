@@ -313,7 +313,7 @@ describe('drawing', () => {
     expect(open).toHaveBeenCalledWith('page');
 
     const section = draw(config(), { narrow: true, section: 'routine' }, { open, back });
-    expect(section.children.map((node) => node.className)).toEqual(['back wide', 'box wide in-section']);
+    expect(section.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide in-section']);
     const button = byClass(section, 'round-only')[0];
     expect(button.attributes['aria-label']).toBe('Back');
     expect(section.children[0].textContent).toContain('Daily routine');
@@ -513,7 +513,7 @@ describe('element', () => {
     element.narrow = true;
     element.route = { prefix: '/cunning_plan', path: '/setup/page' };
     expect(element.section).toBe('page');
-    expect(content(element).children[0].className).toBe('back wide');
+    expect(content(element).children[0].className).toBe('way-back wide');
     element.route = { prefix: '/cunning_plan', path: '/setup' };
     expect(content(element).children[0].className).toBe('box rows wide');
   });
@@ -572,7 +572,8 @@ describe('the list of event types', () => {
     expect(byClass(wide, 'types-layout')[0].children.map((n) => n.className)).toEqual(['types-list', 'types-editor']);
     const narrow = renderTypes(doc, typesModel({ config: typesConfig(), lang: 'en', narrow: true, editor }), {});
     expect(byClass(narrow, 'types-list')).toHaveLength(0);
-    const head = byClass(narrow, 'top')[0];
+    const head = byClass(narrow, 'way-back')[0];
+    expect(head.children.map((n) => n.tagName.toLowerCase())).toEqual(['button', 'h2', 'button']);
     expect(head.textContent).toContain('Edit Sport');
     expect(head.textContent).toContain('Save');
     expect(byClass(narrow, 'box').length).toBeGreaterThan(3);
