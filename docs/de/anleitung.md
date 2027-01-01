@@ -203,6 +203,23 @@ unten rechts und die Terminart als Symbol vor dem Titel; seine Beschriftung
 nennt die Personen. Die Tagesansicht ist eine Fläche wie ein Tag der Woche,
 überlappende Termine nebeneinander.
 
+**Geplant ist eine Umrandung, geschehen ist gefüllt.** In jeder Ansicht,
+auch mit einem Kalender, ist ein Termin eine Umrandung, bis er stattfindet:
+ein 2 px breiter Rand in seiner Farbe um eine blasse Tönung davon, mit der
+Textfarbe des Themes (mit mehreren Personen dieselben Bänder). Er füllt
+sich, sobald er läuft oder als erledigt erfasst ist; eine Terminart, die
+nach dem Ende als erledigt gilt, füllt sich zum Ende. Ein Termin, den
+niemand meldet (fremder Kalender, Termin ohne Art), ist bis zu seinem Ende
+eine Umrandung und danach gefüllt. Ein vorbeigegangener, nie gemeldeter
+Termin und ein übersprungener bleiben Umrandungen, der übersprungene
+verblasst und durchgestrichen. Ein zusammengeführter Termin ist gefüllt,
+wenn jedes nicht übersprungene Mitglied gefüllt ist; durchgestrichen ist er
+nur, wenn alle übersprungen sind, und eine einzelne übersprungene Person
+erscheint als verblasstes Bild. Beschriftung und Titel jedes Blocks nennen
+den Zustand ebenfalls, die Form ist nie der einzige Hinweis. Liste, Zeilen
+und Balken des Monats und der Termin, der in der Leiste gerade läuft,
+folgen derselben Regel; die kleinen Symbole des Tagesablaufs nicht.
+
 **Leiste.** Mit mehreren Kalendern (oder `panel: auto`) hat die Karte eine
 Leiste. Sie zeigt den Termin, der gerade läuft oder als Nächstes kommt, auch
 über den gezeigten Zeitraum hinaus (bis 7 Tage voraus; ganztägige,

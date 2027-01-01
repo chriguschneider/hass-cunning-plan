@@ -52,6 +52,7 @@ export const MONTH_MAX_LINES = 3;
 export const TEXTS = {
   en: {
     planned: 'Planned',
+    happened: 'Happened',
     running: 'Running',
     overrun: 'Running past its end',
     done: 'Done',
@@ -193,6 +194,7 @@ export const TEXTS = {
   },
   de: {
     planned: 'Geplant',
+    happened: 'Stattgefunden',
     running: 'Läuft',
     overrun: 'Läuft über das Ende hinaus',
     done: 'Erledigt',
@@ -1260,18 +1262,55 @@ export function dayTitle(day, isToday, ctx) {
   return isToday ? `${t(ctx.lang, 'today')} · ${text}` : text;
 }
 
+// Planned is an outline, happened is filled (ADR-0009, amendment of
+// 2026-12-31). Only these states have taken place.
+const FILLED_STATES = new Set(['running', 'overrun', 'done']);
+
+/**
+ * Whether one event is drawn filled: it has started or been recorded, or
+ * (foreign and untyped events, which nobody reports) it is over.
+ */
+export function isFilled(event, now, typeDef) {
+  const state = progressState(event, now, typeDef);
+  return state ? FILLED_STATES.has(state) : event.end <= now;
+}
+
 /** Everything one row shows, as plain data. */
 export function eventView(event, ctx) {
+  const members = membersOf(event);
+  const memberInfo = members.map((member) => {
+    const def = typeInfo(member, ctx.types).def;
+    return { member, state: progressState(member, ctx.now, def), filled: isFilled(member, ctx.now, def) };
+  });
+  const active = memberInfo.filter((info) => info.state !== 'skipped');
+  // Filled when every member that is not skipped is filled; struck through
+  // only when all are skipped.
+  const filled = active.length > 0 && active.every((info) => info.filled);
   const type = typeInfo(event, ctx.types);
-  const state = progressState(event, ctx.now, type.def);
+  let state = progressState(event, ctx.now, type.def);
+  // A skipped lead does not make a block of others look skipped.
+  if (state === 'skipped' && active.length) state = active[0].state;
+  const reason = state === 'skipped' ? event.reason : null;
   let stateText = state ? t(ctx.lang, state) : '';
-  if (state === 'skipped' && event.reason) {
-    stateText = t(ctx.lang, 'skipped_reason', { reason: event.reason });
+  if (state === 'skipped' && reason) {
+    stateText = t(ctx.lang, 'skipped_reason', { reason });
   }
-  const looks = membersOf(event)
+  // Not by shape alone: events without progress still say planned or happened.
+  if (!stateText) stateText = t(ctx.lang, filled ? 'happened' : 'planned');
+  const skippedAmong = active.length > 0 && active.length < memberInfo.length;
+  const looks = members
     .map((member) => ctx.looks?.[member.entity])
     .filter((look, i, all) => look && all.indexOf(look) === i);
-  const people = ctx.showCalendar ? looks.map(({ name, picture, initial, icon }) => ({ name, picture, initial, icon })) : [];
+  const people = ctx.showCalendar
+    ? looks.map((look) => {
+        const person = { name: look.name, picture: look.picture, initial: look.initial, icon: look.icon };
+        // One skipped member of a merged event shows as a faded picture.
+        if (skippedAmong && memberInfo.filter((i) => ctx.looks?.[i.member.entity] === look).every((i) => i.state === 'skipped')) {
+          person.skipped = true;
+        }
+        return person;
+      })
+    : [];
   // Who it belongs to, for the label: the people, else the calendar's name.
   let who = '';
   if (ctx.showCalendar) {
@@ -1298,6 +1337,7 @@ export function eventView(event, ctx) {
     people,
     who,
     state,
+    filled,
     stateText,
     stateIcon: state ? PROGRESS_ICONS[state] : null,
     detail: rowDetail(event, fieldEntries(event, type.def, ctx.hass)),
@@ -1338,16 +1378,9 @@ export function renderEvent(doc, view) {
   }
 
   const badge = el(doc, 'span', 'type-badge');
-  const bands = view.bands?.length > 1 ? view.bands : null;
-  if (bands) {
-    badge.style.backgroundImage = bandBackground(bands);
-    const text = bandText(bands);
-    badge.style.color = text.color;
-    if (text.halo) badge.setAttribute('data-halo', '');
-  } else if (view.color) {
-    badge.style.backgroundColor = view.color;
-    badge.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
-  }
+  // A filled badge without a color keeps the stylesheet's neutral one.
+  if (view.color || view.bands?.length > 1 || !view.filled) paint(badge, view);
+  else badge.setAttribute('data-fill', 'filled');
   if (view.typeName) badge.setAttribute('title', view.typeName);
   const icon = el(doc, 'ha-icon', 'type-icon');
   icon.setAttribute('icon', view.icon);
@@ -1505,6 +1538,7 @@ export function renderPeople(doc, people) {
   for (const person of people) {
     const node = avatar(doc, person);
     node.setAttribute('title', person.name);
+    if (person.skipped) node.setAttribute('data-skipped', '');
     box.appendChild(node);
   }
   return box;
@@ -1601,14 +1635,7 @@ function markEvent(node, view) {
 export function renderBlock(doc, view, className = 'block') {
   const node = el(doc, 'div', className);
   markEvent(node, view);
-  node.style.backgroundColor = view.color || 'var(--primary-color)';
-  node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
-  if (view.bands?.length > 1) {
-    node.style.backgroundImage = bandBackground(view.bands);
-    const text = bandText(view.bands);
-    node.style.color = text.color;
-    if (text.halo) node.setAttribute('data-halo', '');
-  }
+  paint(node, view);
   if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
     const state = el(doc, 'ha-icon', 'block-state');
     state.setAttribute('icon', view.stateIcon);
@@ -1708,13 +1735,39 @@ export function renderTimeGrid(doc, period, events, ctx) {
   return grid;
 }
 
-/** The event's color on a node: plain, or bands with several people. */
+const OUTLINE_TINT = '14%';
+
+const solidLayer = (color) => `linear-gradient(${color}, ${color})`;
+
+/**
+ * An outline: a border in the event's color (bands with several people)
+ * around a tint of it on the card's background. CSS gives the border and the
+ * clipping (`[data-fill="outline"]`); here are the two background layers.
+ */
+export function outlineBackground(colors) {
+  const tints = colors.map((color) => `color-mix(in srgb, ${color} ${OUTLINE_TINT}, var(--card-background-color, #fff))`);
+  const layer = (list) => (list.length > 1 ? bandBackground(list) : solidLayer(list[0]));
+  return `${layer(tints)}, ${layer(colors)}`;
+}
+
+/**
+ * The event's color on a node (ADR-0009 amendment): filled once it has
+ * happened, else an outline with the theme's text color. `data-fill` names
+ * which, for the stylesheet and for tests.
+ */
 function paint(node, view) {
-  node.style.backgroundColor = view.color || 'var(--primary-color)';
+  const bands = view.bands?.length > 1 ? view.bands : null;
+  const color = view.color || 'var(--primary-color)';
+  node.setAttribute('data-fill', view.filled ? 'filled' : 'outline');
+  if (!view.filled) {
+    node.style.backgroundImage = outlineBackground(bands ?? [color]);
+    return;
+  }
+  node.style.backgroundColor = color;
   node.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
-  if (view.bands?.length > 1) {
-    node.style.backgroundImage = bandBackground(view.bands);
-    const text = bandText(view.bands);
+  if (bands) {
+    node.style.backgroundImage = bandBackground(bands);
+    const text = bandText(bands);
     node.style.color = text.color;
     if (text.halo) node.setAttribute('data-halo', '');
   }
@@ -2099,6 +2152,11 @@ function renderNext(doc, next, ctx, compact) {
   if (!next) return box;
   const view = eventView(next.event, ctx);
   if (view.color) box.style.setProperty?.('--next-color', view.color);
+  // An outline until it runs.
+  if (next.running && !compact) {
+    box.setAttribute('data-running', '');
+    box.style.color = textColorOn(view.color) || 'var(--text-primary-color, #fff)';
+  }
   const title = el(doc, 'div', 'next-title');
   const icon = el(doc, 'ha-icon', 'next-icon');
   icon.setAttribute('icon', view.icon);
@@ -4600,7 +4658,18 @@ export const STYLES = `
   [data-progress="skipped"] .block-title, [data-progress="skipped"] .line-title { text-decoration: line-through; }
   .block[data-progress="running"], .chip[data-progress="running"] { box-shadow: inset 3px 0 0 currentColor; }
   .block[data-progress="overrun"], .chip[data-progress="overrun"] { outline: 2px dashed var(--warning-color); outline-offset: -2px; }
-  .block[data-progress="not_recorded"], .chip[data-progress="not_recorded"] { opacity: 0.75; border: 1px dashed currentColor; }
+  /* Planned is an outline (2 px border in the event's color around a tint of
+     it), happened is filled. The two background layers are set inline; the
+     border shows the bands layer, the padding box the tint. */
+  .block[data-fill="outline"], .chip[data-fill="outline"], .month-event[data-fill="outline"],
+  .month-span[data-fill="outline"], .type-badge[data-fill="outline"] {
+    box-sizing: border-box; border: 2px solid transparent; background-origin: border-box;
+    background-clip: padding-box, border-box; color: var(--primary-text-color); }
+  .type-badge[data-fill="outline"] { text-shadow: none; }
+  .avatar[data-skipped] { opacity: 0.4; filter: grayscale(1); }
+  @container (max-width: 420px) {
+    .month-event[data-fill="outline"], .month-span[data-fill="outline"] { border-width: 1px; }
+  }
   .now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--error-color, #db4437);
     pointer-events: none; z-index: 1; }
 
@@ -4674,6 +4743,8 @@ export const STYLES = `
   .panel [aria-pressed="false"] .avatar { opacity: 0.4; filter: grayscale(1); }
   .next { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .next:not(.compact) { border: 2px solid var(--next-color, var(--primary-color)); border-radius: 8px; padding: 8px; }
+  .next[data-running]:not(.compact) { background: var(--next-color, var(--primary-color)); }
+  .next[data-running] .next-when, .next[data-running] .next-time, .next[data-running] .next-title { color: inherit; }
   .next.compact { flex: 1 1 0; align-items: flex-end; text-align: right; font-size: 0.875em; }
   .next-when, .next-time { color: var(--secondary-text-color); font-size: 0.875em; }
   .next-when, .next-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4844,6 +4915,7 @@ export const STYLES = `
     border-radius: var(--cp-block-radius); }
   :host(.look-bubble) .layout.wide .panel-host { border-right: none; }
   :host(.look-bubble) .next:not(.compact) { border-radius: var(--cp-radius); background: var(--cp-pill); }
+  :host(.look-bubble) .next[data-running]:not(.compact) { background: var(--next-color, var(--primary-color)); }
   :host(.look-bubble) .calendar-switches { border-top: none; }
   :host(.look-bubble) .panel .calendar-switch { padding: 0 12px; border-radius: var(--cp-pill-radius);
     background: var(--cp-pill); }
