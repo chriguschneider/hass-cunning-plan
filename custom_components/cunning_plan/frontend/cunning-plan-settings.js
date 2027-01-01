@@ -28,6 +28,25 @@ const {
   typesSectionSummary,
   validateDraft,
 } = editorLib;
+const calendarLib = await import(besideUrl(import.meta.url, 'cunning-plan-calendar-editor.js'));
+const {
+  CALENDARS_STYLE,
+  allCalendars,
+  applyCalendarsResult,
+  calendarMatches,
+  calendarSaveMessage,
+  calendarServerErrors,
+  calendarText,
+  calendarsKey,
+  calendarsMessage,
+  calendarsModel,
+  calendarsSectionSummary,
+  draftFromCalendar,
+  isCalendarDirty,
+  newCalendarDraft,
+  renderCalendars,
+  validateCalendarDraft,
+} = calendarLib;
 
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
@@ -46,6 +65,7 @@ function besideUrl(moduleUrl, filename) {
 export const SETTINGS_TEXTS = {
   en: {
     types_name: 'Event types',
+    calendars_name: 'Calendars and people',
     routine_name: 'Daily routine',
     routine_text: 'These repeat nearly every day. Month and list sum them up in one line.',
     routine_none: 'No event types yet',
@@ -70,6 +90,7 @@ export const SETTINGS_TEXTS = {
   },
   de: {
     types_name: 'Terminarten',
+    calendars_name: 'Kalender und Personen',
     routine_name: 'Alltag',
     routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen.',
     routine_none: 'Noch keine Typen',
@@ -102,6 +123,7 @@ export function settingsText(lang, key, vars = {}) {
 /** The sections of Setup, in order; `key` is also the last part of their address. */
 export const SECTIONS = Object.freeze([
   { key: 'types', icon: 'mdi:shape' },
+  { key: 'calendars', icon: 'mdi:calendar-account' },
   { key: 'routine', icon: 'mdi:repeat' },
   { key: 'page', icon: 'mdi:page-layout-header' },
 ]);
@@ -134,6 +156,7 @@ export function routineRows(config, pending = {}) {
 /** The one gray line of a section in the narrow list. */
 export function sectionSummary(key, config, lang) {
   if (key === 'types') return typesSectionSummary(config, lang);
+  if (key === 'calendars') return calendarsSectionSummary(config, lang);
   if (key === 'routine') {
     const rows = routineRows(config);
     if (!rows.length) return settingsText(lang, 'routine_none');
@@ -187,11 +210,12 @@ export async function waitForConfig(
  * cunning_plan/config; `draft` the text typed in the name field; `section`
  * the open section of the narrow list; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null }) {
+export function settingsModel({ config, hass, narrow = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, editor = null, calendarEditor = null, calendarNote = null }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   return {
     types: typesModel({ config, lang, narrow, editor }),
+    calendars: calendarsModel({ config, hass, lang, narrow, editor: calendarEditor, note: calendarNote }),
     lang,
     narrow: Boolean(narrow),
     section: narrow ? section : null,
@@ -211,9 +235,9 @@ export function settingsModel({ config, hass, narrow = false, section = null, pe
 
 /** Everything of a model that is drawn except the typed text, as one comparable text. */
 export function drawnKey(model) {
-  const { page, types, ...rest } = model;
+  const { page, types, calendars, ...rest } = model;
   const { title, ...shown } = page;
-  return JSON.stringify([rest, shown, typesKey(types)]);
+  return JSON.stringify([rest, shown, typesKey(types), calendarsKey(calendars)]);
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -370,6 +394,7 @@ function renderPage(doc, model, { pick, title, integration }) {
 
 function renderSection(doc, model, key, handlers) {
   if (key === 'types') return renderTypes(doc, model.types, handlers.types ?? {});
+  if (key === 'calendars') return renderCalendars(doc, model.calendars, handlers.calendars ?? {});
   return key === 'routine' ? renderRoutine(doc, model, handlers) : renderPage(doc, model, handlers);
 }
 
@@ -411,6 +436,10 @@ export function renderSettings(doc, model, handlers = {}) {
     root.append(renderSection(doc, model, 'types', handlers));
     return root;
   }
+  if (model.section === 'calendars' && model.calendars.editor) {
+    root.append(renderSection(doc, model, 'calendars', handlers));
+    return root;
+  }
   const current = model.sections.find((item) => item.key === model.section);
   const head = el(doc, 'div', 'back wide');
   const back = el(doc, 'button', 'button round-only');
@@ -422,7 +451,7 @@ export function renderSettings(doc, model, handlers = {}) {
   head.append(back, el(doc, 'h2', null, current?.name ?? ''));
   root.append(head);
   const node = renderSection(doc, model, model.section, handlers);
-  if (model.section !== 'types') node.className = 'box wide';
+  if (model.section !== 'types' && model.section !== 'calendars') node.className = 'box wide';
   root.append(node);
   return root;
 }
@@ -461,6 +490,8 @@ export class CunningPlanSettings extends Base {
     this._waiting = false;
     // The open type editor: { key, draft, original, errors, open, query, ask, waiting, note }.
     this._editor = null;
+    // The open calendar editor: { draft, original, errors, query, waiting, note }.
+    this._calEditor = null;
     this._leaving = null;
     // Set by the page: told of a change (with the fresh config if there is one),
     // of a refusal because the right is gone, and asked to move or follow a link.
@@ -493,6 +524,7 @@ export class CunningPlanSettings extends Base {
   set config(value) {
     this._config = value;
     this._syncEditor();
+    this._syncCalendarEditor();
     this._render();
   }
 
@@ -512,6 +544,7 @@ export class CunningPlanSettings extends Base {
     this._section = key;
     // Leaving the section with the browser's Back cannot ask; an open editor goes with it.
     if (key !== 'types' && this._narrow && !this._editor?.waiting) this._editor = null;
+    if (key !== 'calendars' && this._narrow && !this._calEditor?.waiting) this._calEditor = null;
     this._render();
   }
 
@@ -523,7 +556,7 @@ export class CunningPlanSettings extends Base {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE;
+      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE;
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
@@ -643,6 +676,8 @@ export class CunningPlanSettings extends Base {
       notes: this._notes,
       waiting: this._waiting,
       editor: this._editor,
+      calendarEditor: this._calEditor,
+      calendarNote: this._notes.calendars ?? null,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
     const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
@@ -670,6 +705,7 @@ export class CunningPlanSettings extends Base {
           save: (text) => this._saveTitle(text),
         },
         types: this._typeHandlers(),
+        calendars: this._calendarHandlers(),
         integration: () => this.onIntegration?.(),
         open: (section) => this.onNavigate?.(section),
         back: () => this.onNavigate?.(null),
@@ -909,6 +945,156 @@ export class CunningPlanSettings extends Base {
       editor.key = key;
       editor.draft = draftFromType(type, this._config);
       editor.original = draftFromType(type, this._config);
+    }
+    this.onChanged?.(this._config);
+    this._render();
+  }
+
+  // --- The editor of a calendar ---
+
+  /** Keep the open editor in step with a new config: a gone calendar closes it, a clean draft follows. */
+  _syncCalendarEditor() {
+    const editor = this._calEditor;
+    if (!editor || editor.waiting || editor.draft.entity == null) return;
+    if (!(editor.draft.entity in allCalendars(this._config))) {
+      this._calEditor = null;
+      return;
+    }
+    const clean = !isCalendarDirty(editor.draft, editor.original);
+    editor.original = draftFromCalendar(editor.draft.entity, this._config, this._hass);
+    if (clean) editor.draft = draftFromCalendar(editor.draft.entity, this._config, this._hass);
+  }
+
+  _startCalendarEditor(draft) {
+    this._calEditor = { draft, original: JSON.parse(JSON.stringify(draft)), errors: {}, query: '', waiting: false, note: null };
+    this._note('calendars', '');
+    this._render();
+  }
+
+  _calendarHandlers() {
+    const edit = (change, silent = false) => {
+      const editor = this._calEditor;
+      if (!editor || editor.waiting) return;
+      change(editor);
+      if (!silent) this._render();
+    };
+    return {
+      add: () => {
+        this._focusNext = 'name';
+        this._startCalendarEditor(newCalendarDraft());
+      },
+      choose: (entity) => {
+        if (this._calEditor?.draft.entity === entity) return;
+        if (entity in allCalendars(this._config)) this._startCalendarEditor(draftFromCalendar(entity, this._config, this._hass));
+      },
+      cancel: () => {
+        this._calEditor = null;
+        this._render();
+      },
+      set: (prop, value, silent) =>
+        edit((editor) => {
+          editor.draft[prop] = value;
+          delete editor.errors[prop];
+          delete editor.errors.general;
+        }, silent),
+      type: (key, on) =>
+        edit((editor) => {
+          const types = editor.draft.types.filter((item) => item !== key);
+          editor.draft.types = on ? [...types, key] : types;
+          if (!on && editor.draft.default_type === key) editor.draft.default_type = '';
+          delete editor.errors.types;
+        }),
+      query: (text) =>
+        edit((editor) => {
+          editor.query = String(text ?? '');
+        }),
+      move: (step) => this._moveCalendar(step),
+      save: () => this._saveCalendar(),
+      integration: () => this.onIntegration?.(),
+    };
+  }
+
+  /** Move the open calendar up or down the page's order; the server answers without a reload. */
+  async _moveCalendar(step) {
+    const editor = this._calEditor;
+    const hass = this._hass;
+    if (!editor || editor.waiting || editor.draft.entity == null || !hass?.callWS) return;
+    editor.errors = {};
+    try {
+      const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: editor.draft.entity, move: step }));
+      this._config = applyCalendarsResult(this._config, result);
+      this.onChanged?.(this._config);
+    } catch (error) {
+      editor.errors = calendarServerErrors(error, this._lang());
+      if (isDenied(error)) this.onDenied?.();
+    }
+    this._render();
+  }
+
+  /** Create the calendar, or save what changed: one calendar/save for an own one, one settings/calendars for the rest. */
+  async _saveCalendar() {
+    const editor = this._calEditor;
+    const hass = this._hass;
+    if (!editor || editor.waiting || !hass?.callWS) return;
+    const lang = this._lang();
+    const { draft, original } = editor;
+    const found = validateCalendarDraft(draft, lang);
+    if (Object.keys(found).length) {
+      editor.errors = found;
+      this._render();
+      return;
+    }
+    editor.errors = {};
+    editor.note = { text: calendarText(lang, 'saving'), problem: false };
+    editor.waiting = true;
+    this._render();
+    let late = false;
+    try {
+      if (draft.entity == null) {
+        const before = new Set(Object.keys(this._config?.calendars ?? {}));
+        await hass.callWS(calendarSaveMessage(draft, null));
+        const fresh = await this._waitFor((config) => Object.keys(config.calendars ?? {}).some((id) => !before.has(id)));
+        if (fresh) this._config = fresh;
+        else late = true;
+      } else if (draft.own) {
+        const message = calendarSaveMessage(draft, original);
+        if (message) {
+          await hass.callWS(message);
+          const fresh = await this._waitFor((config) => calendarMatches(config.calendars?.[draft.entity], message));
+          if (fresh) this._config = fresh;
+          else late = true;
+        }
+        if (!late && draft.shown !== original.shown) {
+          const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: draft.entity, patch: { shown: draft.shown } }));
+          this._config = applyCalendarsResult(this._config, result);
+        }
+      } else if (isCalendarDirty(draft, original)) {
+        const patch = { shown: draft.shown, person: draft.person, color: draft.color, icon: draft.icon, name: draft.name };
+        const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: draft.entity, patch }));
+        this._config = applyCalendarsResult(this._config, result);
+      }
+    } catch (error) {
+      editor.waiting = false;
+      editor.note = null;
+      editor.errors = calendarServerErrors(error, lang);
+      if (isDenied(error)) this.onDenied?.();
+      this._render();
+      return;
+    }
+    editor.waiting = false;
+    editor.note = null;
+    if (late) {
+      // Saved, but the reload has not shown it yet: leave the editor so a second Save cannot repeat it.
+      this._calEditor = null;
+      this._note('calendars', calendarText(lang, 'saved_late'));
+      this.onChanged?.(null);
+      this._render();
+      return;
+    }
+    if (draft.entity == null) this._calEditor = null;
+    else {
+      editor.draft = draftFromCalendar(draft.entity, this._config, hass);
+      editor.original = draftFromCalendar(draft.entity, this._config, hass);
     }
     this.onChanged?.(this._config);
     this._render();

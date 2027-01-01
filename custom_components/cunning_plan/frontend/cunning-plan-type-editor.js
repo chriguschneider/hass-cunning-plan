@@ -392,20 +392,20 @@ export function typesKey(model) {
 
 // --- Drawing ------------------------------------------------------------------
 
-function el(doc, tag, className, text) {
+export function el(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
   if (text != null) node.textContent = text;
   return node;
 }
 
-function icon(doc, name) {
+export function icon(doc, name) {
   const node = el(doc, 'ha-icon', 'symbol');
   node.setAttribute('icon', name);
   return node;
 }
 
-function badge(doc, iconName, color) {
+export function badge(doc, iconName, color) {
   const node = el(doc, 'span', 'round');
   node.append(icon(doc, iconName || 'mdi:calendar'));
   if (color) {
@@ -415,7 +415,7 @@ function badge(doc, iconName, color) {
   return node;
 }
 
-function iconButton(doc, label, iconName, focus, onClick, disabled = false) {
+export function iconButton(doc, label, iconName, focus, onClick, disabled = false) {
   const button = el(doc, 'button', 'button round-only');
   button.type = 'button';
   button.setAttribute('aria-label', label);
@@ -428,7 +428,7 @@ function iconButton(doc, label, iconName, focus, onClick, disabled = false) {
   return button;
 }
 
-function textButton(doc, text, className, focus, onClick, { iconName = null, disabled = false } = {}) {
+export function textButton(doc, text, className, focus, onClick, { iconName = null, disabled = false } = {}) {
   const button = el(doc, 'button', className);
   button.type = 'button';
   button.setAttribute('data-focus', focus);
@@ -441,14 +441,14 @@ function textButton(doc, text, className, focus, onClick, { iconName = null, dis
   return button;
 }
 
-function problem(doc, text, role = 'alert') {
+export function problem(doc, text, role = 'alert') {
   const node = el(doc, 'p', text ? 'answer problem' : 'answer', text ?? '');
   // Present before its text comes, so a screen reader announces the change.
   node.setAttribute('role', text ? role : 'status');
   return node;
 }
 
-function switchRow(doc, { label, note, on, disabled, focus, toggle, iconName = null }) {
+export function switchRow(doc, { label, note, on, disabled, focus, toggle, iconName = null }) {
   const line = el(doc, 'div', 'row');
   if (iconName) line.append(badge(doc, iconName, null));
   const words = el(doc, 'span', 'text');
@@ -468,7 +468,7 @@ function switchRow(doc, { label, note, on, disabled, focus, toggle, iconName = n
   return line;
 }
 
-function choiceGroup(doc, label, options, value, group, pick) {
+export function choiceGroup(doc, label, options, value, group, pick) {
   const node = el(doc, 'div', 'choice');
   node.setAttribute('role', 'radiogroup');
   node.setAttribute('aria-label', label);
@@ -514,7 +514,7 @@ function renderList(doc, model, h) {
   return part;
 }
 
-function textField(doc, label, value, focus, onInput, error) {
+export function textField(doc, label, value, focus, onInput, error) {
   const field = el(doc, 'label', error ? 'field wrong' : 'field');
   const input = el(doc, 'input');
   input.type = 'text';
@@ -564,7 +564,7 @@ function renderFieldRow(doc, editor, lang, index, h) {
   return row;
 }
 
-function group(doc, className, label) {
+export function group(doc, className, label) {
   const box = el(doc, 'section', className);
   if (label) {
     const title = el(doc, 'h3', null, label);

@@ -220,8 +220,8 @@ describe('drawing', () => {
   it('draws the routine, then the page, on a wide screen', () => {
     const out = draw(config());
     expect(out.className).toBe('content settings');
-    expect(out.children.map((node) => node.className)).toEqual(['box wide types', 'box third', 'box wide']);
-    const routine = out.children[1];
+    expect(out.children.map((node) => node.className)).toEqual(['box wide types', 'box wide types calendars', 'box third', 'box wide']);
+    const routine = out.children[2];
     expect(routine.textContent).toContain('These repeat nearly every day. Month and list sum them up in one line.');
     const switches = byRole(routine, 'switch');
     expect(switches.map((node) => node.attributes['aria-label'])).toEqual(['Mowing', 'Sleep']);
@@ -240,7 +240,7 @@ describe('drawing', () => {
 
   it('has both roles in Page, and the note for each', () => {
     const out = draw(config());
-    const page = out.children[2];
+    const page = out.children[3];
     const groups = byRole(page, 'radiogroup');
     expect(groups.map((node) => node.attributes['aria-label'])).toEqual(['Opens with', 'Who may change the settings']);
     expect(groups[0].children.map((node) => node.textContent)).toEqual(['Calendar', 'Today']);
@@ -278,9 +278,9 @@ describe('drawing', () => {
     const input = all(out, (n) => n.tagName === 'input')[0];
     expect(input.value).toBe('');
     expect(input.attributes.placeholder).toBe('Calendar');
-    expect(byClass(out, 'plain')).toHaveLength(1);
+    expect(byClass(out.children[3], 'plain')).toHaveLength(1);
     const member = renderSettings(doc, settingsModel({ config: config(), hass: hass({ user: { is_admin: false } }) }));
-    expect(byClass(member, 'plain')).toHaveLength(0);
+    expect(byClass(member.children[3], 'plain')).toHaveLength(0);
   });
 
   it('is a list of sections when narrow, a section with a back arrow once opened', () => {
@@ -289,9 +289,9 @@ describe('drawing', () => {
     const list = draw(config(), { narrow: true }, { open, back });
     expect(list.children.map((node) => node.className)).toEqual(['box rows wide']);
     const rows = byClass(list, 'row');
-    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['2 event types', '1 of 2 event types', 'Opens with: Calendar']);
+    expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['2 event types', '1 calendar', '1 of 2 event types', 'Opens with: Calendar']);
     expect(rows[0].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
-    rows[2].fire('click');
+    rows[3].fire('click');
     expect(open).toHaveBeenCalledWith('page');
 
     const section = draw(config(), { narrow: true, section: 'routine' }, { open, back });

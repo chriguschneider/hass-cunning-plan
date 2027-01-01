@@ -147,7 +147,7 @@ Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 Telefon eine Liste der Bereiche, jeder mit Symbol, Name, einer grauen Zeile
 über das Eingestellte und einem Pfeil. Ein Tipp öffnet den Bereich auf der
 ganzen Seite, unter dem Kopf, mit einem Pfeil zurück und dem Namen des
-Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es drei Bereiche:
+Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es vier Bereiche:
 
 - **Terminarten**: die Überschrift, „Art hinzufügen“ (mit Rand und Plus) und
   eine Zeile pro Art: ihr Symbol in Weiss auf einem runden Abzeichen in ihrer
@@ -172,6 +172,31 @@ Bereichs; „Zurück“ des Browsers schliesst ihn. Bisher gibt es drei Bereiche
   Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Wer mit
   ungespeicherten Änderungen geht, wird einmal gefragt. Das Löschen einer Art
   bleibt auf der Seite der Integration.
+- **Kalender und Personen**: die Überschrift, „Hinzufügen“ (mit Rand und
+  Plus) und eine Zeile pro Kalender, eigene und fremde (Google, CalDAV) in
+  einer Reihenfolge: das Bild der Person oder das Symbol in einem Ring in der
+  Farbe des Kalenders, der Name, darunter in Grau „Person: Alex“ oder „Keine
+  Person, nur Symbol“; bei einem fremden Kalender zuerst, was er ist und kann
+  („Google-Kalender, anlegen und löschen“, „CalDAV-Kalender, nur lesen“),
+  gelesen aus der Plattform und den unterstützten Funktionen der Entität; rechts
+  ein Punkt in seiner Farbe und ein Pfeil. Kalender, die auf der Seite nicht
+  gezeigt werden, stehen darunter unter „Nicht angezeigt“, blass. Der Editor
+  (neben der Liste, auf dem Telefon eine eigene Seite) hat für alle: **Auf der
+  Seite zeigen**, **Nach oben** und **Nach unten** (kein Ziehen), **Person**
+  (eine Liste der `person`-Entitäten, oder keine), **Farbe** (oder „Keine
+  Farbe“) und **Symbol** (nur ohne Person verwendet). Für eigene Kalender
+  ausserdem den **Namen**, die **Terminarten** (alle, oder nur bestimmte, ein
+  Chip pro Art) und die **Art für Termine aus dem Dialog von Home Assistant**;
+  für fremde Kalender den **Namen auf der Seite**, leer heisst der Name der
+  Entität, mit dem Hinweis, dass der Kalender selbst nicht geändert wird.
+  **Hinzufügen** legt einen leeren eigenen Kalender mit Name, Person, Farbe und
+  Symbol an; Administratoren werden auf die Seite der Integration verwiesen,
+  wo sich ein Local Calendar importieren lässt. Eigene Kalender werden mit
+  `cunning_plan/calendar/save` gespeichert (die Integration lädt neu, der
+  Reiter wartet, bis die neue Entität da ist), die anderen, die Reihenfolge
+  und „Zeigen“ mit `cunning_plan/settings/calendars`. Einen Kalender, den du
+  nicht steuern darfst, siehst du, kannst ihn aber nicht bearbeiten. Das
+  Löschen eines Kalenders bleibt auf der Seite der Integration.
 - **Alltag**: „Das wiederholt sich fast jeden Tag. Monat und Liste fassen es
   in einer Zeile zusammen.“ Eine Zeile pro Typ mit seinem Symbol auf einem
   runden Abzeichen in seiner Farbe, seinem Namen und einem Schalter. Ein
