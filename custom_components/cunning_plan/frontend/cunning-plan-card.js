@@ -1064,6 +1064,9 @@ export const PICTURE_STEP_PX = 12;
 export const COMPACT_PICTURE_PX = 12;
 // Where pictures have to be left out for a title, it keeps this many characters.
 export const TITLE_MIN_CHARS = 4;
+// A block too narrow for TITLE_MIN_CHARS beside its icon shows the type's
+// symbol instead (issue #136): this big, with the first picture below it.
+export const BLOCK_SYMBOL_PX = 18;
 const AXIS_PX = 32;
 // Room a classic scroll bar may take; an overlay scroll bar takes none.
 const SCROLLBAR_PX = 12;
@@ -1145,9 +1148,24 @@ export function picturesBesideTitle(free, title, count, size = PICTURE_PX) {
  * right end) or have a row of their own. The title wins: pictures are left out
  * from the end when it needs the room.
  */
-export function blockContent({ height, width = null, title = '', start = '', end = '', people = 0 }) {
+export function blockContent({ height, width = null, title = '', start = '', end = '', people = 0, symbol = false }) {
   const lines = Math.max(0, Math.floor((height - BLOCK_EDGE_PX) / BLOCK_LINE_PX));
   const inner = width == null ? Infinity : Math.max(0, width - BLOCK_SIDES_PX);
+  // Too narrow for a few letters of the title: the type's symbol alone, and
+  // one picture below it as far as the height and width allow.
+  if (symbol && lines >= 1 && inner < BLOCK_ICON_PX + titleMinPx(title)) {
+    const room = height - BLOCK_EDGE_PX - BLOCK_SYMBOL_PX >= PICTURE_PX && inner >= PICTURE_PX;
+    return {
+      lines,
+      titleLines: 1,
+      time: null,
+      inline: false,
+      pictures: room ? Math.min(1, people) : 0,
+      more: 0,
+      sharePictures: false,
+      symbol: true,
+    };
+  }
   const range = `${start} – ${end}`;
   const fits = (text, free) => textPx(text) <= free;
   const result = { lines, titleLines: 1, time: null, inline: false, pictures: 0, more: 0, sharePictures: true };
@@ -1973,6 +1991,19 @@ export function renderGridBlock(doc, view, content, times) {
   markEvent(node, view);
   paint(node, view);
   node.setAttribute('data-lines', String(content.lines));
+  if (content.symbol) {
+    // Only the symbol and a picture; the label still names title, time and people.
+    node.setAttribute('data-symbol', '');
+    const symbol = el(doc, 'ha-icon', 'block-icon block-symbol');
+    symbol.setAttribute('icon', view.icon);
+    node.appendChild(symbol);
+    const first = (view.people ?? []).slice(0, content.pictures);
+    if (first.length) {
+      node.setAttribute('data-people', '');
+      node.appendChild(renderPeople(doc, first, 0));
+    }
+    return node;
+  }
   const head = el(doc, 'div', 'block-head');
   if (view.state && BLOCK_STATE_ICONS.has(view.state)) {
     const state = el(doc, 'ha-icon', 'block-state');
@@ -2171,6 +2202,7 @@ export function renderTimeGrid(doc, period, events, ctx) {
           title: view.title,
           ...times,
           people: view.people?.length ?? 0,
+          symbol: Boolean(view.icon),
         });
         block = content.lines < 1 ? compact(view, item) : renderGridBlock(doc, view, content, times);
       } else if (item.bottom - item.top < BLOCK_LABEL_MINUTES) {
@@ -6109,6 +6141,10 @@ export const STYLES = `
     transparent 1px calc(100% / ${24 / GRID_LABEL_HOURS.scroll})); }
   .grid.scroll .block:not([data-compact]) { flex-direction: column; align-items: stretch; gap: 0;
     padding: 0 2px; line-height: ${BLOCK_LINE_PX}px; }
+  /* Must outweigh the scroll grid's block rule above to centre the symbol. */
+  .grid.scroll .block[data-symbol]:not([data-compact]) { align-items: center; padding: 0; overflow: hidden; }
+  .block-symbol { --mdc-icon-size: ${BLOCK_SYMBOL_PX}px; height: ${BLOCK_SYMBOL_PX}px; width: ${BLOCK_SYMBOL_PX}px; flex: none; }
+  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center; }
   .block-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
   .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
