@@ -1195,6 +1195,22 @@ describe('events added today', () => {
     expect(byClass(narrow, 'quip-new')).toHaveLength(0);
   });
 
+  it('keeps the note out of the line that cuts its text (#188)', () => {
+    const m = build([at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-13T07:10:00+00:00' })]);
+    for (const narrow of [false, true]) {
+      const root = render(m, { narrow });
+      for (const cut of byClass(root, 'cut')) {
+        expect(byClass(cut, 'new-badge')).toHaveLength(0);
+        expect(byClass(cut, 'quip-new')).toHaveLength(0);
+      }
+      expect(byClass(root, 'new-badge')).toHaveLength(1);
+    }
+    // Without the note the next line is the plain line.
+    const plain = render(build([at('calendar.mia', 'Football', '16:00', '17:00')]));
+    expect(byClass(plain, 'next-group')).toHaveLength(0);
+    expect(byClass(plain, 'new-note')).toHaveLength(0);
+  });
+
   it('says it in German and leaves the expression out with the switch off', () => {
     const events = [at('calendar.mia', 'Football', '16:00', '17:00', { created: '2027-01-13T07:10:00+00:00' })];
     const de = render(build(events, { language: 'de' }));

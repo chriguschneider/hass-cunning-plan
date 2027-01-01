@@ -12,6 +12,7 @@ release notes.
 ### Fixed
 
 - Today's gray "New today" never appeared on the calendar page, because Home Assistant sends the time an event was added as an object and the page only read text. It now reads both; frontend only (browser reload).
+- Today's gray "New today" no longer squeezes the title of the next event or gets cut in the narrow list: it has a line of its own below the event and wraps if the box is narrower than the note; frontend only (browser reload).
 
 ### Added
 
