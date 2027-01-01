@@ -5425,7 +5425,7 @@ export const STYLES = `
   /* Today stays the primary color inside the shown period too (issue #98): it has to be at least as
      specific as the in-period rule above, and come after it. */
   :host(.look-bubble) .panel .mini-day.today, :host(.look-bubble) .panel .mini-day.in-period.today {
-    background: var(--primary-color); color: var(--text-primary-color, #fff); border-radius: var(--cp-pill-radius); }
+    background: var(--primary-color); color: var(--text-primary-color); border-radius: var(--cp-pill-radius); }
   :host(.look-bubble) .details .details-action, :host(.look-bubble) .quick .quick-chip,
   :host(.look-bubble) .quick .quick-save, :host(.look-bubble) .quick .quick-more {
     border: none; border-radius: var(--cp-pill-radius); background: var(--cp-pill); }
