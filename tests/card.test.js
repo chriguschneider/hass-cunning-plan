@@ -87,6 +87,7 @@ import {
   gridScale,
   gridScrollMinutes,
   gridScrollTop,
+  gridStartTop,
   picturesThatFit,
   picturesWidth,
   monthDayEvents,
@@ -2523,6 +2524,11 @@ describe('grid with a panel: height and scrolling', () => {
     expect(gridScrollMinutes(-5, gridScale('wide'))).toBe(0);
   });
 
+  it('opens a little above 06:00, so that its label is whole', () => {
+    expect(gridStartTop(gridScale('wide'))).toBe(278);
+    expect(gridStartTop(gridScale('narrow'))).toBe(194);
+  });
+
   it('gives the tapped time in a scrolled grid', () => {
     // Beside the panel, scrolled to 06:00: the column starts 288 px above the view.
     const height = 24 * 48;
@@ -2558,7 +2564,7 @@ describe('grid with a panel: height and scrolling', () => {
       const card = {};
       const first = scrollerAt();
       keep.call(card, gridWith(first), gridScale('wide'));
-      expect(first.scrollTop).toBe(288);
+      expect(first.scrollTop).toBe(278);
       first.scroll(480);
       // A minute tick, new data or an opened event draw the grid anew.
       for (let redraw = 0; redraw < 3; redraw += 1) {
@@ -2602,6 +2608,33 @@ describe('grid with a panel: what a block shows', () => {
     const one = blockContent({ height: 18, width: 80, title: 'School', ...times });
     expect(one).toMatchObject({ lines: 1, time: null });
     expect(blockContent({ height: 17, width: 80, title: 'School', ...times }).lines).toBe(0);
+  });
+
+  it('shows the start only if it fits whole, else no time at all', () => {
+    const block = { height: 46, title: 'School', ...times };
+    // 5 characters of 5.8 px and the 11 px of the sides: 40 px.
+    expect(blockContent({ ...block, width: 40 }).time).toBe('start');
+    expect(blockContent({ ...block, width: 39 }).time).toBeNull();
+    expect(blockContent({ ...block, height: 18, width: 39 }).time).toBeNull();
+    // "8:20 AM" has letters, which are wider.
+    expect(blockContent({ ...block, width: 55, start: '8:20 AM', end: '11:50 AM' }).time).toBeNull();
+    // Without a time the title still has its line and no picture takes it.
+    expect(blockContent({ ...block, width: 22, people: 2 })).toMatchObject({ time: null, titleLines: 1 });
+  });
+
+  it('wraps a title only between words', () => {
+    for (const title of ['Kindergarten', 'School ', 'Sleep']) {
+      expect(blockContent({ height: 60, width: 45, title, ...times }).titleLines).toBe(1);
+    }
+    expect(blockContent({ height: 60, width: 45, title: 'Way to school', ...times }).titleLines).toBe(2);
+    const rule = STYLES.match(/\.block-title\[data-two-lines\] \{[^}]*\}/)[0];
+    expect(rule).toContain('overflow-wrap: normal');
+    expect(rule).toContain('word-break: normal');
+    expect(rule).not.toMatch(/anywhere|break-all|break-word|hyphens/);
+    // The ellipsis of the one-line rule also ends a word too long in two lines.
+    expect(STYLES).toMatch(/\.block-title \{[^}]*overflow: hidden; text-overflow: ellipsis/);
+    // A time behind the title never shrinks to a rest of itself.
+    expect(STYLES.match(/\.block-head \.block-time \{[^}]*\}/)[0]).not.toContain('flex');
   });
 
   it('puts the time behind the title of a one-line block if there is room (day view)', () => {

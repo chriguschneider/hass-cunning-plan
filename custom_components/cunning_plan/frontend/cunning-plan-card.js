@@ -991,8 +991,10 @@ export const BLOCK_LABEL_MINUTES = 48;
 // (`off`) it stays the 480 px day that fits in a pop-up.
 export const GRID_HOUR_PX = Object.freeze({ wide: 48, narrow: 34, off: 480 / 24 });
 export const GRID_VISIBLE_PX = Object.freeze({ wide: 720, narrow: 480, off: 480 });
-// A scrolling grid opens at 06:00 and keeps its place after that.
+// A scrolling grid opens at 06:00 and keeps its place after that. It opens
+// this much above it, so that the label of 06:00 is whole.
 export const GRID_START_MINUTES = 6 * 60;
+export const GRID_START_LEAD_PX = 10;
 // Hours between two labels of the axis (and the grid lines).
 export const GRID_LABEL_HOURS = Object.freeze({ scroll: 2, fixed: 3 });
 // One line of block text, and what a block needs around it (2 px border top
@@ -1006,6 +1008,8 @@ export const BLOCK_SIDES_PX = 11;
 // An estimate of one character at the grid's 0.75em, and of the icon with
 // its gap; the card has no text metrics outside a browser.
 export const BLOCK_CHAR_PX = 6.5;
+// A character of a time of digits only ("08:20"), which is narrower than text.
+export const BLOCK_DIGIT_PX = 5.8;
 export const BLOCK_ICON_PX = 14;
 // Pictures in a block overlap like a stack: each further one adds this much.
 export const PICTURE_PX = 16;
@@ -1042,6 +1046,7 @@ export function columnWidth(scale, days) {
 }
 
 const textPx = (text) => String(text ?? '').length * BLOCK_CHAR_PX;
+const timePx = (text) => (/^[\d:.]+$/.test(text) ? text.length * BLOCK_DIGIT_PX : textPx(text));
 
 /** How wide `count` stacked pictures are. */
 export function picturesWidth(count) {
@@ -1057,8 +1062,9 @@ export function picturesThatFit(free, count) {
 
 /**
  * What a block of a scrolling grid shows, `height` × `width` px (width null:
- * unknown, everything fits): `lines` of text; `titleLines` (1 or 2); `time`
- * ('range', 'start' or null) and whether it stands `inline` behind the
+ * unknown, everything fits): `lines` of text; `titleLines` (1 or 2, 2 only
+ * for a title of several words, as a word is never broken); `time` ('range',
+ * 'start' or null: a time is shown whole or not at all) and whether it stands `inline` behind the
  * title; how many `pictures` and whether they share the last text line
  * (`sharePictures`, they stand at its right end) or have a row of their own.
  * The title wins: pictures are left out from the end when it needs the room.
@@ -1086,8 +1092,9 @@ export function blockContent({ height, width = null, title = '', start = '', end
     result.pictures = picturesThatFit(free, people);
     return result;
   }
-  if (start) result.time = fits(range, inner) ? 'range' : 'start';
-  if (lines >= 3 && titlePx > inner) result.titleLines = 2;
+  if (start && fits(range, inner)) result.time = 'range';
+  else if (start && timePx(start) <= inner) result.time = 'start';
+  if (lines >= 3 && titlePx > inner && /\s/.test(title.trim())) result.titleLines = 2;
   const used = result.titleLines + (result.time ? 1 : 0);
   if (lines > used) {
     result.sharePictures = false;
@@ -1987,6 +1994,11 @@ export function renderTimeGrid(doc, period, events, ctx) {
 /** The scrollTop of a scrolling grid that shows `minutes` at its top. */
 export function gridScrollTop(minutes, scale) {
   return (minutes / 60) * scale.hourPx;
+}
+
+/** The scrollTop a scrolling grid opens with: 06:00 and room for its label. */
+export function gridStartTop(scale) {
+  return Math.max(0, gridScrollTop(GRID_START_MINUTES, scale) - GRID_START_LEAD_PX);
 }
 
 /** The minute at the top of a scrolling grid scrolled `scrollTop` px. */
@@ -5143,9 +5155,10 @@ export const STYLES = `
   .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
   .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     flex: none; opacity: 0.9; }
-  .block-head .block-time { flex: 0 1 auto; margin-left: 4px; }
+  .block-head .block-time { margin-left: 4px; }
   .block-head .block-title { flex: 0 1 auto; }
-  .block-title[data-two-lines] { white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
+  /* Two lines wrap between words only; a word too long for its line ends in an ellipsis (issue #100). */
+  .block-title[data-two-lines] { white-space: normal; overflow-wrap: normal; word-break: normal; display: -webkit-box;
     -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .grid.scroll .block:not([data-compact]) .people { gap: 0; }
   .grid.scroll .block:not([data-compact]) .avatar + .avatar { margin-left: ${PICTURE_STEP_PX - PICTURE_PX}px; }
@@ -6549,7 +6562,7 @@ export class CunningPlanCard extends Base {
   _keepGridScroll(grid, scale) {
     const scroller = scale?.scroll ? grid.querySelector?.('.grid-scroll') : null;
     if (!scroller) return;
-    const want = gridScrollTop(this._gridMinutes ?? GRID_START_MINUTES, scale);
+    const want = this._gridMinutes == null ? gridStartTop(scale) : gridScrollTop(this._gridMinutes, scale);
     scroller.scrollTop = want;
     // A card that is not laid out yet cannot scroll; try again once it is.
     if (Math.abs(scroller.scrollTop - want) > 1 && globalThis.requestAnimationFrame) {
