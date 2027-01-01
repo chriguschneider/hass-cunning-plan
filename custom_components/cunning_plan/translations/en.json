@@ -10,6 +10,22 @@
       "single_instance_allowed": "Already configured. Only a single configuration is possible."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Calendar page",
+        "description": "The calendar page opens all calendars on a full page, next to Home Assistant's own calendar.",
+        "data": {
+          "sidebar": "Show in the sidebar",
+          "sidebar_title": "Name in the sidebar"
+        },
+        "data_description": {
+          "sidebar": "Adds the calendar page to the sidebar for every user.",
+          "sidebar_title": "Leave empty for \"Calendar\" in each user's language."
+        }
+      }
+    }
+  },
   "config_subentries": {
     "event_type": {
       "initiate_flow": {

@@ -46,6 +46,11 @@ LOCAL_CALENDAR_DOMAIN = "local_calendar"
 LOCAL_CALENDAR_FILE = "local_calendar.{storage_key}.ics"
 CONF_STORAGE_KEY = "storage_key"
 
+# Options of the config entry: the page in the sidebar (ADR-0010).
+CONF_SIDEBAR = "sidebar"
+CONF_SIDEBAR_TITLE = "sidebar_title"
+DEFAULT_SIDEBAR = True
+
 ATTR_REVISION = "revision"
 
 # hass.data key of the loaded calendar entities by entity id, for the actions.

@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     ConfigSubentry,
     ConfigSubentryFlow,
+    OptionsFlow,
     SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
@@ -52,8 +53,11 @@ from .const import (
     CONF_OPTIONS,
     CONF_PERSON,
     CONF_PRESENCE,
+    CONF_SIDEBAR,
+    CONF_SIDEBAR_TITLE,
     CONF_STORAGE_KEY,
     CONF_TYPES,
+    DEFAULT_SIDEBAR,
     DOMAIN,
     FIELD_KINDS,
     KIND_CHOICE,
@@ -146,6 +150,50 @@ class CunningPlanConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             return self.async_create_entry(title="Cunning Plan", data={})
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """The page in the sidebar (ADR-0010)."""
+        return CunningPlanOptionsFlow()
+
+
+class CunningPlanOptionsFlow(OptionsFlow):
+    """Whether and under which name the page shows in the sidebar."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """One form; an empty name means the translated "Calendar"."""
+        options = self.config_entry.options
+        if user_input is not None:
+            title = user_input.get(CONF_SIDEBAR_TITLE)
+            return self.async_create_entry(
+                data={
+                    # Options added later must survive a save of this form.
+                    **options,
+                    CONF_SIDEBAR: bool(user_input.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)),
+                    CONF_SIDEBAR_TITLE: title.strip() if isinstance(title, str) else "",
+                }
+            )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SIDEBAR,
+                        default=bool(options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)),
+                    ): BooleanSelector(),
+                    # Optional: it may stay empty (AGENTS.md pitfalls).
+                    vol.Optional(
+                        CONF_SIDEBAR_TITLE,
+                        description={
+                            "suggested_value": options.get(CONF_SIDEBAR_TITLE, "")
+                        },
+                    ): TextSelector(),
+                }
+            ),
+        )
 
 
 class EventTypeSubentryFlow(ConfigSubentryFlow):

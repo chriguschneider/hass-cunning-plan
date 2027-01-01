@@ -1,17 +1,19 @@
-"""The Cunning Plan integration, with its own dashboard card."""
+"""The Cunning Plan integration, with its own dashboard card and page."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from homeassistant.components import frontend, panel_custom
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
@@ -19,6 +21,9 @@ from .const import (
     CONF_AUTO_DONE,
     CONF_KEY,
     CONF_PRESENCE,
+    CONF_SIDEBAR,
+    CONF_SIDEBAR_TITLE,
+    DEFAULT_SIDEBAR,
     DOMAIN,
     SUBENTRY_EVENT_TYPE,
     VERSION,
@@ -27,6 +32,8 @@ from .follower import Follower
 from .services import async_setup_services
 from .store import remove_all_files
 from .websocket_api import async_setup_websocket_api
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.CALENDAR]
 
@@ -37,6 +44,16 @@ CARD_URL_BASE = f"/{DOMAIN}/frontend"
 CARD_URL = f"{CARD_URL_BASE}/{CARD_FILENAME}?v={VERSION}"
 _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
 
+# The page in the sidebar (ADR-0010), served from the same folder as the card.
+PANEL_URL_PATH = DOMAIN
+PANEL_ELEMENT = "cunning-plan-panel"
+PANEL_FILENAME = "cunning-plan-panel.js"
+PANEL_MODULE_URL = f"{CARD_URL_BASE}/{PANEL_FILENAME}?v={VERSION}"
+PANEL_ICON = "mdi:calendar-check"
+# A key of the frontend's own panel names, so each user reads it in their
+# language ("Calendar", "Kalender").
+PANEL_DEFAULT_TITLE = "calendar"
+
 
 @dataclass
 class CunningPlanData:
@@ -45,6 +62,9 @@ class CunningPlanData:
     # Event type subentry data by type key (ADR-0003).
     types: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     follower: Follower | None = None
+    # The subentries this setup was built from; a change of the options
+    # alone leaves them equal and needs no reload.
+    subentries: dict[str, Any] = field(default_factory=dict)
 
     @property
     def auto_done_types(self) -> frozenset[str]:
@@ -83,13 +103,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) 
     """Set up Cunning Plan from a config entry."""
     await _async_register_card(hass)
     entry.async_on_unload(lambda: remove_extra_js_url(hass, CARD_URL))
+    await _async_sync_panel(hass, entry)
 
     entry.runtime_data = CunningPlanData(
         types={
             sub.data[CONF_KEY]: sub.data
             for sub in entry.subentries.values()
             if sub.subentry_type == SUBENTRY_EVENT_TYPE and CONF_KEY in sub.data
-        }
+        },
+        subentries=_subentries_snapshot(entry),
     )
 
     # Event types and calendars are config subentries (ADR-0003); adding,
@@ -108,10 +130,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: CunningPlanConfigEntry) 
 async def async_unload_entry(
     hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry.
+
+    Every changed type reloads the entry, and a moment without the panel sends
+    an open page away for good (docs/upstream.md). So the panel stays, unless
+    the entry is being disabled (``disabled_by`` is already set then).
+    """
     if (follower := entry.runtime_data.follower) is not None:
         follower.async_stop()
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if entry.disabled_by is not None:
+        _async_remove_panel(hass)
+    return unloaded
 
 
 async def async_remove_entry(
@@ -121,6 +151,7 @@ async def async_remove_entry(
 
     Removing a single calendar subentry keeps its file (ADR-0002).
     """
+    _async_remove_panel(hass)
     await hass.async_add_executor_job(remove_all_files, hass)
 
 
@@ -148,5 +179,104 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 async def _async_update_listener(
     hass: HomeAssistant, entry: CunningPlanConfigEntry
 ) -> None:
-    """Reload the entry so changed types and calendars take effect."""
+    """Reload the entry so changed types and calendars take effect.
+
+    A change of the options alone applies at once, without a reload.
+    """
+    if _subentries_snapshot(entry) == entry.runtime_data.subentries:
+        await _async_sync_panel(hass, entry)
+        return
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _subentries_snapshot(entry: ConfigEntry) -> dict[str, Any]:
+    """What of the subentries a setup depends on, comparable by value."""
+    return {
+        sub_id: (sub.subentry_type, sub.title, sub.unique_id, dict(sub.data))
+        for sub_id, sub in entry.subentries.items()
+    }
+
+
+def panel_title(options: Mapping[str, Any]) -> str:
+    """The name in the sidebar: the one typed in, or the translated default."""
+    title = options.get(CONF_SIDEBAR_TITLE)
+    if isinstance(title, str) and title.strip():
+        return title.strip()
+    return PANEL_DEFAULT_TITLE
+
+
+def panel_config() -> dict[str, Any]:
+    """The panel's config, exactly as ``panel_custom`` builds it.
+
+    Nothing in it changes in use: another config builds an open page anew
+    (docs/upstream.md).
+    """
+    return {
+        "_panel_custom": {
+            "name": PANEL_ELEMENT,
+            "embed_iframe": False,
+            "trust_external": False,
+            "handle_safe_area": True,
+            "module_url": PANEL_MODULE_URL,
+        }
+    }
+
+
+@callback
+def _our_panel(hass: HomeAssistant) -> frontend.Panel | None:
+    """The panel at our address, or None; a panel someone else put there is not ours."""
+    panel = hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_URL_PATH)
+    if panel is None or panel.config != panel_config():
+        return None
+    return panel
+
+
+async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Show, rename or remove the page in the sidebar as the options say.
+
+    A new name never removes and adds the panel: an open page would be lost.
+    A name an administrator set with ``frontend/update_panel`` is kept apart
+    by the frontend and keeps winning.
+    """
+    if not entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR):
+        _async_remove_panel(hass)
+        return
+    title = panel_title(entry.options)
+    if (panel := _our_panel(hass)) is not None:
+        if panel.sidebar_title != title:
+            # panel_custom has no update; the same config keeps the page open.
+            frontend.async_register_built_in_panel(
+                hass,
+                component_name="custom",
+                sidebar_title=title,
+                sidebar_icon=PANEL_ICON,
+                frontend_url_path=PANEL_URL_PATH,
+                config=panel_config(),
+                require_admin=False,
+                update=True,
+            )
+        return
+    if frontend.async_panel_exists(hass, PANEL_URL_PATH):
+        _LOGGER.warning(
+            "Another panel is registered at /%s; the calendar page is not added",
+            PANEL_URL_PATH,
+        )
+        return
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_ELEMENT,
+        sidebar_title=title,
+        sidebar_icon=PANEL_ICON,
+        module_url=PANEL_MODULE_URL,
+        embed_iframe=False,
+        require_admin=False,
+        handle_safe_area=True,
+    )
+
+
+@callback
+def _async_remove_panel(hass: HomeAssistant) -> None:
+    """Take the page out of the sidebar, if it is ours and there."""
+    if _our_panel(hass) is not None:
+        frontend.async_remove_panel(hass, PANEL_URL_PATH)
