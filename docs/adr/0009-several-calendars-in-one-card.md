@@ -98,3 +98,18 @@ Pictures: [month](../images/design/month.png),
   built as elements and never as HTML.
 
 Decided by: owner.
+
+## Amendment 2027-01-01 (#106)
+
+- **Foreign calendars** are no longer read-only. What a person can do with
+  them depends on the rights and on what the entity supports (ADR-0011).
+- **A new type** is saved with our own websocket command instead of Home
+  Assistant's subentry flow. The button is shown to whoever may change the
+  settings (ADR-0010), by default still only administrators.
+- "People switched off and panel state live in the card element, not stored"
+  holds for a card in a dashboard. On the calendar page the calendars switched
+  off are remembered in the browser, per device (ADR-0010).
+- **Person, color, icon, name** of a foreign calendar can also come from the
+  server. The card's own `entities` still win.
+
+Decided by: owner.

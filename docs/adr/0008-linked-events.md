@@ -54,3 +54,15 @@ it cannot store anything of ours in them (`docs/upstream.md`).
 - Moving a linked appointment happens in the foreign calendar.
 - This is not a sync: nothing is imported by itself and nothing is written
   back. Diagnostics may count links, never show their content.
+
+## Amendment 2027-01-01 (#106)
+
+- "We never write to a foreign calendar" now means the integration itself:
+  the follower, the actions and the links. A person can create, delete and,
+  where the calendar supports it, change foreign events from the card and the
+  page (ADR-0011). A link still follows in one direction only.
+- `X-CUNNING-PLAN` gets a third optional key, `not_same`: a list of
+  `{"calendar", "uid"}` of events that somebody said are not the same as
+  ours (ADR-0011).
+
+Decided by: owner.
