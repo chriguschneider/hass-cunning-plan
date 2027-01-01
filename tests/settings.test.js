@@ -296,20 +296,20 @@ describe('drawing', () => {
   it('is the areas and This page on a wide screen, in one column when narrow', () => {
     const out = draw(config());
     expect(out.className).toBe('content settings');
-    expect(out.children.map((node) => node.className)).toEqual(['col two-thirds', 'col third']);
-    const areas = out.children[0].children[0];
+    expect(out.children.map((node) => node.className)).toEqual(['ways wide', 'col two-thirds', 'col third']);
+    const areas = out.children[1].children[0];
     expect(all(areas, (n) => n.tagName === 'h2')[0].textContent).toBe('Areas');
-    expect(out.children[1].children.map((node) => node.tagName)).toEqual(['section', 'p']);
-    expect(out.children[1].children[1].attributes.role).toBe('status');
+    expect(out.children[2].children.map((node) => node.tagName)).toEqual(['section', 'p']);
+    expect(out.children[2].children[1].attributes.role).toBe('status');
     const narrow = draw(config(), { narrow: true });
-    expect(narrow.children.map((node) => node.className)).toEqual(['col']);
-    expect(narrow.children[0].children.map((node) => node.tagName)).toEqual(['section', 'section', 'p']);
+    expect(narrow.children.map((node) => node.className)).toEqual(['ways wide', 'col']);
+    expect(narrow.children[1].children.map((node) => node.tagName)).toEqual(['section', 'section', 'p']);
   });
 
   it('has one row per area with its icon, name, summary and a chevron', () => {
     const open = vi.fn();
     const out = draw(config(), {}, { open });
-    const rows = all(out.children[0], (n) => n.tagName === 'button' && n.className === 'row');
+    const rows = all(out.children[1], (n) => n.tagName === 'button' && n.className === 'row');
     expect(rows.map((row) => row.children[1].children[0].text)).toEqual(['Event types', 'Calendars and people', 'Linked events', 'Daily routine']);
     expect(rows.map((row) => byClass(row, 'small')[0].textContent)).toEqual(['2 types, 1 of them daily routine', '1 calendar', 'Same events in several calendars', 'Sleep']);
     expect(rows.map((row) => row.children[0].children[0].attributes.icon)).toEqual(['mdi:shape', 'mdi:calendar-account', 'mdi:link-variant', 'mdi:repeat']);
@@ -317,7 +317,7 @@ describe('drawing', () => {
     rows[3].fire('click');
     expect(open).toHaveBeenCalledWith('routine');
     const german = renderSettings(doc, settingsModel({ config: config(), hass: hass({ language: 'de', locale: { language: 'de' } }) }), {});
-    const names = all(german.children[0], (n) => n.tagName === 'button' && n.className === 'row').map((row) => row.children[1].children[0].text);
+    const names = all(german.children[1], (n) => n.tagName === 'button' && n.className === 'row').map((row) => row.children[1].children[0].text);
     expect(names).toEqual(['Terminarten', 'Kalender und Personen', 'Verknüpfte Termine', 'Alltag']);
     expect(all(german, (n) => n.tagName === 'h2')[0].textContent).toBe('Bereiche');
   });
@@ -414,7 +414,7 @@ describe('drawing', () => {
   it('picks with a tap or the arrows', () => {
     const pick = vi.fn();
     const out = draw(config(), {}, { pick });
-    const [opens, who] = byRole(out, 'radiogroup');
+    const [, opens, who] = byRole(out, 'radiogroup');
     opens.children[1].fire('click');
     expect(pick).toHaveBeenLastCalledWith('first_tab', 'today');
     who.fire('keydown', { key: 'ArrowRight' });
@@ -637,7 +637,7 @@ describe('element', () => {
       throw { code: 'unauthorized', message: 'Not allowed to change this' };
     });
     const element = start(callWS);
-    byRole(content(element), 'radiogroup')[0].children[1].fire('click');
+    byRole(content(element), 'radiogroup')[1].children[1].fire('click');
     await Promise.resolve();
     await Promise.resolve();
     expect(byClass(content(element), 'problem')[0].textContent).toBe('You may no longer change the settings.');
@@ -647,11 +647,11 @@ describe('element', () => {
   it('saves a choice and hands the answer to the page', async () => {
     const callWS = vi.fn(async (msg) => ({ ...config().settings, first_tab: msg.first_tab }));
     const element = start(callWS);
-    byRole(content(element), 'radiogroup')[0].children[1].fire('click');
+    byRole(content(element), 'radiogroup')[1].children[1].fire('click');
     await Promise.resolve();
     await Promise.resolve();
     expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/settings/save', first_tab: 'today' });
-    expect(byRole(content(element), 'radiogroup')[0].children[1].attributes['aria-checked']).toBe('true');
+    expect(byRole(content(element), 'radiogroup')[1].children[1].attributes['aria-checked']).toBe('true');
     expect(byRole(content(element), 'status').at(-1).textContent).toContain('Saved');
   });
 
@@ -824,10 +824,10 @@ describe('element', () => {
       expect(element.section).toBe('routine');
       expect(content(element).children[0].className).toBe('way-back wide');
       element.route = { prefix: '/cunning_plan', path: '/setup' };
-      expect(content(element).children[0].className).toContain('col');
+      expect(content(element).children[1].className).toContain('col');
       element.route = { prefix: '/cunning_plan', path: '/setup/page' };
       expect(element.section).toBe(null);
-      expect(content(element).children[0].className).toContain('col');
+      expect(content(element).children[1].className).toContain('col');
     }
   });
 });

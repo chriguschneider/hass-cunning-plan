@@ -64,6 +64,31 @@ const {
 const linksLib = await import(besideUrl(import.meta.url, 'cunning-plan-links.js'));
 const { LINKS_STYLE, linkCalendars, linkFailure, linkText, linksKey, linksModel, loadLinkEvents, renderLinks } = linksLib;
 
+const stepsLib = await import(besideUrl(import.meta.url, 'cunning-plan-steps.js'));
+const {
+  STEPS_STYLE,
+  afterStepPath,
+  createCalendarsMessage,
+  createTypesMessage,
+  doneMessage,
+  foreignMessage,
+  foreignRows,
+  isBareSetup,
+  leaveOutMessage,
+  newStepsState,
+  pageChanges,
+  peopleRows,
+  presetRows,
+  refusalText,
+  renderSteps,
+  renderWays,
+  setupState,
+  stepFromRoute,
+  stepPath,
+  stepsModel,
+  stepTarget,
+} = stepsLib;
+
 export const SETTINGS_TAG = 'cunning-plan-settings';
 const DOMAIN = 'cunning_plan';
 
@@ -343,12 +368,16 @@ export async function waitForConfig(
  * `calendarBusy` and `calendarNote` the same for the calendars. `ask` is the
  * open question (`{ question, confirm }` texts, or true for unsaved changes).
  */
-export function settingsModel({ config, hass, narrow = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarPage = null, calendarForm = null, calendarBusy = null, calendarNote = null, links = null, prefix = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, typePage = null, editor = null, typeBusy = null, typeNote = null, calendarPage = null, calendarForm = null, calendarBusy = null, calendarNote = null, links = null, prefix = null, step = null, stepsState = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   const linksView = linksModel({ config, hass, state: links, now, narrow });
   const admin = Boolean(hass?.user?.is_admin);
+  // The choice and the steps are for administrators only.
+  const stepNow = admin && config?.settings ? step : null;
   return {
+    steps: stepNow == null ? null : stepsModel({ config, hass, step: stepNow, state: stepsState ?? newStepsState(), prefix }),
+    ways: admin && config?.settings ? { lang, mode: stepNow == null ? 'overview' : 'steps', step: stepNow } : null,
     ask: ask
       ? {
           question: ask.question ?? editorText(lang, 'leave_question'),
@@ -385,8 +414,10 @@ export function settingsModel({ config, hass, narrow = false, ask = false, secti
 
 /** Everything of a model that is drawn except the typed text, as one comparable text. */
 export function drawnKey(model) {
-  const { page, types, calendars, links, name, ...rest } = model;
-  return JSON.stringify([rest, page, typesKey(types), calendarsKey(calendars), linksKey(links)]);
+  const { page, types, calendars, links, name, steps, ...rest } = model;
+  // The name typed on the step "This page" is kept in the field itself.
+  const stepsKey = steps?.page ? { ...steps, page: { ...steps.page, title: null } } : steps;
+  return JSON.stringify([rest, page, typesKey(types), calendarsKey(calendars), linksKey(links), stepsKey]);
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -700,7 +731,12 @@ function wayBack(doc, model, handlers, title) {
 
 function renderContent(doc, model, handlers) {
   const root = el(doc, 'div', 'content settings');
+  if (model.steps) {
+    root.append(renderWays(doc, model.ways, handlers.steps ?? {}), ...renderSteps(doc, model.steps, handlers.steps ?? {}));
+    return root;
+  }
   if (!model.section) {
+    if (model.ways) root.append(renderWays(doc, model.ways, handlers.steps ?? {}));
     // The areas, then the settings of the page itself; side by side where there is room.
     const areas = renderAreas(doc, model, handlers);
     const settings = renderPage(doc, model, handlers);
@@ -803,6 +839,16 @@ export class CunningPlanSettings extends Base {
     this.onNavigate = null;
     this.onIntegration = null;
     this.onPath = null;
+    // Set by the page: "Enter the first event" and "Go to Today" of the summary.
+    this.onNewEvent = null;
+    this.onSelectTab = null;
+    // The step the address names (1 to 4, 'done', or null), whether it is the bare tab,
+    // and what the user changed on the open step.
+    this._routeStep = null;
+    this._bare = false;
+    this._redirected = false;
+    this._stepSeen = null;
+    this._stepsState = newStepsState();
   }
 
   set hass(hass) {
@@ -944,6 +990,9 @@ export class CunningPlanSettings extends Base {
   set route(value) {
     // Where the page lives: `/cunning_plan`, or `/calendar` when it replaces the standard calendar.
     this._prefix = value?.prefix ?? null;
+    this._routeStep = stepFromRoute(value);
+    this._bare = isBareSetup(value);
+    if (!this._bare) this._redirected = false;
     const page = typePageFromRoute(value);
     const moved = JSON.stringify(page) !== JSON.stringify(this._typePage);
     this._typePage = page;
@@ -987,7 +1036,7 @@ export class CunningPlanSettings extends Base {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE + LINKS_STYLE;
+      style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE + LINKS_STYLE + STEPS_STYLE;
       this._content = document.createElement('div');
       this._root.append(style, this._content);
       this.classList?.toggle('page', true);
@@ -1242,9 +1291,36 @@ export class CunningPlanSettings extends Base {
     };
   }
 
+  /**
+   * The step shown: the one the address names, or for the bare tab of an
+   * administrator who has not finished the saved one. Null for the overview
+   * and for everyone else.
+   */
+  _currentStep() {
+    if (!this._hass?.user?.is_admin || !this._config?.settings) return null;
+    if (this._routeStep != null) return this._routeStep;
+    if (this._bare && !setupState(this._config).done) return Number(stepTarget(this._config)) || 'done';
+    return null;
+  }
+
+  /** The bare tab of a setup that is not done goes to its step (once per visit). */
+  _redirectToStep() {
+    if (!this._bare || this._redirected || this._currentStep() == null) return;
+    this._redirected = true;
+    this.onPath?.(`${this._prefix || `/${DOMAIN}`}/setup/${stepPath(stepTarget(this._config))}`, { replace: true });
+  }
+
   _render(force = false) {
     if (!this._content || !this._hass) return;
     this._syncLinks();
+    this._redirectToStep();
+    const step = this._currentStep();
+    if (step !== this._stepSeen) {
+      // Another step starts from what is saved, and its title takes the focus.
+      this._stepSeen = step;
+      this._stepsState = newStepsState();
+      if (typeof step === 'number') this._focusNext = 'title';
+    }
     this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
     this._content.className = this._narrow ? 'narrow' : '';
     // Where the page is, to stay there when Back meets unsaved changes. Not
@@ -1271,6 +1347,8 @@ export class CunningPlanSettings extends Base {
       calendarBusy: this._calBusy,
       calendarNote: this._calNote,
       links: this._links,
+      step,
+      stepsState: this._stepsState,
     });
     // A config is drawn once it is there; until then the tab is a quiet shape.
     const key = `${this._config ? 1 : 0}|${drawnKey(model)}|${this._config?.settings?.sidebar_title ?? ''}`;
@@ -1305,6 +1383,7 @@ export class CunningPlanSettings extends Base {
         types: this._typeHandlers(),
         calendars: this._calendarHandlers(),
         links: this._linkHandlers(),
+        steps: this._stepsHandlers(),
         integration: () => this.onIntegration?.(),
         open: (section) => this._leaveTo(section),
         back: () => this._leaveTo(null),
@@ -1323,6 +1402,140 @@ export class CunningPlanSettings extends Base {
         if (node.getAttribute('data-focus') === focusKey) node.focus?.();
       }
     }
+  }
+
+  // --- The steps ---
+
+  _stepsRows(step) {
+    const lang = this._lang();
+    const state = this._stepsState;
+    if (step === 1) return peopleRows(this._config, this._hass, state, lang);
+    if (step === 2) return foreignRows(this._config, this._hass, state, lang);
+    return presetRows(this._config, lang, state);
+  }
+
+  _stepsHandlers() {
+    const change = (edit) => {
+      if (this._stepsState.busy) return;
+      edit(this._stepsState);
+      this._render();
+    };
+    return {
+      go: (step) => this._leaveTo(stepPath(step)),
+      back: () => this._leaveTo(stepPath((this._currentStep() ?? 2) - 1)),
+      way: (value) => this._leaveTo(value === 'overview' ? null : stepPath(stepTarget(this._config))),
+      toggle: (key, on) =>
+        change((state) => {
+          if (this._currentStep() === 3) state.types[key] = on;
+          else if (key === 'family') state.family = on;
+          else state.people[key] = on;
+        }),
+      picker: (key) => change((state) => (state.picker = state.picker === key ? null : key)),
+      color: (key, hex) =>
+        change((state) => {
+          state.colors[key] = hex;
+          state.picker = null;
+        }),
+      person: (entity, person) => change((state) => (state.foreign[entity] = { ...state.foreign[entity], person })),
+      show: (entity, shown) => change((state) => (state.foreign[entity] = { ...state.foreign[entity], shown })),
+      // Typed text stays in its field: the page is not drawn anew.
+      title: (text) => {
+        if (!this._stepsState.busy) this._stepsState.title = text;
+      },
+      replace: (on) => change((state) => (state.replace = on)),
+      main: () => this._stepMain(),
+      leaveOut: () => this._stepLeaveOut(),
+      newEvent: () => this.onNewEvent?.(),
+      today: () => this.onSelectTab?.('today'),
+    };
+  }
+
+  /** Store where the setup stands; the server answers with the settings. */
+  async _saveSetup(message) {
+    const settings = await this._hass.callWS(message);
+    this._config = { ...this._config, settings };
+    this.onChanged?.(this._config);
+  }
+
+  /** Create what `message` says (setup/create) and wait for the reload that brings it. */
+  async _createStep(message, kind) {
+    if (!message) return;
+    const before = Object.keys(this._config?.[kind] ?? {}).length;
+    const result = await this._hass.callWS(message);
+    const created = result?.[kind]?.length ?? 0;
+    if (!created) return;
+    const fresh = await this._waitFor((config) => Object.keys(config[kind] ?? {}).length >= before + created);
+    if (fresh) this._config = fresh;
+    this.onChanged?.(fresh);
+  }
+
+  /** The words at the step for a refusal, and the right gone. */
+  _stepFailed(error) {
+    const state = this._stepsState;
+    state.busy = false;
+    state.note = { text: refusalText(error, this._lang(), errorText), problem: true };
+    if (isDenied(error)) this.onDenied?.();
+    this._render();
+  }
+
+  /** The main button: do the step, store that it is done, go on. */
+  async _stepMain() {
+    const step = this._currentStep();
+    const state = this._stepsState;
+    if (typeof step !== 'number' || state.busy || !this._hass?.callWS) return;
+    const lang = this._lang();
+    state.busy = true;
+    state.note = null;
+    this._render();
+    let path = afterStepPath(step);
+    try {
+      if (step === 1) await this._createStep(createCalendarsMessage(this._stepsRows(1), lang), 'calendars');
+      else if (step === 2) {
+        const message = foreignMessage(this._config, this._hass, this._stepsRows(2));
+        if (message) {
+          const result = await this._hass.callWS(message);
+          this._config = applyCalendarsResult(this._config, result);
+          this.onChanged?.(this._config);
+        }
+      } else if (step === 3) await this._createStep(createTypesMessage(this._stepsRows(3), lang), 'types');
+      const patch = step === 4 ? pageChanges(this._config.settings, state) : {};
+      await this._saveSetup(doneMessage(this._config, step));
+      if (Object.keys(patch).length) {
+        // The page at /calendar would turn into the standard calendar: leave it first.
+        if (patch.replace_calendar === false && this._prefix === '/calendar') {
+          this.onPath?.(`/${DOMAIN}/setup/${path}`, { replace: true });
+          path = null;
+        }
+        const settings = await this._hass.callWS(settingsMessage(patch));
+        this._config = { ...this._config, settings };
+        this.onChanged?.(this._config);
+      }
+    } catch (error) {
+      this._stepFailed(error);
+      return;
+    }
+    state.busy = false;
+    if (path) this.onNavigate?.(path);
+    this._render();
+  }
+
+  /** "Leave out": nothing is done, only stored, and the step is marked. */
+  async _stepLeaveOut() {
+    const step = this._currentStep();
+    const state = this._stepsState;
+    if (typeof step !== 'number' || state.busy || !this._hass?.callWS) return;
+    state.busy = true;
+    state.note = null;
+    this._render();
+    try {
+      await this._saveSetup(leaveOutMessage(this._config, step));
+    } catch (error) {
+      this._stepFailed(error);
+      return;
+    }
+    state.busy = false;
+    this.onNavigate?.(afterStepPath(step));
+    this._render();
   }
 
   // --- The event types ---

@@ -14,6 +14,7 @@ const TODAY_TAG = 'cunning-plan-today';
 const TODAY_FILENAME = 'cunning-plan-today.js';
 const SETUP_TAG = 'cunning-plan-settings';
 const SETUP_FILENAME = 'cunning-plan-settings.js';
+const STEPS_FILENAME = 'cunning-plan-steps.js';
 // Where an administrator sets up calendars (the empty Today tab).
 const INTEGRATION_PATH = `/config/integrations/integration/${DOMAIN}`;
 // The head keeps this name, whatever the sidebar calls the page.
@@ -205,6 +206,20 @@ export function setupUrl(moduleUrl) {
   return besideUrl(moduleUrl, SETUP_FILENAME);
 }
 
+/** The module of the steps and the first page beside this one, with the same query (`?v=`). */
+export function stepsUrl(moduleUrl) {
+  return besideUrl(moduleUrl, STEPS_FILENAME);
+}
+
+/**
+ * Whether there is no calendar at all (issue #199): ours, others and hidden
+ * ones all count. The page then shows its first page instead of Calendar and
+ * Today. False until cunning_plan/config has answered with the settings.
+ */
+export function noCalendarAtAll(config) {
+  return Boolean(config?.settings) && Object.keys(config.calendars ?? {}).length === 0 && Object.keys(config.foreign ?? {}).length === 0;
+}
+
 /** The module with design.css beside this one, with the same query. */
 export function designUrl(moduleUrl) {
   return besideUrl(moduleUrl, DESIGN_FILENAME);
@@ -369,6 +384,10 @@ export const STYLE = `
   .full > .tab-panel { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .full > .tab-panel > * { flex: 1 1 auto; min-height: 0; }
   .has-fab .full { --cunning-plan-fab-space: ${FAB_SPACE}; }
+
+  /* The first page, while there is no calendar at all. */
+  .empty { align-content: center; }
+  .empty .actions { justify-content: center; }
 `;
 
 const Base = globalThis.HTMLElement ?? class {};
@@ -710,6 +729,9 @@ export class CunningPlanPanel extends Base {
     setup.onNavigate = (section) =>
       navigateTo(`${tabPath(this._route?.prefix, 'setup')}${section ? `/${section}` : ''}`);
     setup.onIntegration = () => navigateTo(INTEGRATION_PATH);
+    // The summary of the steps leads on.
+    setup.onNewEvent = () => this.newEvent();
+    setup.onSelectTab = (key) => this.selectTab(key);
     // Where Back wanted to go, after unsaved changes were discarded.
     setup.onPath = (path, options) => navigateTo(path, options);
     // A save the server refused for the right: ask again, and the tab goes.
@@ -803,7 +825,7 @@ export class CunningPlanPanel extends Base {
     for (const tab of this._tabs) {
       const button = this._tabButtons.get(tab.key);
       const selected = tab.key === this._active;
-      const count = badgeCount(tab.badge?.(this));
+      const count = noCalendarAtAll(this._config) ? 0 : badgeCount(tab.badge?.(this));
       button.setAttribute('aria-selected', String(selected));
       button.setAttribute('tabindex', selected ? '0' : '-1');
       button.setAttribute('aria-label', tabLabel(panelText(lang, tab.key), count));
@@ -832,8 +854,9 @@ export class CunningPlanPanel extends Base {
       this._panels.set(tab.key, section);
       this._main.append(section);
     }
-    for (const [key, section] of this._panels) section.hidden = key !== this._active;
-    this._main.className = active?.full ? 'content full' : 'content';
+    const first = this._firstShown();
+    for (const [key, section] of this._panels) section.hidden = key !== this._active || first;
+    this._main.className = active?.full && !first ? 'content full' : 'content';
   }
 
   /**
@@ -847,7 +870,72 @@ export class CunningPlanPanel extends Base {
     this._updateCard(calendars);
     this._updateToday(calendars);
     this._updateSetup();
+    this._updateFirst();
     this._renderFrame();
+  }
+
+  /** The first page stands in for Calendar and Today while there is no calendar at all. */
+  _firstShown() {
+    return noCalendarAtAll(this._config) && (this._active === 'calendar' || this._active === 'today');
+  }
+
+  async _loadSteps() {
+    if (this._stepsLoading) return;
+    this._stepsLoading = true;
+    try {
+      this._stepsLib = await import(stepsUrl(import.meta.url));
+    } catch (error) {
+      console.error('cunning-plan-panel: the first page could not be loaded', error);
+      return;
+    } finally {
+      this._stepsLoading = false;
+    }
+    this._update();
+  }
+
+  /** Draw the first page when it is due; the module of the steps is loaded only then. */
+  _updateFirst() {
+    if (!this._root || !this._hass) return;
+    if (!this._firstBox) {
+      this._firstBox = document.createElement('div');
+      this._firstBox.className = 'first wide';
+      this._main.append(this._firstBox);
+    }
+    const show = this._firstShown();
+    this._firstBox.hidden = !show;
+    if (!show) return;
+    if (!this._stepsLib) {
+      this._loadSteps();
+      return;
+    }
+    const model = this._stepsLib.firstModel({ config: this._config, hass: this._hass });
+    const key = JSON.stringify(model);
+    if (key === this._firstKey) return;
+    this._firstKey = key;
+    this._firstBox.replaceChildren(
+      this._stepsLib.renderFirst(document, model, { steps: () => this._firstSteps(model), myself: () => this._firstMyself(model) }, iconUrl(import.meta.url)),
+    );
+  }
+
+  _firstSteps(model) {
+    navigateTo(`${tabPath(this._route?.prefix, 'setup')}/steps/${model.target}`);
+  }
+
+  /** "Do it myself": an administrator stores that the setup is done; then the overview. */
+  async _firstMyself(model) {
+    const overview = `${tabPath(this._route?.prefix, 'setup')}/overview`;
+    if (!model.admin) {
+      navigateTo(overview);
+      return;
+    }
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/setup/save`, done: true });
+    } catch (error) {
+      console.error('cunning-plan-panel: the setup could not be stored', error);
+      return;
+    }
+    navigateTo(overview);
+    this._fetchOwn();
   }
 
   /** Pass `hass`, `narrow` and the calendars on to Today; shown again, it catches up. */
@@ -866,7 +954,8 @@ export class CunningPlanPanel extends Base {
 
   _renderFrame() {
     const lang = panelLanguage(this._hass);
-    const canAdd = Boolean(this._card?.canAdd);
+    // No "New event" and no number on a tab while there is no calendar at all.
+    const canAdd = Boolean(this._card?.canAdd) && !noCalendarAtAll(this._config);
     const layout = frameLayout({
       narrow: this._narrow,
       tabs: this._tabs,
