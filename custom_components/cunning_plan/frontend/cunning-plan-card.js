@@ -586,15 +586,19 @@ function dayFormat(ctx, options) {
   return new Intl.DateTimeFormat(ctx.locale, { timeZone: 'UTC', ...options });
 }
 
-/** "11–17 Jan 2027", "January 2027" or "Mon 11 January", in the user's locale. */
-export function periodTitle(period, ctx) {
+/**
+ * "11–17 Jan 2027", "January 2027" or "Mon 11 January", in the user's locale.
+ * `year: false` leaves out the year (a very narrow card, issue #97).
+ */
+export function periodTitle(period, ctx, { year = true } = {}) {
+  const withYear = year ? { year: 'numeric' } : {};
   switch (period.view) {
     case 'month':
-      return dayFormat(ctx, { month: 'long', year: 'numeric' }).format(utcDate(period.anchor));
+      return dayFormat(ctx, { month: 'long', ...withYear }).format(utcDate(period.anchor));
     case 'day':
       return dayFormat(ctx, { weekday: 'short', day: 'numeric', month: 'long' }).format(utcDate(period.anchor));
     default:
-      return dayFormat(ctx, { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(
+      return dayFormat(ctx, { day: 'numeric', month: 'short', ...withYear }).formatRange(
         utcDate(period.firstDay),
         utcDate(period.lastDay),
       );
@@ -2259,7 +2263,8 @@ export const PANEL_MORE_ID = 'panel-more';
  * The panel as nodes. `model`: `layout` (wide or narrow), `open` (narrow:
  * the opening part is shown), `title` (narrow: the shown period, on the
  * button that opens), `period`, `view`, `next` (of nextEvent), `calendars`
- * (of panelCalendars), `canAdd`, `firstWeekday`. `ctx` is that of the views.
+ * (of panelCalendars), `canAdd` ("Add event" when wide, + when narrow),
+ * `firstWeekday`. `ctx` is that of the views.
  *
  * Every control is a real button. `data-focus` names it, so that the card
  * can give the focus back after a redraw.
@@ -2289,7 +2294,37 @@ export function renderPanel(doc, model, ctx) {
     const chevron = el(doc, 'ha-icon', 'chevron');
     chevron.setAttribute('icon', model.open ? 'mdi:chevron-up' : 'mdi:chevron-down');
     toggle.appendChild(chevron);
-    panel.appendChild(toggle);
+    // The first row (issue #97): the title that opens, previous, Today, next
+    // and a round + that does what "Add event" does.
+    const head = el(doc, 'div', 'panel-head');
+    head.appendChild(toggle);
+    const nav = el(doc, 'div', 'panel-nav');
+    const navButton = (action, icon, label) => {
+      const button = el(doc, 'button', 'nav-button');
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-action', action);
+      button.setAttribute('data-focus', action);
+      if (icon) {
+        button.setAttribute('aria-label', label);
+        button.setAttribute('title', label);
+        const glyph = el(doc, 'ha-icon');
+        glyph.setAttribute('icon', icon);
+        button.appendChild(glyph);
+      } else {
+        button.textContent = label;
+      }
+      return button;
+    };
+    nav.appendChild(navButton('previous', 'mdi:chevron-left', t(ctx.lang, 'previous')));
+    nav.appendChild(navButton('today', null, t(ctx.lang, 'today')));
+    nav.appendChild(navButton('next', 'mdi:chevron-right', t(ctx.lang, 'next')));
+    if (model.canAdd) {
+      const plus = navButton('add', 'mdi:plus', t(ctx.lang, 'add_event'));
+      plus.className = 'nav-button panel-plus';
+      nav.appendChild(plus);
+    }
+    head.appendChild(nav);
+    panel.appendChild(head);
 
     const row = el(doc, 'div', 'panel-row');
     const people = el(doc, 'div', 'person-switches');
@@ -3295,6 +3330,35 @@ export function editorConfig(value, previous = {}) {
 /** A view's name, e.g. "Week" or "3 days". */
 export function viewLabel(lang, view, daysCount = CARD_DEFAULTS.days_count) {
   return t(lang, `view_${view}`, { count: daysCount });
+}
+
+// Below this card width a narrow card's title leaves out the year (issue #97).
+export const TOOLBAR_TIGHT_PX = 350;
+
+/**
+ * The toolbar of a panel layout (issue #97). `parts` are its groups in the
+ * visible order, which is also the keyboard order; with `words` the views are
+ * named instead of drawn as icons. A narrow card keeps only the views here:
+ * title, navigation and + are the panel's first row. `off` (one calendar or
+ * `panel: off`) is the toolbar from before.
+ */
+export function toolbarLayout(layout) {
+  if (layout === 'wide') return { parts: ['period', 'nav', 'views'], words: true };
+  if (layout === 'narrow') return { parts: ['views'], words: true };
+  return { parts: ['period', 'views', 'nav'], words: false };
+}
+
+/** What a view button shows, `text` or `icon`. Its name is always viewLabel. */
+export function viewButtonContent(lang, view, daysCount, words) {
+  if (words) return { text: viewLabel(lang, view, daysCount), icon: null };
+  if (VIEW_ICONS[view]) return { text: '', icon: VIEW_ICONS[view] };
+  // `days` has no icon: the number of days.
+  return { text: String(daysCount), icon: null };
+}
+
+/** Whether a card `width` px wide is below TOOLBAR_TIGHT_PX; unknown is not. */
+export function isTight(width) {
+  return Number.isFinite(width) && width > 0 && width < TOOLBAR_TIGHT_PX;
 }
 
 export function editorSchema(
@@ -4868,12 +4932,24 @@ export const STYLES = `
   .period { flex: 1 1 100%; font-weight: 500; color: var(--primary-text-color); }
   .view-buttons, .nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; }
   .nav { margin-left: auto; }
-  .toolbar button {
+  .toolbar button, .panel-head .nav-button {
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     min-width: ${TOOLBAR_BUTTON_PX}px; height: 32px; padding: 0 6px; border-radius: 16px; cursor: pointer;
     border: 1px solid var(--divider-color); background: none; font: inherit; font-size: 0.875em;
     color: var(--primary-text-color); --mdc-icon-size: 18px;
   }
+  /* With a panel (issue #97): a larger title, then the navigation, the views
+     in words at the right edge; they go to a second row if they do not fit. */
+  .layout.wide .toolbar button, .layout.narrow .toolbar button, .panel-head .nav-button {
+    flex: none; white-space: nowrap; }
+  .layout.wide .period { flex: 0 1 auto; min-width: 0; font-size: 1.5em; font-weight: 400; }
+  .layout.wide .nav { margin-left: 0; }
+  .layout.wide .view-buttons { margin-left: auto; }
+  /* Narrow: one row of views that scrolls sideways, without a scroll bar. */
+  .layout.narrow .view-buttons { flex-wrap: nowrap; max-width: 100%; overflow-x: auto;
+    scrollbar-width: none; }
+  .layout.narrow .view-buttons::-webkit-scrollbar { display: none; }
+  .layout.narrow .toolbar button { padding: 0 10px; }
   .toolbar button[aria-pressed="true"] {
     background: var(--primary-color); border-color: var(--primary-color);
     color: var(--text-primary-color, #fff);
@@ -5028,6 +5104,12 @@ export const STYLES = `
   .panel-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
     max-width: 100%; font-weight: 500; --mdc-icon-size: 20px; }
   .period-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The narrow first row (issue #97): the title gives way, the buttons do not. */
+  .panel-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .panel-head .panel-toggle { flex: 1 1 auto; min-width: 0; font-size: 1.2em; }
+  .panel-nav { display: flex; align-items: center; gap: ${TOOLBAR_GAP_PX}px; flex: none; }
+  .panel-head .panel-plus { margin-left: 6px; width: 32px; padding: 0; border-radius: 50%;
+    border-color: var(--primary-color); background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .panel-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .person-switches { display: flex; flex-wrap: wrap; gap: 4px; flex: 0 1 auto; min-width: 0; }
   .person-switch { border-radius: 50%; flex: none; }
@@ -5205,6 +5287,11 @@ export const STYLES = `
     padding: 0 12px; background: var(--cp-pill); }
   :host(.look-bubble) .toolbar button[aria-pressed="true"] { background: var(--primary-color);
     color: var(--text-primary-color); }
+  /* Narrow, the first row and the views stay one row each at 350 px (issue #97). */
+  :host(.look-bubble) .panel-head .nav-button { border: none; border-radius: var(--cp-pill-radius); height: 36px;
+    padding: 0 8px; background: var(--cp-pill); }
+  :host(.look-bubble) .panel-head .panel-plus { width: 36px; padding: 0; background: var(--primary-color); }
+  :host(.look-bubble) .layout.narrow .toolbar button { padding: 0 10px; }
   :host(.look-bubble) .block, :host(.look-bubble) .chip, :host(.look-bubble) .month-event,
   :host(.look-bubble) .month-span { border-radius: var(--cp-block-radius); }
   :host(.look-bubble) .block[data-continues-before] { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -5329,7 +5416,7 @@ export class CunningPlanCard extends Base {
     const grid = layout !== 'off' && this._view !== 'list' && this._view !== 'month';
     const moved = grid && Math.abs(width - (this._drawnWidth ?? width)) >= 16;
     this._drawnWidth ??= width;
-    if (layout !== this._layout || moved) {
+    if (layout !== this._layout || moved || isTight(width) !== this._tight) {
       this._drawnWidth = width;
       this._render();
     }
@@ -5770,28 +5857,23 @@ export class CunningPlanCard extends Base {
     this._todayButton = el(document, 'button');
     this._todayButton.type = 'button';
     this._todayButton.addEventListener('click', () => this._navigate(this._view, null));
-    const nav = el(document, 'div', 'nav');
-    nav.append(this._previous, this._todayButton, this._next);
+    this._nav = el(document, 'div', 'nav');
+    this._nav.append(this._previous, this._todayButton, this._next);
     this._viewButtonFor = {};
     // Switching keeps the day the user looks at.
     const switchTo = (view) => () =>
       this._navigate(view, switchAnchor(this._period(), view, this._today(), this._anchor ?? null));
     for (const view of VIEWS) {
-      if (VIEW_ICONS[view]) {
-        this._viewButtonFor[view] = iconButton(VIEW_ICONS[view], switchTo(view));
-      } else {
-        // The number of days is the button's visible label; "3 days" is its name.
-        const button = el(document, 'button', 'count');
-        button.type = 'button';
-        button.addEventListener('click', switchTo(view));
-        this._viewButtonFor[view] = button;
-      }
+      const button = el(document, 'button', VIEW_ICONS[view] ? '' : 'count');
+      button.type = 'button';
+      button.addEventListener('click', switchTo(view));
+      this._viewButtonFor[view] = button;
     }
-    toolbar.append(this._periodTitle, this._viewButtons, nav);
     return toolbar;
   }
 
-  _renderToolbar(period, ctx) {
+  _renderToolbar(period, ctx, layout) {
+    const { parts, words } = toolbarLayout(layout);
     this._periodTitle.textContent = periodTitle(period, ctx);
     const label = (button, text) => {
       button.setAttribute('aria-label', text);
@@ -5802,10 +5884,25 @@ export class CunningPlanCard extends Base {
     this._todayButton.textContent = t(ctx.lang, 'today');
     const views = this._config.views;
     this._viewButtons.hidden = views.length < 2;
+    const count = this._config.days_count;
+    // Only a new text or icon is written: a focused button keeps its focus.
+    const content = `${words}|${ctx.lang}|${count}`;
+    const rewrite = this._viewContent !== content;
+    this._viewContent = content;
     for (const view of views) {
       const button = this._viewButtonFor[view];
-      label(button, viewLabel(ctx.lang, view, this._config.days_count));
-      if (view === 'days') button.textContent = String(this._config.days_count);
+      // The name is the label in words, also where an icon is shown.
+      label(button, viewLabel(ctx.lang, view, count));
+      if (rewrite) {
+        const { text, icon } = viewButtonContent(ctx.lang, view, count, words);
+        if (icon) {
+          const glyph = document.createElement('ha-icon');
+          glyph.setAttribute('icon', icon);
+          button.replaceChildren(glyph);
+        } else {
+          button.textContent = text;
+        }
+      }
       button.setAttribute('aria-pressed', String(view === this._view));
     }
     // Re-inserting a focused button would drop the keyboard focus.
@@ -5813,6 +5910,14 @@ export class CunningPlanCard extends Base {
     if (this._viewOrder !== order) {
       this._viewOrder = order;
       this._viewButtons.replaceChildren(...views.map((view) => this._viewButtonFor[view]));
+    }
+    // The groups in their visible order, which is the keyboard order too;
+    // moved only when the layout changes.
+    const key = parts.join();
+    if (this._toolbarParts !== key) {
+      this._toolbarParts = key;
+      const groups = { period: this._periodTitle, nav: this._nav, views: this._viewButtons };
+      this._toolbar.replaceChildren(...parts.map((part) => groups[part]));
     }
   }
 
@@ -5848,7 +5953,7 @@ export class CunningPlanCard extends Base {
     const model = {
       layout,
       open: Boolean(this._panelOpen),
-      title: periodTitle(period, ctx),
+      title: periodTitle(period, ctx, { year: !this._tight }),
       period,
       view: this._view,
       next,
@@ -5874,6 +5979,16 @@ export class CunningPlanCard extends Base {
       if (this._hidden.has(calendar)) this._hidden.delete(calendar);
       else this._hidden.add(calendar);
       this._render();
+      return;
+    }
+    // The narrow panel's first row (issue #97).
+    const action = target.closest?.('.nav-button')?.getAttribute('data-action');
+    if (action === 'previous' || action === 'next') {
+      this._step(action === 'next' ? 1 : -1);
+      return;
+    }
+    if (action === 'today') {
+      this._navigate(this._view, null);
       return;
     }
     const day = target.closest?.('[data-goto]')?.getAttribute('data-goto');
@@ -6465,15 +6580,15 @@ export class CunningPlanCard extends Base {
     };
     ctx.looks = calendarLooks(this._entries, ctx.calendars, this._hass);
     this._looks = ctx.looks;
-    const layout = this._config.entities.length
-      ? panelLayout(this._config.panel, this._width ?? this.clientWidth, this._layout)
-      : 'off';
+    const width = this._width ?? this.clientWidth;
+    const layout = this._config.entities.length ? panelLayout(this._config.panel, width, this._layout) : 'off';
     this._layout = layout;
+    this._tight = isTight(width);
     this._layoutBox.className = layout === 'off' ? 'layout' : `layout ${layout}`;
     this._panelHost.hidden = layout === 'off';
     this._addButton.textContent = t(ctx.lang, 'add_event');
-    // In a wide card "Add event" is only in the panel.
-    this._actions.hidden = !this._controllable().length || layout === 'wide';
+    // With a panel "Add event" is in it: a button when wide, + when narrow.
+    this._actions.hidden = !this._controllable().length || layout !== 'off';
     const messages = [];
     if (!this._config.entities.length) {
       messages.push(el(document, 'div', 'message', t(ctx.lang, 'no_entities')));
@@ -6504,7 +6619,7 @@ export class CunningPlanCard extends Base {
     ctx.views = this._config.views;
     const period = this._period(ctx.today);
     this._toolbar.hidden = !this._config.entities.length;
-    this._renderToolbar(period, ctx);
+    this._renderToolbar(period, ctx, layout);
 
     // Until the events of a new period arrive, its frame is drawn empty.
     const loaded =
