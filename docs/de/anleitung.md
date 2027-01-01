@@ -178,11 +178,15 @@ weitermachen.
    und Essen als Vorlagen mit Symbol, Farbe, Alltag und Anwesenheit (Klavier hat
    ein Textfeld „Lehrperson“). Die ersten vier sind an; gibt es schon eine Art,
    starten die anderen aus, und eine mit gleichem Namen ist fest eingeschaltet.
-4. **Diese Seite**: der Name in der Seitenleiste und **Den Standardkalender
-   ersetzen**, was erst mit **Fertig** gilt.
+4. **Diese Seite**: der Name in der Seitenleiste, **Den Standardkalender
+   ersetzen** und, wenn es einen Benutzer gibt, der kein Administrator ist,
+   **Wer sieht die Seite?** mit denselben Zeilen wie auf der eigenen Seite
+   (siehe unten). Das alles gilt erst mit **Fertig**; die schlichte Taste,
+   Zurück und die Reihe der Schritte senden nichts.
 
 Die Zusammenfassung, **Cunning Plan ist eingerichtet**, sagt zu jedem Schritt,
-was eingestellt ist, und wie viele Schritte nicht gemacht wurden; **Ändern** oder
+was eingestellt ist („Kalender, neben dem Standardkalender, alle ausser Alex“,
+wenn jemand ausgeschaltet ist), und wie viele Schritte nicht gemacht wurden; **Ändern** oder
 **Nachholen** führt zu einem Schritt, **Ersten Termin eintragen** und **Zu
 Heute** gehen weiter.
 
@@ -325,6 +329,9 @@ Grund:
 - **In der Seitenleiste zeigen** (Schalter; ist er aus, sagt ein Hinweis, dass
   die Seite unter `/cunning_plan` bleibt und dass es den Schalter auch in Home
   Assistant gibt).
+- **Wer die Seite sieht** (nur Administratoren): „Alle“, „Alle ausser Alex und
+  Sam“, „Alle ausser 3“ oder „Nur Admins“ und ein Pfeil zur eigenen Seite
+  (siehe [Wer die Seite sieht](#wer-die-seite-sieht)).
 - **Name in der Seitenleiste**: der Name oder „Kalender“ und ein Pfeil zu einem
   eigenen Formular. Vor **Speichern** wird nichts gespeichert; Speichern geht
   zurück zur Übersicht und speichert dann; leer heisst „Kalender“ in der
@@ -348,6 +355,37 @@ werden sie gezeigt, sind aber ausgegraut.
 Der Server entscheidet über die Rechte; wird dir das Recht entzogen, während
 der Reiter offen ist, sagt das der nächste Speichervorgang und der Reiter
 verschwindet.
+
+### Wer die Seite sieht
+
+Ein Administrator kann die Seite einzelnen Benutzern vorenthalten, etwa einem
+Kind. Die Seite **Wer die Seite sieht** (`/cunning_plan/setup/who`) hat eine
+Zeile pro Benutzer: den ersten Buchstaben in der Farbe des eigenen Kalenders
+(grau ohne einen); Administratoren mit „immer“ und ohne Schalter, denn sie sehen
+die Seite immer; alle anderen mit einem Schalter, der sofort gespeichert wird.
+Bei einem ausgeschalteten Benutzer, dessen Browser seither nicht offen war,
+steht „Noch in der Seitenleiste: Das ändert sich, wenn diese Person Home
+Assistant das nächste Mal öffnet.“ Die Schalter gehen auch, wenn „In der
+Seitenleiste zeigen“ aus ist.
+
+Was der Schalter für einen ausgeschalteten Benutzer tut:
+
+- Der Eintrag der Seite verschwindet aus seiner Seitenleiste (einmal; mit
+  „Seitenleiste bearbeiten“ holt er ihn zurück, und er kommt wieder, wenn er
+  wieder eingeschaltet, die Integration deaktiviert oder entfernt wird).
+- `/cunning_plan` zeigt nur „Diese Seite ist für dich nicht eingeschaltet.“ und
+  **Kalender öffnen**. Ist „Den Standardkalender ersetzen“ an, bleibt sein
+  einziger Kalender-Eintrag (mit Name und Symbol der Seite), und `/calendar`
+  führt weiter zum bisherigen Kalender unter `/cunning-plan-standard`; ist es
+  aus, sieht er den Kalender von Home Assistant wie immer.
+- Die Befehle der Seite, die Einstellungen, Kalender oder Arten ändern, lehnen
+  ihn ab. Bis der Server geantwortet hat, sieht ein Benutzer, der kein
+  Administrator ist, nur den Kopf der Seite, nie den Kalender.
+
+Was er **nicht** schützt: Karten auf Dashboards bleiben genau, wie sie sind,
+ebenso das, was Home Assistant dieser Person in den Kalendern selbst zu sehen
+und zu ändern erlaubt (die Kalender-Entitäten, die Aktionen `cunning_plan.*`,
+der Kalender von Home Assistant und seine Dialoge).
 
 ### Humor
 
