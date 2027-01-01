@@ -716,7 +716,7 @@ export class CunningPlanPanel extends Base {
       navigateTo(`${tabPath(this._route?.prefix, 'setup')}${section ? `/${section}` : ''}`);
     setup.onIntegration = () => navigateTo(INTEGRATION_PATH);
     // Where Back wanted to go, after unsaved changes were discarded.
-    setup.onPath = (path) => navigateTo(path);
+    setup.onPath = (path, options) => navigateTo(path, options);
     // A save the server refused for the right: ask again, and the tab goes.
     setup.onDenied = () => this._fetchOwn();
     // A change: the answer the tab waited for, or ask anew.

@@ -26,7 +26,6 @@ const {
   typeSaveMessage,
   typesKey,
   typesModel,
-  typesSectionSummary,
   validateDraft,
 } = editorLib;
 const calendarLib = await import(besideUrl(import.meta.url, 'cunning-plan-calendar-editor.js'));
@@ -41,10 +40,10 @@ const {
   calendarsKey,
   calendarsMessage,
   calendarsModel,
-  calendarsSectionSummary,
   draftFromCalendar,
   isCalendarDirty,
   newCalendarDraft,
+  orderedIds,
   renderCalendars,
   validateCalendarDraft,
 } = calendarLib;
@@ -87,28 +86,50 @@ export const SETTINGS_TEXTS = {
   en: {
     types_name: 'Event types',
     calendars_name: 'Calendars and people',
-    links_name: 'Linked with other calendars',
+    links_name: 'Linked events',
     routine_name: 'Daily routine',
     routine_text: 'These repeat nearly every day. Month and list sum them up in one line, and Needs you does not ask about them.',
-    routine_none: 'No event types yet',
-    routine_summary: '{count} of {total} event types',
-    page_name: 'Page',
+    types_none: 'No event types yet',
+    types_one: '1 type',
+    types_many: '{count} types',
+    types_routine: ', {daily} of them daily routine',
+    calendars_one: '1 calendar',
+    calendars_many: '{count} calendars',
+    people_one: ' for 1 person',
+    people_many: ' for {count} people',
+    hidden: ', {count} not shown',
+    links_none: 'No linked events',
+    links_linked: '{count} linked',
+    links_question_one: '1 question open',
+    links_question_many: '{count} questions open',
+    routine_none: 'None',
+    and: 'and',
+    areas: 'Areas',
+    page_name: 'This page',
+    sidebar: 'Show in the sidebar',
+    sidebar_off: 'The page stays at /cunning_plan. This switch is also in Home Assistant: Settings > Devices & services > Cunning Plan > Configure.',
+    name_name: 'Name in the sidebar',
+    name_note: 'Empty means “Calendar” in the language of each user.',
+    replace: 'Replace the standard calendar',
+    replace_note: 'This page opens under /calendar. The standard one stays under /cunning-plan-standard.',
+    replace_needs_sidebar: 'Only with “Show in the sidebar”.',
     opens_with: 'Opens with',
     calendar: 'Calendar',
     today: 'Today',
     who_changes: 'Who may change the settings',
-    only_admins: 'Only administrators',
+    only_admins: 'Admins',
     everyone: 'Everyone',
-    everyone_note: 'Everyone who may change events',
-    admin_only_note: 'Only an administrator can change this',
-    sidebar_name: 'Name in the sidebar',
-    integration_link: 'More on the integration page: sidebar, deleting, import',
+    who_note: 'Only an administrator can change this. Everyone means all who may change events.',
+    more: 'More in Home Assistant',
+    more_note: 'Delete, import',
+    cancel: 'Cancel',
+    save: 'Save',
     humour_name: 'I have no sense of humour',
     humour_text: 'Plain words only.',
     humour_on: 'Saved. The funniest joke in the world is locked away. Nobody was hurt.',
     humour_off: 'Saved. Careful, a deadly joke: read one word at a time.',
-    sections: 'Setup',
     back: 'Back',
+    saved: 'Saved',
     saving: 'Saving and reloading the calendars…',
     saved_late: 'Saved. Reload the page if the change does not show.',
     denied: 'You may no longer change the settings.',
@@ -117,28 +138,50 @@ export const SETTINGS_TEXTS = {
   de: {
     types_name: 'Terminarten',
     calendars_name: 'Kalender und Personen',
-    links_name: 'Mit anderen Kalendern verknüpft',
+    links_name: 'Verknüpfte Termine',
     routine_name: 'Alltag',
     routine_text: 'Das wiederholt sich fast jeden Tag. Monat und Liste fassen es in einer Zeile zusammen, und „Braucht dich“ fragt nicht danach.',
-    routine_none: 'Noch keine Arten',
-    routine_summary: '{count} von {total} Arten',
-    page_name: 'Seite',
+    types_none: 'Noch keine Arten',
+    types_one: '1 Art',
+    types_many: '{count} Arten',
+    types_routine: ', davon {daily} Alltag',
+    calendars_one: '1 Kalender',
+    calendars_many: '{count} Kalender',
+    people_one: ' für 1 Person',
+    people_many: ' für {count} Personen',
+    hidden: ', {count} nicht angezeigt',
+    links_none: 'Keine verknüpften Termine',
+    links_linked: '{count} verknüpft',
+    links_question_one: '1 Frage offen',
+    links_question_many: '{count} Fragen offen',
+    routine_none: 'Keine',
+    and: 'und',
+    areas: 'Bereiche',
+    page_name: 'Diese Seite',
+    sidebar: 'In der Seitenleiste zeigen',
+    sidebar_off: 'Die Seite bleibt unter /cunning_plan. Diesen Schalter gibt es auch in Home Assistant: Einstellungen > Geräte & Dienste > Cunning Plan > Konfigurieren.',
+    name_name: 'Name in der Seitenleiste',
+    name_note: 'Leer heisst „Kalender“, in der Sprache jedes Benutzers.',
+    replace: 'Den Standardkalender ersetzen',
+    replace_note: 'Diese Seite öffnet sich unter /calendar. Der bisherige bleibt unter /cunning-plan-standard.',
+    replace_needs_sidebar: 'Nur zusammen mit „In der Seitenleiste zeigen“.',
     opens_with: 'Öffnet mit',
     calendar: 'Kalender',
     today: 'Heute',
     who_changes: 'Wer die Einstellungen ändern darf',
-    only_admins: 'Nur Administratoren',
+    only_admins: 'Admins',
     everyone: 'Alle',
-    everyone_note: 'Alle, die Termine ändern dürfen',
-    admin_only_note: 'Das kann nur ein Administrator ändern',
-    sidebar_name: 'Name in der Seitenleiste',
-    integration_link: 'Mehr auf der Seite der Integration: Seitenleiste, Löschen, Import',
+    who_note: 'Das kann nur ein Administrator ändern. Alle heisst: wer Termine ändern darf.',
+    more: 'Mehr in Home Assistant',
+    more_note: 'Löschen, Import',
+    cancel: 'Abbrechen',
+    save: 'Speichern',
     humour_name: 'Ich verstehe keinen Humor',
     humour_text: 'Nur klare Worte.',
     humour_on: 'Gespeichert. Der tödlichste Witz der Welt ist weggesperrt. Es gab keine Verletzten.',
     humour_off: 'Gespeichert. Vorsicht, tödlicher Witz: nur Wort für Wort lesen.',
-    sections: 'Einrichten',
     back: 'Zurück',
+    saved: 'Gespeichert',
     saving: 'Wird gespeichert, die Kalender werden neu geladen…',
     saved_late: 'Gespeichert. Lade die Seite neu, wenn die Änderung nicht erscheint.',
     denied: 'Du darfst die Einstellungen nicht mehr ändern.',
@@ -151,22 +194,28 @@ export function settingsText(lang, key, vars = {}) {
   return text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? String(vars[name]) : match));
 }
 
-/** The sections of Setup, in order; `key` is also the last part of their address. */
+/** The areas of the overview, in order; `key` is also the last part of their address. */
 export const SECTIONS = Object.freeze([
   { key: 'types', icon: 'mdi:shape' },
   { key: 'calendars', icon: 'mdi:calendar-account' },
   { key: 'links', icon: 'mdi:link-variant' },
   { key: 'routine', icon: 'mdi:repeat' },
-  { key: 'page', icon: 'mdi:page-layout-header' },
 ]);
 
-/** The key of the section the address names (`/cunning_plan/setup/page`), or null. */
+/** The pages below the overview: the areas and the form for the name. */
+const PAGES = Object.freeze([...SECTIONS.map((item) => item.key), 'name']);
+
+/**
+ * The key of the page the address names (`/cunning_plan/setup/types`), or null
+ * for the overview: `/setup`, `/setup/overview`, the old `/setup/page` and
+ * anything unknown.
+ */
 export function sectionFromRoute(route) {
   const parts = String(route?.path ?? '')
     .split('/')
     .filter(Boolean);
   const key = parts[0] === 'setup' ? parts[1] : null;
-  return SECTIONS.some((section) => section.key === key) ? key : null;
+  return PAGES.includes(key) ? key : null;
 }
 
 /** Whether a failed call was refused because the user may no longer change the settings. */
@@ -185,19 +234,52 @@ export function routineRows(config, pending = {}) {
   }));
 }
 
-/** The one gray line of a section in the narrow list. */
-export function sectionSummary(key, config, lang) {
-  if (key === 'types') return typesSectionSummary(config, lang);
-  if (key === 'calendars') return calendarsSectionSummary(config, lang);
-  // The links are read only when the section opens, so the list cannot count them.
-  if (key === 'links') return linkText(lang, 'summary');
-  if (key === 'routine') {
-    const rows = routineRows(config);
-    if (!rows.length) return settingsText(lang, 'routine_none');
-    return settingsText(lang, 'routine_summary', { count: rows.filter((row) => row.on).length, total: rows.length });
+function counted(lang, one, many, count, vars = {}) {
+  return settingsText(lang, count === 1 ? one : many, { count, ...vars });
+}
+
+/** "School", "School and Sleep", "A, B and C". */
+function joinNames(names, lang) {
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} ${settingsText(lang, 'and')} ${names.at(-1)}`;
+}
+
+/**
+ * The gray line of an area in the overview. `links` is the model of the links
+ * (its counts are known once the events are read).
+ */
+export function sectionSummary(key, config, lang, links = null) {
+  if (key === 'types') {
+    const types = Object.values(config?.types ?? {});
+    if (!types.length) return settingsText(lang, 'types_none');
+    const daily = types.filter((type) => type.daily_routine).length;
+    const head = counted(lang, 'types_one', 'types_many', types.length);
+    return daily ? head + settingsText(lang, 'types_routine', { daily }) : head;
   }
-  const first = config?.settings?.first_tab === 'today' ? 'today' : 'calendar';
-  return `${settingsText(lang, 'opens_with')}: ${settingsText(lang, first)}`;
+  if (key === 'calendars') {
+    const all = allCalendars(config);
+    const count = Object.keys(all).length;
+    if (!count) return calendarText(lang, 'none');
+    const people = new Set(Object.values(all).map((data) => data.person).filter(Boolean)).size;
+    const hidden = count - orderedIds(config).shown.length;
+    return (
+      counted(lang, 'calendars_one', 'calendars_many', count) +
+      (people ? counted(lang, 'people_one', 'people_many', people) : '') +
+      (hidden ? settingsText(lang, 'hidden', { count: hidden }) : '')
+    );
+  }
+  if (key === 'links') {
+    // The links are read when the overview or the page is shown; until then the line says what the page is for.
+    if (!links || links.loading) return linkText(lang, 'summary');
+    const parts = [];
+    if (links.linked) parts.push(settingsText(lang, 'links_linked', { count: links.linked }));
+    if (links.open) parts.push(counted(lang, 'links_question_one', 'links_question_many', links.open));
+    return parts.length ? parts.join(', ') : settingsText(lang, 'links_none');
+  }
+  const names = routineRows(config)
+    .filter((row) => row.on)
+    .map((row) => row.name);
+  return names.length ? joinNames(names, lang) : settingsText(lang, 'routine_none');
 }
 
 /** The cunning_plan/settings/save message for one changed setting. */
@@ -241,33 +323,41 @@ export async function waitForConfig(
 
 /**
  * Everything the tab shows, as plain data. `config` is the answer of
- * cunning_plan/config; `draft` the text typed in the name field; `section`
- * the open section of the narrow list; `notes` what came of the last save.
+ * cunning_plan/config; `nameEdit` the text typed on the page of the name;
+ * `section` the open page (null: the overview); `prefix` the address the
+ * page lives at; `notes` what came of the last save.
  */
-export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, draft = null, notes = {}, waiting = false, humour = null, editor = null, calendarEditor = null, calendarNote = null, links = null, now = new Date() }) {
+export function settingsModel({ config, hass, narrow = false, paged = false, ask = false, section = null, pending = {}, nameEdit = null, notes = {}, waiting = false, humour = null, editor = null, calendarEditor = null, calendarNote = null, links = null, prefix = null, now = new Date() }) {
   const lang = displayContext(hass).lang;
   const settings = config?.settings ?? {};
   // An editor that is a page of its own: always when narrow, and where it does not fit beside its list.
   const own = Boolean(narrow || paged);
+  const linksView = linksModel({ config, hass, state: links, now, narrow });
+  const admin = Boolean(hass?.user?.is_admin);
   return {
     paged: Boolean(paged) && !narrow,
     ask: Boolean(ask),
     types: typesModel({ config, hass, lang, narrow: own && Boolean(narrow || editor), editor }),
     calendars: calendarsModel({ config, hass, lang, narrow: own && Boolean(narrow || calendarEditor), editor: calendarEditor, note: calendarNote }),
-    links: linksModel({ config, hass, state: links, now, narrow }),
+    links: linksView,
     lang,
     narrow: Boolean(narrow),
-    section: narrow ? section : null,
+    section,
     waiting: Boolean(waiting),
     notes,
-    sections: SECTIONS.map((item) => ({ ...item, name: settingsText(lang, `${item.key}_name`), summary: sectionSummary(item.key, config, lang) })),
+    sections: SECTIONS.map((item) => ({ ...item, name: settingsText(lang, `${item.key}_name`), summary: sectionSummary(item.key, config, lang, linksView) })),
     routine: routineRows(config, pending),
+    name: { text: nameEdit?.text ?? settings.sidebar_title ?? '' },
     page: {
       firstTab: settings.first_tab === 'today' ? 'today' : 'calendar',
       access: settings.settings_access === 'everyone' ? 'everyone' : 'admin',
       canEditAccess: settings.can_edit_access === true,
-      title: draft ?? settings.sidebar_title ?? '',
-      admin: Boolean(hass?.user?.is_admin),
+      sidebar: settings.sidebar !== false,
+      replace: settings.replace_calendar === true,
+      // The page itself is the replaced calendar: switching it off moves the page first.
+      replaced: prefix === '/calendar',
+      title: settings.sidebar_title ?? '',
+      admin,
       // What the switch shows while it saves.
       noHumor: humour ?? settings.no_humor === true,
     },
@@ -276,9 +366,8 @@ export function settingsModel({ config, hass, narrow = false, paged = false, ask
 
 /** Everything of a model that is drawn except the typed text, as one comparable text. */
 export function drawnKey(model) {
-  const { page, types, calendars, links, ...rest } = model;
-  const { title, ...shown } = page;
-  return JSON.stringify([rest, shown, typesKey(types), calendarsKey(calendars), linksKey(links)]);
+  const { page, types, calendars, links, name, ...rest } = model;
+  return JSON.stringify([rest, page, typesKey(types), calendarsKey(calendars), linksKey(links)]);
 }
 
 // --- Drawing ---------------------------------------------------------------
@@ -301,34 +390,56 @@ function note(doc, model, key) {
   const node = el(doc, 'p', text?.problem ? 'answer problem' : 'answer', text?.text ?? '');
   // Present before its text comes, so a screen reader announces the change.
   node.setAttribute('role', text?.problem ? 'alert' : 'status');
+  if (text?.done) node.prepend(icon(doc, 'mdi:check'));
+  return node;
+}
+
+/** One line of a setting: its name, a gray note, and the control at the right. */
+function settingRow(doc, name, small, control) {
+  const line = el(doc, 'div', 'row setting');
+  const words = el(doc, 'span', 'text');
+  words.append(name, ...(small ? [el(doc, 'span', 'small', small)] : []));
+  const end = el(doc, 'span', 'control');
+  end.append(control);
+  line.append(words, end);
+  return line;
+}
+
+function switchNode(doc, { label, on, disabled, focus, toggle }) {
+  const node = el(doc, 'button', 'switch');
+  node.type = 'button';
+  node.setAttribute('role', 'switch');
+  node.setAttribute('aria-checked', String(on));
+  node.setAttribute('aria-label', label);
+  node.setAttribute('data-focus', focus);
+  if (disabled) node.setAttribute('aria-disabled', 'true');
+  node.addEventListener('click', () => {
+    if (!disabled) toggle?.(!on);
+  });
   return node;
 }
 
 function renderRoutine(doc, model, { toggle }) {
-  const box = el(doc, 'section', 'box third');
+  const box = el(doc, 'section', 'box wide');
   box.setAttribute('aria-labelledby', 'routine-title');
   const title = el(doc, 'h2', null, settingsText(model.lang, 'routine_name'));
   title.id = 'routine-title';
   box.append(title, el(doc, 'p', 'small', settingsText(model.lang, 'routine_text')));
   if (model.waiting) box.setAttribute('aria-busy', 'true');
   for (const row of model.routine) {
-    const line = el(doc, 'div', 'row');
     const badge = el(doc, 'span', 'round');
     badge.append(icon(doc, row.icon));
     if (row.color) {
       badge.style?.setProperty?.('background', row.color);
       badge.style?.setProperty?.('color', textColorOn(row.color) || '#ffffff');
     }
-    const name = el(doc, 'span', 'text cut', row.name);
-    const switcher = el(doc, 'button', 'switch');
-    switcher.type = 'button';
-    switcher.setAttribute('role', 'switch');
-    switcher.setAttribute('aria-checked', String(row.on));
-    switcher.setAttribute('aria-label', row.name);
-    switcher.setAttribute('data-focus', `type-${row.key}`);
-    if (model.waiting) switcher.setAttribute('aria-disabled', 'true');
-    switcher.addEventListener('click', () => toggle?.(row.key, !row.on));
-    line.append(badge, name, switcher);
+    const line = settingRow(
+      doc,
+      row.name,
+      null,
+      switchNode(doc, { label: row.name, on: row.on, disabled: model.waiting, focus: `type-${row.key}`, toggle: (on) => toggle?.(row.key, on) }),
+    );
+    line.prepend(badge);
     box.append(line);
   }
   box.append(note(doc, model, 'routine'));
@@ -401,77 +512,113 @@ function renderHumour(doc, model, { humour, joke }) {
   return [line, answer];
 }
 
+function chevronRow(doc, name, small, focus, click) {
+  const row = el(doc, 'button', 'row');
+  row.type = 'button';
+  row.setAttribute('data-focus', focus);
+  const words = el(doc, 'span', 'text');
+  words.append(name, ...(small ? [el(doc, 'span', 'small', small)] : []));
+  row.append(words, icon(doc, 'mdi:chevron-right'));
+  row.addEventListener('click', click);
+  return row;
+}
+
+/** The box "This page": one row per setting, the joke switch last. */
 function renderPage(doc, model, handlers) {
-  const { pick, title, integration } = handlers;
+  const { pick, integration, open } = handlers;
   const { lang, page } = model;
   const box = el(doc, 'section', 'box wide');
   box.setAttribute('aria-labelledby', 'page-title');
   const heading = el(doc, 'h2', null, settingsText(lang, 'page_name'));
   heading.id = 'page-title';
   box.append(heading);
+  const text = (key) => settingsText(lang, key);
 
-  const opens = el(doc, 'div', 'field inline');
-  opens.append(
-    el(doc, 'span', null, settingsText(lang, 'opens_with')),
-    choice(
+  box.append(
+    settingRow(doc, text('sidebar'), page.sidebar ? '' : text('sidebar_off'), switchNode(doc, { label: text('sidebar'), on: page.sidebar, disabled: !page.admin, focus: 'sidebar', toggle: (on) => pick?.('sidebar', on) })),
+    chevronRow(doc, text('name_name'), page.title || text('calendar'), 'name', () => open?.('name')),
+    settingRow(
       doc,
-      settingsText(lang, 'opens_with'),
-      ['calendar', 'today'].map((value) => ({ value, group: 'first', text: settingsText(lang, value) })),
-      page.firstTab,
-      false,
-      (value) => pick?.('first_tab', value),
+      text('replace'),
+      page.sidebar ? text('replace_note') : text('replace_needs_sidebar'),
+      switchNode(doc, { label: text('replace'), on: page.replace, disabled: !page.admin || !page.sidebar, focus: 'replace', toggle: (on) => pick?.('replace_calendar', on) }),
+    ),
+    settingRow(
+      doc,
+      text('opens_with'),
+      '',
+      choice(doc, text('opens_with'), ['calendar', 'today'].map((value) => ({ value, group: 'first', text: text(value) })), page.firstTab, false, (value) => pick?.('first_tab', value)),
+    ),
+    settingRow(
+      doc,
+      text('who_changes'),
+      text('who_note'),
+      choice(
+        doc,
+        text('who_changes'),
+        [
+          { value: 'admin', group: 'access', text: text('only_admins') },
+          { value: 'everyone', group: 'access', text: text('everyone') },
+        ],
+        page.access,
+        !page.canEditAccess,
+        (value) => pick?.('settings_access', value),
+      ),
     ),
   );
+  if (page.admin) box.append(chevronRow(doc, text('more'), text('more_note'), 'more', () => integration?.()));
+  // Always the last setting, the same in every extension of the owner.
+  box.append(...renderHumour(doc, model, handlers));
+  return box;
+}
 
-  const who = el(doc, 'div', 'field inline');
-  const words = el(doc, 'span', 'words');
-  words.append(
-    el(doc, 'span', null, settingsText(lang, 'who_changes')),
-    el(doc, 'span', 'small', settingsText(lang, page.canEditAccess ? 'everyone_note' : 'admin_only_note')),
-  );
-  who.append(
-    words,
-    choice(
-      doc,
-      settingsText(lang, 'who_changes'),
-      [
-        { value: 'admin', group: 'access', text: settingsText(lang, 'only_admins') },
-        { value: 'everyone', group: 'access', text: settingsText(lang, 'everyone') },
-      ],
-      page.access,
-      !page.canEditAccess,
-      (value) => pick?.('settings_access', value),
-    ),
-  );
+/** The box "Areas": one row per area with what is set. */
+function renderAreas(doc, model, handlers) {
+  const box = el(doc, 'section', 'box wide');
+  box.setAttribute('aria-labelledby', 'areas-title');
+  const heading = el(doc, 'h2', null, settingsText(model.lang, 'areas'));
+  heading.id = 'areas-title';
+  box.append(heading);
+  for (const section of model.sections) {
+    const row = el(doc, 'button', 'row');
+    row.type = 'button';
+    row.setAttribute('data-focus', `section-${section.key}`);
+    const badge = el(doc, 'span', 'round');
+    badge.append(icon(doc, section.icon));
+    const words = el(doc, 'span', 'text');
+    words.append(section.name, el(doc, 'span', 'small', section.summary));
+    row.append(badge, words, icon(doc, 'mdi:chevron-right'));
+    row.addEventListener('click', () => handlers.open?.(section.key));
+    box.append(row);
+  }
+  return box;
+}
 
-  const name = el(doc, 'label', 'field inline');
+/** The form "Name in the sidebar": nothing is saved before Save. */
+function renderName(doc, model, handlers) {
+  const { lang } = model;
+  const { name } = handlers;
+  const box = el(doc, 'section', 'box wide');
+  const form = el(doc, 'div', 'form');
+  const field = el(doc, 'label', 'field');
   const input = el(doc, 'input');
   input.type = 'text';
-  input.value = page.title;
+  input.value = model.name.text;
   input.setAttribute('placeholder', settingsText(lang, 'calendar'));
   input.setAttribute('data-focus', 'sidebar-title');
   input.setAttribute('enterkeyhint', 'done');
-  input.addEventListener('input', () => title?.input(input.value));
-  input.addEventListener('change', () => title?.save(input.value));
+  input.addEventListener('input', () => name?.input(input.value));
   input.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') title?.save(input.value);
+    if (ev.key === 'Enter') name?.save(input.value);
   });
-  name.append(el(doc, 'span', null, settingsText(lang, 'sidebar_name')), input);
-
-  const fields = el(doc, 'div', 'fields');
-  fields.append(opens, who, name, note(doc, model, 'page'));
-  box.append(fields);
-  if (page.admin) {
-    const link = el(doc, 'a', 'button plain', settingsText(lang, 'integration_link'));
-    link.setAttribute('href', `/config/integrations/integration/${DOMAIN}`);
-    link.addEventListener('click', (ev) => {
-      ev.preventDefault?.();
-      integration?.();
-    });
-    box.append(link);
-  }
-  // Always the last setting, the same in every extension of the owner.
-  box.append(...renderHumour(doc, model, handlers));
+  field.append(el(doc, 'span', null, settingsText(lang, 'name_name')), input, el(doc, 'span', 'small', settingsText(lang, 'name_note')));
+  const actions = el(doc, 'div', 'actions');
+  actions.append(
+    textButton(doc, settingsText(lang, 'cancel'), 'button', 'cancel', () => name?.cancel()),
+    textButton(doc, settingsText(lang, 'save'), 'button main', 'save', () => name?.save(input.value)),
+  );
+  form.append(field, actions);
+  box.append(form, note(doc, model, 'name'));
   return box;
 }
 
@@ -479,7 +626,7 @@ function renderSection(doc, model, key, handlers) {
   if (key === 'types') return renderTypes(doc, model.types, handlers.types ?? {});
   if (key === 'calendars') return renderCalendars(doc, model.calendars, handlers.calendars ?? {});
   if (key === 'links') return renderLinks(doc, model.links, handlers.links ?? {});
-  return key === 'routine' ? renderRoutine(doc, model, handlers) : renderPage(doc, model, handlers);
+  return key === 'routine' ? renderRoutine(doc, model, handlers) : renderName(doc, model, handlers);
 }
 
 /**
@@ -520,49 +667,7 @@ function renderQuestion(doc, model, handlers) {
   return layer;
 }
 
-function renderContent(doc, model, handlers) {
-  const root = el(doc, 'div', 'content settings');
-  const page = model.types.editor ? 'types' : model.calendars.editor ? 'calendars' : null;
-  if (model.paged && page) {
-    root.append(renderSection(doc, model, page, handlers));
-    return root;
-  }
-  if (!model.narrow) {
-    for (const section of SECTIONS) {
-      const node = renderSection(doc, model, section.key, handlers);
-      if (section.key === 'page') node.className = 'box wide';
-      root.append(node);
-    }
-    return root;
-  }
-  if (!model.section) {
-    const list = el(doc, 'section', 'box rows wide');
-    list.setAttribute('aria-label', settingsText(model.lang, 'sections'));
-    for (const section of model.sections) {
-      const row = el(doc, 'button', 'row');
-      row.type = 'button';
-      row.setAttribute('data-focus', `section-${section.key}`);
-      const badge = el(doc, 'span', 'round');
-      badge.append(icon(doc, section.icon));
-      const words = el(doc, 'span', 'text');
-      words.append(el(doc, 'strong', 'cut', section.name), el(doc, 'span', 'small cut', section.summary));
-      row.append(badge, words, icon(doc, 'mdi:chevron-right'));
-      row.addEventListener('click', () => handlers.open?.(section.key));
-      list.append(row);
-    }
-    root.append(list);
-    return root;
-  }
-  // The editor of a type is a page of its own, with its own head.
-  if (model.section === 'types' && model.types.editor) {
-    root.append(renderSection(doc, model, 'types', handlers));
-    return root;
-  }
-  if (model.section === 'calendars' && model.calendars.editor) {
-    root.append(renderSection(doc, model, 'calendars', handlers));
-    return root;
-  }
-  const current = model.sections.find((item) => item.key === model.section);
+function wayBack(doc, model, handlers, title) {
   const head = el(doc, 'div', 'way-back wide');
   const back = el(doc, 'button', 'button round-only');
   back.type = 'button';
@@ -570,12 +675,49 @@ function renderContent(doc, model, handlers) {
   back.setAttribute('data-focus', 'back');
   back.append(icon(doc, 'mdi:arrow-left'));
   back.addEventListener('click', () => handlers.back?.());
-  head.append(back, el(doc, 'h2', null, current?.name ?? ''));
-  root.append(head);
-  // The section's name stands beside the arrow, not again in its box.
+  head.append(back, el(doc, 'h2', null, title));
+  return head;
+}
+
+function renderContent(doc, model, handlers) {
+  const root = el(doc, 'div', 'content settings');
+  const page = model.types.editor ? 'types' : model.calendars.editor ? 'calendars' : null;
+  if (model.paged && page) {
+    root.append(renderSection(doc, model, page, handlers));
+    return root;
+  }
+  if (!model.section) {
+    // The areas, then the settings of the page itself; side by side where there is room.
+    const areas = renderAreas(doc, model, handlers);
+    const settings = renderPage(doc, model, handlers);
+    const answer = note(doc, model, 'page');
+    if (model.narrow) {
+      const col = el(doc, 'div', 'col');
+      col.append(areas, settings, answer);
+      root.append(col);
+    } else {
+      const left = el(doc, 'div', 'col two-thirds');
+      left.append(areas);
+      const right = el(doc, 'div', 'col third');
+      right.append(settings, answer);
+      root.append(left, right);
+    }
+    return root;
+  }
+  // The editor of a type is a page of its own, with its own head.
+  if (model.narrow && model.section === 'types' && model.types.editor) {
+    root.append(renderSection(doc, model, 'types', handlers));
+    return root;
+  }
+  if (model.narrow && model.section === 'calendars' && model.calendars.editor) {
+    root.append(renderSection(doc, model, 'calendars', handlers));
+    return root;
+  }
+  const title = model.section === 'name' ? settingsText(model.lang, 'name_name') : model.sections.find((item) => item.key === model.section)?.name;
+  root.append(wayBack(doc, model, handlers, title ?? ''));
+  // The area's name stands beside the arrow, not again in its box.
   const node = renderSection(doc, model, model.section, handlers);
-  if (!['types', 'calendars'].includes(model.section)) node.className = model.section === 'links' ? 'box wide links in-section' : 'box wide in-section';
-  else node.className += ' in-section';
+  node.className = `${node.className.replace(/\bthird\b/, 'wide')} in-section`;
   root.append(node);
   return root;
 }
@@ -586,24 +728,16 @@ export const SETTINGS_STYLE = `
   .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .text > .cut { display: block; }
   .text { min-width: 0; }
-  .box.rows { padding-block: var(--s2); }
-  .box.rows > .row { text-align: left; }
+  .col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+  button.row { text-align: left; }
+  .form { display: grid; gap: 16px; max-width: 640px; }
+  .form .actions { justify-content: flex-end; }
   .box > .small { margin-bottom: var(--s2); }
-  .fields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) 48px; }
-  .fields > .answer { flex-basis: 100%; margin: 0; }
-  .field.inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-width: 0; }
-  .field.inline .words { display: grid; }
-  .field.inline .words > span:first-child, .field.inline > span:first-child { font-weight: 600; }
-  .field.inline input { width: 220px; }
-  .narrow .field.inline { flex-direction: column; align-items: flex-start; }
-  .narrow .field.inline input { width: 100%; }
-  .narrow .field.inline:has(input) { align-self: stretch; align-items: stretch; width: 100%; }
   .in-section > h2, .in-section .types-list > .top > h2 { display: none; }
   .in-section .types-list > .top { justify-content: flex-end; }
   .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
   .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
-  .box > a.button { margin-top: var(--s3); white-space: normal; text-align: left; }
   .row.humour { margin-top: var(--s3); border-top: 1px solid var(--divider-color); }
   .answer > .symbol { flex: none; --mdc-icon-size: 18px; }
   .box > .answer { margin-top: var(--s2); }
@@ -623,7 +757,9 @@ export class CunningPlanSettings extends Base {
     this._section = null;
     this._pending = {};
     this._notes = {};
-    this._draft = null;
+    // The open form of the name: { text }, or null.
+    this._nameEdit = null;
+    this._prefix = null;
     // The switch "no sense of humour": the value being saved, and its sheet.
     this._humour = null;
     this._joke = null;
@@ -647,6 +783,7 @@ export class CunningPlanSettings extends Base {
     this.onDenied = null;
     this.onNavigate = null;
     this.onIntegration = null;
+    this.onPath = null;
   }
 
   set hass(hass) {
@@ -686,6 +823,8 @@ export class CunningPlanSettings extends Base {
     if (type && !type.waiting && isDirty(type.draft, type.original)) slots.push('_editor');
     const calendar = this._calEditor;
     if (calendar && !calendar.waiting && isCalendarDirty(calendar.draft, calendar.original)) slots.push('_calEditor');
+    const name = this._nameEdit;
+    if (name && name.text.trim() !== (this._config?.settings?.sidebar_title ?? '')) slots.push('_nameEdit');
     return slots;
   }
 
@@ -801,6 +940,8 @@ export class CunningPlanSettings extends Base {
 
   /** The page's address: its second part names the open section. */
   set route(value) {
+    // Where the page lives: `/cunning_plan`, or `/calendar` when it replaces the standard calendar.
+    this._prefix = value?.prefix ?? null;
     this.section = sectionFromRoute(value);
   }
 
@@ -812,13 +953,12 @@ export class CunningPlanSettings extends Base {
     // At another address the entry added for an editor page is no longer the last one.
     if (key !== 'types' && key !== 'calendars') this._pushed = false;
     // Another address ends an editor page; with unsaved changes Back asked before it got here.
-    const own = this._narrow || this._paged;
     let closed = false;
-    if (key !== 'types' && own && this._editor && !this._editor.waiting && !this._dirtySlots().includes('_editor')) {
+    if (key !== 'types' && this._editor && !this._editor.waiting && !this._dirtySlots().includes('_editor')) {
       this._editor = null;
       closed = true;
     }
-    if (key !== 'calendars' && own && this._calEditor && !this._calEditor.waiting && !this._dirtySlots().includes('_calEditor')) {
+    if (key !== 'calendars' && this._calEditor && !this._calEditor.waiting && !this._dirtySlots().includes('_calEditor')) {
       this._calEditor = null;
       closed = true;
     }
@@ -826,6 +966,9 @@ export class CunningPlanSettings extends Base {
       this._pushed = false;
       this._pageClosed();
     }
+    // The form of the name starts from what is saved; leaving it unchanged forgets it.
+    if (key === 'name') this._nameEdit ??= { text: this._config?.settings?.sidebar_title ?? '' };
+    else if (!this._dirtySlots().includes('_nameEdit')) this._nameEdit = null;
     this._render();
   }
 
@@ -861,8 +1004,8 @@ export class CunningPlanSettings extends Base {
     return displayContext(this._hass).lang;
   }
 
-  _note(key, text, problem = false) {
-    if (text) this._notes = { ...this._notes, [key]: { text, problem } };
+  _note(key, text, problem = false, done = false) {
+    if (text) this._notes = { ...this._notes, [key]: { text, problem, done } };
     else {
       const { [key]: dropped, ...rest } = this._notes;
       this._notes = rest;
@@ -907,7 +1050,7 @@ export class CunningPlanSettings extends Base {
       this._waitOptions,
     );
     this._waiting = false;
-    this._note('routine', fresh ? '' : settingsText(this._lang(), 'saved_late'));
+    this._note('routine', settingsText(this._lang(), fresh ? 'saved' : 'saved_late'), false, Boolean(fresh));
     if (fresh) this._config = fresh;
     const { [typeKey]: dropped, ...rest } = this._pending;
     this._pending = rest;
@@ -915,19 +1058,28 @@ export class CunningPlanSettings extends Base {
     this._render();
   }
 
-  /** Save one choice of "Page"; the server answers with the settings. */
+  /** Save one setting of "This page"; the server answers with the settings. */
   async _pick(setting, value) {
     const hass = this._hass;
     if (!hass?.callWS) return;
     this._note('page', '');
+    // Home Assistant may build the page anew when the sidebar changes: keep the place.
+    const panel = setting === 'sidebar' || setting === 'replace_calendar';
+    if (panel) {
+      // The page open at /calendar would turn into the standard calendar: leave it first.
+      if (value === false && this._prefix === '/calendar') this.onPath?.('/cunning_plan/setup', { replace: true });
+      this._keepScroll();
+    }
     try {
       const settings = await hass.callWS(settingsMessage({ [setting]: value }));
       this._config = { ...this._config, settings };
+      this._note('page', settingsText(this._lang(), 'saved'), false, true);
       this.onChanged?.(this._config);
     } catch (error) {
+      if (panel) globalThis.sessionStorage?.removeItem(SCROLL_KEY);
       this._fail('page', error);
     }
-    this._render();
+    this._render(true);
   }
 
   /**
@@ -970,36 +1122,55 @@ export class CunningPlanSettings extends Base {
     this._joke?.setAttribute('data-state', state);
   }
 
-  /** Save the name in the sidebar (on leaving the field or Enter); empty means "Calendar". */
+  /** Save the name in the sidebar; empty means "Calendar". */
   async _saveTitle(text) {
     const hass = this._hass;
     if (!hass?.callWS) return;
     const title = String(text ?? '').trim();
-    this._draft = title;
-    const saved = this._config?.settings?.sidebar_title ?? '';
-    if (title === saved) {
-      this._draft = null;
-      this._render();
-      return;
-    }
+    if (title === (this._config?.settings?.sidebar_title ?? '')) return;
     this._note('page', '');
     this._keepScroll();
     try {
       const settings = await hass.callWS(settingsMessage({ sidebar_title: title }));
       this._config = { ...this._config, settings };
+      this._note('page', settingsText(this._lang(), 'saved'), false, true);
       this.onChanged?.(this._config);
     } catch (error) {
       globalThis.sessionStorage?.removeItem(SCROLL_KEY);
       this._fail('page', error);
     }
-    // Saved or refused, the field shows what the server has.
-    this._draft = null;
     this._render(true);
+  }
+
+  /** Save on the form of the name: back to the overview first, then the server. */
+  _saveName(text) {
+    this._nameEdit = null;
+    this.onNavigate?.('overview');
+    return this._saveTitle(text);
+  }
+
+  /** The handlers of the form of the name; Cancel and the way back ask before they drop a change. */
+  _nameHandlers() {
+    const leave = () => this._leaveTo(null);
+    return {
+      input: (text) => {
+        if (this._nameEdit) this._nameEdit.text = text;
+      },
+      save: (text) => this._saveName(text),
+      cancel: leave,
+    };
+  }
+
+  /** Go to the overview (or the area), asking first about unsaved changes. */
+  _leaveTo(section) {
+    const go = () => this.onNavigate?.(section ?? 'overview');
+    if (!this._hold(go)) go();
   }
 
   /** The links read the next 30 days when the section is shown, not before. */
   _syncLinks() {
-    const shown = Boolean(this._config) && (!this._narrow || this._section === 'links');
+    // The overview counts them, the area lists them: one read serves both.
+    const shown = Boolean(this._config) && (!this._section || this._section === 'links');
     if (!shown) {
       // Shown again later, it reads again.
       if (this._links && !this._links.loading) this._links = null;
@@ -1082,7 +1253,8 @@ export class CunningPlanSettings extends Base {
       ask: Boolean(this._ask),
       section: this._section,
       pending: this._pending,
-      draft: this._draft,
+      nameEdit: this._nameEdit,
+      prefix: this._prefix,
       notes: this._notes,
       waiting: this._waiting,
       humour: this._humour,
@@ -1115,12 +1287,7 @@ export class CunningPlanSettings extends Base {
         humour: (off) => this._setHumour(off),
         toggle: (typeKey, on) => this._toggle(typeKey, on),
         pick: (setting, value) => this._pick(setting, value),
-        title: {
-          input: (text) => {
-            this._draft = text;
-          },
-          save: (text) => this._saveTitle(text),
-        },
+        name: this._nameHandlers(),
         discard: () => this._discard(),
         keep: () => {
           this._ask = null;
@@ -1130,8 +1297,8 @@ export class CunningPlanSettings extends Base {
         calendars: this._calendarHandlers(),
         links: this._linkHandlers(),
         integration: () => this.onIntegration?.(),
-        open: (section) => this.onNavigate?.(section),
-        back: () => this.onNavigate?.(null),
+        open: (section) => this._leaveTo(section),
+        back: () => this._leaveTo(null),
       }),
     );
     if (this._scrollTo != null) {

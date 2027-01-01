@@ -173,10 +173,10 @@ describe('the list', () => {
   });
 
   it('is a section of Setup with a one-line summary', () => {
-    expect(SECTIONS.map((s) => s.key)).toEqual(['types', 'calendars', 'links', 'routine', 'page']);
-    expect(sectionSummary('calendars', config(), 'en')).toBe('4 calendars');
+    expect(SECTIONS.map((s) => s.key)).toEqual(['types', 'calendars', 'links', 'routine']);
+    expect(sectionSummary('calendars', config(), 'en')).toMatch(/^4 calendars/);
     expect(sectionSummary('calendars', { calendars: {} }, 'en')).toBe('No calendars yet');
-    expect(sectionSummary('calendars', { calendars: OWN, foreign: {} }, 'de')).toBe('2 Kalender');
+    expect(sectionSummary('calendars', { calendars: OWN, foreign: {} }, 'de')).toBe('2 Kalender für 1 Person');
   });
 
   it('lists the persons of Home Assistant by name', () => {
@@ -437,6 +437,7 @@ describe('the editor in the element', () => {
     element.connectedCallback();
     element.hass = hass({ callWS });
     element.config = cfg;
+    element.section = 'calendars';
     return element;
   }
   const root = (element) => element._content.children[0];

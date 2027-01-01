@@ -282,7 +282,7 @@ function questionLine(event, ctx) {
  */
 export function linksModel({ config, hass, state = null, now = new Date(), narrow = false }) {
   const lang = displayContext(hass).lang;
-  const base = { lang, narrow: Boolean(narrow), rows: [], question: null, failed: [], loading: true };
+  const base = { lang, narrow: Boolean(narrow), rows: [], question: null, failed: [], loading: true, linked: 0, open: 0 };
   if (!state?.events) return base;
   const ctx = linksContext(config, hass, state.events, { now, failed: state.failed });
   const busy = new Set(state.busy ?? []);
@@ -312,6 +312,8 @@ export function linksModel({ config, hass, state = null, now = new Date(), narro
     ...base,
     loading: false,
     rows,
+    linked: rows.length,
+    open: questions.length,
     failed: (state.failed ?? []).map((entity) => calendarName(entity, ctx)),
     question: first && {
       key: first.key,

@@ -334,7 +334,7 @@ describe('in the element', () => {
     vi.unstubAllGlobals();
   });
 
-  function start({ callApi, callWS, narrow = false, section = null }) {
+  function start({ callApi, callWS, narrow = false, section = 'links' }) {
     vi.stubGlobal('document', doc);
     const element = new CunningPlanSettings();
     element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
@@ -363,31 +363,34 @@ describe('in the element', () => {
     return vi.fn(async (method, path) => data[path.slice('calendars/'.length).split('?')[0]] ?? []);
   }
 
-  it('is a section of Setup and reads nothing before it is shown', async () => {
+  it('is an area of Setup, read for the overview and its page with one fetch, and not for the others', async () => {
     expect(SECTIONS.map((s) => s.key)).toContain('links');
     expect(sectionSummary('links', config(), 'en')).toBe('Same events in several calendars');
     const callApi = calendars({});
     const element = start({ callApi, callWS: vi.fn(), narrow: true, section: null });
     await flush();
-    expect(callApi).not.toHaveBeenCalled();
-    element.section = 'routine';
-    await flush();
-    expect(callApi).not.toHaveBeenCalled();
+    expect(callApi).toHaveBeenCalledTimes(5);
+    // Switching between the overview and the page does not read again.
     element.section = 'links';
+    await flush();
+    element.section = null;
+    await flush();
+    expect(callApi).toHaveBeenCalledTimes(5);
+    element.section = 'routine';
     await flush();
     expect(callApi).toHaveBeenCalledTimes(5);
     // Leaving and coming back reads again.
-    element.section = null;
     element.section = 'links';
     await flush();
     expect(callApi).toHaveBeenCalledTimes(10);
   });
 
-  it('reads once on a wide screen, where the section is shown with the others', async () => {
-    const callApi = calendars({});
-    start({ callApi, callWS: vi.fn() });
+  it('counts the links and the open questions in the overview once they are read', async () => {
+    const callApi = calendars({ [ALEX]: [raw('a-1', 'Swim', { event_type: 'sport' })], [SCHOOL]: [raw('s-1', 'PE', { day: '2027-01-12' })] });
+    const element = start({ callApi, callWS: vi.fn(), section: null });
+    expect(element._content.children[0].textContent).toContain('Same events in several calendars');
     await flush();
-    expect(callApi).toHaveBeenCalledTimes(5);
+    expect(element._content.children[0].textContent).not.toContain('Same events in several calendars');
   });
 
   const data = () => ({
