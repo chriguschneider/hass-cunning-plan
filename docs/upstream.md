@@ -110,6 +110,11 @@ There is no external service. The upstreams are Home Assistant core and the
   `window` with `{ replace }`; the app answers by setting `route` again. The
   page's tabs do the same (#111). `hass.themes.darkMode` says whether the
   dark theme is shown (*read:* `src/types.ts`, `Themes`).
+- **When the page is created** (*read:* `load-custom-panel.ts` and
+  `load_resource.ts`, frontend 20261125.7): Home Assistant loads the page's
+  module with a script element and creates the page on its `load` event, which
+  does not wait for an `await` at the top of the module. So the module defines
+  its element at once and the element loads what it needs itself (#159).
 - **Registering at run time** shows the menu item in open browsers at once.
   Registering an address twice raises `ValueError` ("Overwriting panel"),
   unless `update=True`. `panel_custom.async_register_panel` has no `update`.
@@ -141,9 +146,12 @@ There is no external service. The upstreams are Home Assistant core and the
   and a new element is created when the page is shown again (*read:*
   `partial-panel-resolver.ts`, `ha-panel-custom.ts`).
 - **Safe areas:** Home Assistant puts padding for the edges of the phone around
-  a custom panel, unless it is registered with `handle_safe_area=True`; then
-  the panel uses `--safe-area-inset-*` itself (*read:* `ha-panel-custom.ts`;
-  the parameter exists in 2026.10.4).
+  a custom panel, at the side of the sidebar only when the sidebar does not
+  take it already, unless the panel is registered with
+  `handle_safe_area=True`; then the panel uses `--safe-area-inset-*` itself
+  (*read:* `ha-panel-custom.ts`, `home-assistant-main.ts`, the same in
+  2026.10.0). Ours leaves it to Home Assistant; `design.css` takes top and
+  bottom off the height of the page (#159).
 - **The standard calendar works at a second address**
   (`async_register_built_in_panel` with `component_name` `calendar`, another
   `frontend_url_path` and `show_in_sidebar=False`): all calendars, the views

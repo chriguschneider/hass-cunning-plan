@@ -42,7 +42,7 @@ CARD_FILENAME = "cunning-plan-card.js"
 CARD_URL_BASE = f"/{DOMAIN}/frontend"
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 _STATIC_PATH_REGISTERED = f"{DOMAIN}_card_static_path"
-# The query of the card and the page, computed once per HA run like the
+# The query of every module in frontend/, computed once per HA run like the
 # static path: a panel config that changed over a reload would no longer be
 # recognised as ours (_our_panel).
 _CARD_QUERY = f"{DOMAIN}_card_query"
@@ -56,7 +56,6 @@ PANEL_FILENAME = "cunning-plan-panel.js"
 # the one module besides the card that goes through add_extra_js_url.
 PANEL_ICON = f"{DOMAIN}:{DOMAIN}"
 ICONS_FILENAME = "cunning-plan-icons.js"
-ICONS_URL = f"{CARD_URL_BASE}/{ICONS_FILENAME}?v={VERSION}"
 # A key of the frontend's own panel names, so each user reads it in their
 # language ("Calendar", "Kalender").
 PANEL_DEFAULT_TITLE = "calendar"
@@ -168,17 +167,27 @@ async def async_remove_entry(
     await hass.async_add_executor_job(remove_all_files, hass)
 
 
-def card_hash(path: Path) -> str:
-    """A short hash of the card file's content; reads the disk, so not on the loop."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+def frontend_hash(folder: Path) -> str:
+    """A short hash of all files the browser loads from ``folder``.
+
+    Names and contents of the modules and the icon, so a change of any of them
+    gives a new one. Reads the disk, so not on the loop.
+    """
+    digest = hashlib.sha256()
+    for path in sorted(folder.iterdir()):
+        if path.suffix in (".js", ".svg"):
+            content = hashlib.sha256(path.read_bytes()).hexdigest()
+            digest.update(f"{path.name}:{content}\n".encode())
+    return digest.hexdigest()[:16]
 
 
 def card_query(digest: str) -> str:
-    """The query of the card's and the page's URL.
+    """The query of the URLs of the card, the page and the symbol.
 
     The files are read from disk on every request and served without cache
     headers, so browsers may keep an old copy. ``v`` and ``h`` make them fetch
-    it again after an update, also when the card changed and the version not.
+    it again after an update, also when a file changed and the version not.
+    The modules import each other beside themselves with their own query.
     """
     return f"?v={VERSION}&h={digest}"
 
@@ -199,6 +208,12 @@ def panel_module_url(hass: HomeAssistant) -> str:
     return f"{CARD_URL_BASE}/{PANEL_FILENAME}{hass.data[_CARD_QUERY]}"
 
 
+@callback
+def icons_url(hass: HomeAssistant) -> str:
+    """The URL of the icon set of the sidebar entry, with the card's query."""
+    return f"{CARD_URL_BASE}/{ICONS_FILENAME}{hass.data[_CARD_QUERY]}"
+
+
 async def _async_register_card(hass: HomeAssistant) -> None:
     """Serve frontend/ and load the card on every dashboard.
 
@@ -207,9 +222,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     and removed on every unload, so a reload neither loses nor doubles it.
     """
     if _CARD_QUERY not in hass.data:
-        digest = await hass.async_add_executor_job(
-            card_hash, FRONTEND_DIR / CARD_FILENAME
-        )
+        digest = await hass.async_add_executor_job(frontend_hash, FRONTEND_DIR)
         hass.data[_CARD_QUERY] = card_query(digest)
     if not hass.data.get(_STATIC_PATH_REGISTERED):
         await hass.http.async_register_static_paths(
@@ -271,7 +284,8 @@ def panel_config(hass: HomeAssistant) -> dict[str, Any]:
             "name": PANEL_ELEMENT,
             "embed_iframe": False,
             "trust_external": False,
-            "handle_safe_area": True,
+            # Home Assistant keeps the edges of a phone free around the page.
+            "handle_safe_area": False,
             "module_url": panel_module_url(hass),
         }
     }
@@ -337,7 +351,7 @@ async def _async_sync_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
         module_url=panel_module_url(hass),
         embed_iframe=False,
         require_admin=False,
-        handle_safe_area=True,
+        handle_safe_area=False,
     )
 
 
@@ -353,11 +367,15 @@ def _async_remove_panel(hass: HomeAssistant) -> None:
 def _async_add_icons(hass: HomeAssistant) -> None:
     """Load the icon set of the sidebar entry on every page, once."""
     # Adding it again would tell every open frontend to load it again.
-    if ICONS_URL not in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
-        add_extra_js_url(hass, ICONS_URL)
+    url = icons_url(hass)
+    if url not in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
+        add_extra_js_url(hass, url)
 
 
 @callback
 def _async_remove_icons(hass: HomeAssistant) -> None:
-    if ICONS_URL in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
-        remove_extra_js_url(hass, ICONS_URL)
+    if _CARD_QUERY not in hass.data:
+        return  # Never set up in this run, so never added.
+    url = icons_url(hass)
+    if url in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls:
+        remove_extra_js_url(hass, url)

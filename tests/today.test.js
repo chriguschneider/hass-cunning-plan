@@ -162,6 +162,15 @@ describe('who does what now and next', () => {
     expect(tile(one, 'Family').nowView).toMatchObject({ time: 'All day', progress: null });
   });
 
+  it('puts a running event whose end was never reported behind one in its time', () => {
+    const over = timed('calendar.alex_school', 'Sleep', '2027-01-12T22:00', '2027-01-13T07:00', { progress: 'running' });
+    const alone = tile(model([over]), 'Alex');
+    expect(alone.nowView.title).toBe('Sleep');
+    expect(alone.nowView.left).toBeNull();
+    const both = model([over, timed('calendar.alex_sport', 'Piano', '2027-01-13T13:35', '2027-01-13T15:00')]);
+    expect(tile(both, 'Alex').nowView.title).toBe('Piano');
+  });
+
   it('takes a timed event before an all-day one, and a reported before an unreported one', () => {
     const events = [
       allDay('calendar.sam', 'Holiday', '2027-01-13', '2027-01-14'),
@@ -423,24 +432,29 @@ const byClass = (root, name) => all(root, (n) => String(n.className).split(' ').
 describe('drawing', () => {
   it('goes from the status field to tiles and tomorrow', () => {
     const out = render(model());
-    expect(out.children.map((node) => node.className)).toEqual(['status ok', 'tiles', 'box tomorrow']);
-    expect(byClass(out, 'tile')).toHaveLength(4);
-    expect(byClass(out, 'now-bar')).toHaveLength(2);
+    // The boxes are children of .content, so design.css puts as many side by side as fit.
+    expect(out.className).toBe('content today');
+    expect(out.children.map((node) => node.className)).toEqual([
+      'status wide ok',
+      ...Array(4).fill('box tile third'),
+      'box tomorrow wide',
+    ]);
+    expect(byClass(out, 'bar')).toHaveLength(2);
     expect(byClass(out, 'filled').length).toBeGreaterThan(0);
     const problem = render(model(day(), { errors: ['calendar.sam'] }));
-    expect(problem.children[0].className).toBe('status problem');
+    expect(problem.children[0].className).toBe('status wide problem');
   });
 
   it('becomes one list when narrow, with the time left as a pill', () => {
     const out = render(model(), { narrow: true });
-    expect(out.children.map((node) => node.className)).toEqual(['status ok', 'box rows', 'box tomorrow']);
-    const rows = byClass(out, 'row');
+    expect(out.children.map((node) => node.className)).toEqual(['status wide ok', 'box rows wide', 'box tomorrow wide']);
+    const rows = byClass(byClass(out, 'rows')[0], 'row');
     expect(rows).toHaveLength(4);
     expect(byClass(rows[0], 'pill')[0].textContent).toBe('15 min left');
-    expect(byClass(rows[0], 'row-next')[0].textContent).toBe('Next 17:30 Swimming');
-    expect(byClass(rows[2], 'row-title')[0].className).toContain('muted');
-    expect(byClass(rows[2], 'row-title')[0].textContent).toBe('Nothing on');
-    expect(byClass(rows[3], 'until')[0].textContent).toBe('until Fri');
+    expect(byClass(rows[0], 'small')[0].textContent).toBe('Next 17:30 Swimming');
+    expect(byClass(rows[2], 'cut')[0].className).toContain('muted');
+    expect(byClass(rows[2], 'muted')[0].textContent).toBe('Nothing on');
+    expect(byClass(rows[3], 'small')[1].textContent).toBe('until Fri');
   });
 
   it('opens a tapped event in Calendar', () => {
@@ -450,14 +464,13 @@ describe('drawing', () => {
     expect(open).toHaveBeenLastCalledWith(
       expect.objectContaining({ entity: 'calendar.alex_school', day: '2027-01-13', recurrenceId: null }),
     );
-    byClass(out, 'tile-next')[2].fire('click');
+    byClass(out, 'next')[2].fire('click');
     expect(open.mock.lastCall[0]).toMatchObject({ entity: 'calendar.mia', day: '2027-01-13' });
   });
 
-  it('keeps to the colors of the design', () => {
-    expect(TODAY_STYLE).toContain('color-mix(in srgb, #84d1fd 27%, transparent)');
-    expect(TODAY_STYLE).toContain('color-mix(in srgb, #db4437 17%, transparent)');
-    expect(TODAY_STYLE).toContain('minmax(220px, 1fr)');
+  it('leaves colors, boxes and the empty state to design.css', () => {
+    expect(TODAY_STYLE).not.toMatch(/#84d1fd|#db4437|#44739e|\[hidden\]|grid-template-columns|@keyframes|max-width/);
+    expect(TODAY_STYLE).not.toMatch(/^\s*\.(status|mark|box|empty|button|bar) \{/m);
   });
 });
 
@@ -473,9 +486,34 @@ describe('element', () => {
     element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
     element.connectedCallback();
     element.hass = { ...hass(), callApi: vi.fn(async () => []), callWS: vi.fn(async () => ({})) };
-    expect(element.shadow.textContent).toContain('Loading…');
+    const shape = byClass(element.shadow, 'loading')[0];
+    expect(shape.attributes).toMatchObject({ role: 'status', 'aria-label': 'Loading…' });
     expect(element.shadow.textContent).not.toContain('No calendar to show yet.');
     expect(element.hass.callApi).not.toHaveBeenCalled();
+    element.disconnectedCallback();
+  });
+
+  it('draws anew only when something shown changes, so a tap never misses its button', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.stubGlobal('document', doc);
+    const base = { ...hass(), callApi: vi.fn(async () => []), callWS: vi.fn(async () => ({ types: TYPES, calendars: CALENDARS })) };
+    const element = new CunningPlanToday();
+    element.attachShadow = () => (element.shadow = fakeNode('#shadow'));
+    element.hass = base;
+    element.calendars = ENTITIES;
+    element.connectedCallback();
+    await vi.advanceTimersByTimeAsync(0);
+    element._events = day();
+    element._render();
+    const drawn = () => element._content.children[0];
+    const first = drawn();
+    expect(byClass(first, 'tile')).toHaveLength(4);
+    element.hass = { ...base, states: { ...base.states, 'light.hall': { state: 'on', attributes: {} } } };
+    expect(drawn()).toBe(first);
+    await vi.advanceTimersByTimeAsync(60 * 1000);
+    expect(drawn()).not.toBe(first);
+    expect(drawn().textContent).toContain('14 min left');
     element.disconnectedCallback();
   });
 

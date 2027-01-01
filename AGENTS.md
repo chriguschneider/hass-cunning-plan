@@ -298,10 +298,12 @@ is shipped.
 - **Versions.** `manifest.json`, `const.py` `VERSION`, the card's
   `CARD_VERSION` and `package.json` move together (`tests/test_metadata.py`,
   `tests/card.test.js`). The URL carries `?v=VERSION&h=HASH`, `HASH` being a
-  hash of the card file's content read once per HA run, so browsers fetch the
-  new card after an update, even one that kept the version. The page's
-  module URL has the same query, because the page imports the card beside
-  itself with its own query and must hit the dashboards' URL.
+  hash of the names and contents of all `.js` and `.svg` files in `frontend/`,
+  read once per HA run, so browsers fetch a changed file after an update, even
+  one that kept the version. The page and the symbol in the sidebar have the
+  same query, and every module loads what lies beside it with its own query
+  (`besideUrl`), never with a static `import './…'`: that would have no query
+  and could be an old copy.
 - **Untrusted text.** The card writes states with `textContent`, never
   `innerHTML`.
 - **Changelog: say what the user must do.** Every changelog entry ends with

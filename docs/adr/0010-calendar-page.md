@@ -111,6 +111,12 @@ by: owner.
 - **Symbol in the sidebar:** `mdi:calendar-check` until an own icon set is
   proven on a test instance. Then `docs/icons/sidebar/cunning-plan.svg` of
   repo-standard, always the same and without a number.
+- **The look comes from one file** (#159): `frontend/cunning-plan-design.js`
+  is an unchanged copy of `docs/home-assistant-design/design.css` of
+  repo-standard with the commit it comes from. It is replaced as a whole,
+  never edited; what only this page needs stands in the modules of the page.
+- **Width** (#159): Calendar and the head above it use the whole width, the
+  other tabs stand in the middle with at most 1240 px, and the head with them.
 
 ## Amendment 2027-01-01: the own symbol in the sidebar (#139)
 

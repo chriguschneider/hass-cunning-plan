@@ -2670,6 +2670,22 @@ describe('grid with a panel: height and scrolling', () => {
       expect(scroller.scrollTop).toBe(480);
     });
 
+    it('draws again on the page once it is seen, so it can go to its time', () => {
+      const resized = CunningPlanCard.prototype._resized;
+      const hidden = (page) => ({ _page: page, _config: { panel: 'auto' }, _layout: 'narrow', _view: 'days', _scrolled: true, _render: vi.fn() });
+      const card = { ...hidden({ narrow: true }), _tight: isTight(390) };
+      resized.call(card, 390);
+      expect(card._render).toHaveBeenCalledTimes(1);
+      expect(card._scrolled).toBe(false);
+      resized.call(card, 390);
+      expect(card._render).toHaveBeenCalledTimes(1);
+      // A card on a dashboard does as before.
+      const other = { ...hidden(null), _tight: isTight(390) };
+      resized.call(other, 390);
+      expect(other._render).not.toHaveBeenCalled();
+      expect(other._scrolled).toBe(true);
+    });
+
     it('leaves a grid without a panel alone', () => {
       const card = {};
       keep.call(card, { querySelector: () => { throw new Error('looked for a scroller'); } }, gridScale('off'));

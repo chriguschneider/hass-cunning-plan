@@ -1,12 +1,13 @@
 // The tab Today of the calendar page (issue #112, ADR-0010 amendment): how the
 // day stands, what is on now and next per person, and tomorrow. Plain ES
 // module, no build step (ADR-0006); the page loads it only when the tab opens.
-//
+// Colors, sizes and building blocks are those of design.css (issue #159).
+
 // The card's helpers (merging, looks, states, times) come from the card's own
 // module, imported at the same address as the page loads it (`?v=`), so the
 // browser runs the module it has instead of loading the card a second time.
-
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
+const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
 const {
   addDays,
   calendarLooks,
@@ -178,9 +179,12 @@ export function isLaterToday(event, now, span) {
   return event.start > now && event.start < span.tomorrowStart;
 }
 
-// A timed event before an all-day one, a reported before an unreported one.
-function nowBefore(a, b) {
+// A timed event before an all-day one, a reported before an unreported one. One
+// whose end was never reported and is over goes behind those still in their time.
+function nowBefore(a, b, now) {
   if (a.allDay !== b.allDay) return a.allDay ? 1 : -1;
+  const over = (event) => (!event.allDay && event.end <= now ? 1 : 0);
+  if (over(a) !== over(b)) return over(a) - over(b);
   const reported = (event) => (event.progress === 'running' ? 0 : 1);
   return reported(a) - reported(b) || a.start - b.start || a.end - b.end;
 }
@@ -259,7 +263,7 @@ export function personTiles(blocks, looks, now, span) {
       }
     }
     if (!tile.person && !today) continue;
-    current.sort((a, b) => nowBefore(a.member, b.member));
+    current.sort((a, b) => nowBefore(a.member, b.member, now));
     later.sort((a, b) => a.member.start - b.member.start || a.member.end - b.member.end);
     result.push({ ...tile, now: current[0] ?? null, next: later[0] ?? null });
   }
@@ -351,7 +355,7 @@ export function statusModel(blocks, looks, ctx, errors = []) {
   }
   const running = blocks
     .filter((block) => active(block).some((member) => !member.allDay && isNow(member, now, span.today)))
-    .sort(nowBefore);
+    .sort((a, b) => nowBefore(a, b, now));
   let detail;
   if (running.length) {
     detail = withPeople(todayText(lang, 'status_now', { title: titleOf(running[0], types) }), running[0], looks, ctx);
@@ -441,6 +445,18 @@ export function todayModel({ entities, events, calendars = {}, types = {}, hass,
   };
 }
 
+/**
+ * Everything of a model that is drawn, as one comparable text. Home Assistant
+ * sets `hass` several times a second; drawing anew each time would take the
+ * button from under a finger or the keyboard focus from it.
+ */
+export function drawnKey(model, narrow) {
+  const { ctx, ...shown } = model;
+  return JSON.stringify([narrow, ctx.lang, ctx.today, shown], (name, value) =>
+    name === 'progress' && typeof value === 'number' ? Math.round(value * 100) : value,
+  );
+}
+
 /** Where a tap on an event goes: the card opens it on `day` (openEvent). */
 export function openTarget(event, day) {
   return { entity: event.entity, uid: event.uid ?? null, recurrenceId: event.recurrenceId ?? null, day };
@@ -455,8 +471,8 @@ function el(doc, tag, className, text) {
   return node;
 }
 
-function icon(doc, name, className = 'icon') {
-  const node = el(doc, 'ha-icon', className);
+function icon(doc, name) {
+  const node = el(doc, 'ha-icon', 'symbol');
   node.setAttribute('icon', name);
   return node;
 }
@@ -469,20 +485,20 @@ function tapTarget(doc, tag, className, target, open) {
 }
 
 function renderStatus(doc, status) {
-  const box = el(doc, 'div', `status ${status.kind}`);
+  const box = el(doc, 'div', `status wide ${status.kind}`);
   box.setAttribute('role', 'status');
-  const circle = el(doc, 'span', 'status-symbol');
-  circle.append(icon(doc, status.kind === 'problem' ? 'mdi:close' : 'mdi:check'));
-  const words = el(doc, 'div', 'status-words');
-  words.append(el(doc, 'div', 'status-title', status.title));
-  if (status.detail) words.append(el(doc, 'div', 'status-detail', status.detail));
-  box.append(circle, words);
+  const mark = el(doc, 'span', 'mark');
+  mark.append(icon(doc, status.kind === 'problem' ? 'mdi:close' : 'mdi:check'));
+  const words = el(doc, 'span', 'text');
+  words.append(el(doc, 'strong', null, status.title));
+  if (status.detail) words.append(el(doc, 'span', 'detail', status.detail));
+  box.append(mark, words);
   return box;
 }
 
 function picture(doc, tile) {
   const node = renderPeople(doc, [tile]);
-  node.className = 'people tile-picture';
+  node.className = 'people big';
   return node;
 }
 
@@ -493,21 +509,23 @@ function setColor(node, color) {
 }
 
 function renderTile(doc, tile, model, open) {
-  const box = el(doc, 'div', 'tile');
+  const box = el(doc, 'section', 'box tile third');
   setColor(box, tile.color);
-  const head = el(doc, 'div', 'tile-head');
-  head.append(picture(doc, tile), el(doc, 'span', 'tile-name', tile.name));
+  const head = el(doc, 'div', 'top');
+  const name = el(doc, 'h2', 'who');
+  name.append(picture(doc, tile), el(doc, 'span', 'cut', tile.name));
+  head.append(name);
   box.append(head);
   const day = model.ctx.today;
   if (tile.nowView) {
     const view = tile.nowView;
     const block = tapTarget(doc, 'button', view.filled ? 'now filled' : 'now', openTarget(tile.now.member, day), open);
-    const line = el(doc, 'span', 'now-title');
-    line.append(icon(doc, view.icon), el(doc, 'span', 'title', view.title));
-    block.append(line, el(doc, 'span', 'now-time', view.time));
+    const line = el(doc, 'span', 'line');
+    line.append(icon(doc, view.icon), el(doc, 'strong', 'cut', view.title));
+    block.append(line, el(doc, 'span', 'when', view.time));
     if (view.progress != null) {
-      const bar = el(doc, 'span', 'now-bar');
-      const passed = el(doc, 'span', 'now-passed');
+      const bar = el(doc, 'span', 'bar');
+      const passed = el(doc, 'i');
       passed.style?.setProperty?.('width', `${Math.round(view.progress * 100)}%`);
       bar.append(passed);
       block.append(bar);
@@ -518,17 +536,17 @@ function renderTile(doc, tile, model, open) {
     idle.append(icon(doc, 'mdi:sofa-outline'), el(doc, 'span', null, todayText(model.ctx.lang, 'nothing_now')));
     box.append(idle);
   }
-  box.append(renderNext(doc, tile, model, open, 'tile-next'));
+  box.append(renderNext(doc, tile, model, open));
   return box;
 }
 
-function renderNext(doc, tile, model, open, className) {
-  if (!tile.nextView) return el(doc, 'div', `${className} none`, todayText(model.ctx.lang, 'nothing_else'));
-  const line = tapTarget(doc, 'button', className, openTarget(tile.next.member, model.ctx.today), open);
+function renderNext(doc, tile, model, open) {
+  if (!tile.nextView) return el(doc, 'div', 'next muted', todayText(model.ctx.lang, 'nothing_else'));
+  const line = tapTarget(doc, 'button', 'next', openTarget(tile.next.member, model.ctx.today), open);
   line.append(
-    el(doc, 'span', 'next-time', tile.nextView.time),
+    el(doc, 'span', 'muted', tile.nextView.time),
     icon(doc, tile.nextView.icon),
-    el(doc, 'span', 'title', tile.nextView.title),
+    el(doc, 'span', 'cut', tile.nextView.title),
   );
   return line;
 }
@@ -540,33 +558,35 @@ function renderRow(doc, tile, model, open) {
   const target = member ? openTarget(member, model.ctx.today) : null;
   const row = target ? tapTarget(doc, 'button', 'row', target, open) : el(doc, 'div', 'row');
   setColor(row, tile.color);
-  const words = el(doc, 'span', 'row-words');
-  words.append(el(doc, 'span', view ? 'row-title' : 'row-title muted', view ? view.title : todayText(model.ctx.lang, 'nothing_on')));
+  const words = el(doc, 'span', 'text');
+  words.append(
+    view ? el(doc, 'strong', 'cut', view.title) : el(doc, 'span', 'cut muted', todayText(model.ctx.lang, 'nothing_on')),
+  );
   const next = tile.nextView
     ? `${tile.nextView.time} ${tile.nextView.title}`
     : todayText(model.ctx.lang, 'nothing_else');
-  words.append(el(doc, 'span', 'row-next', next));
+  words.append(el(doc, 'span', 'small cut', next));
   row.append(picture(doc, tile), words);
   if (view?.left) row.append(el(doc, 'span', 'pill', view.left));
-  else if (view?.until) row.append(el(doc, 'span', 'until', view.until));
+  else if (view?.until) row.append(el(doc, 'span', 'small', view.until));
   return row;
 }
 
 function renderTomorrow(doc, model, open) {
-  const box = el(doc, 'section', 'box tomorrow');
-  const head = el(doc, 'div', 'box-head');
-  head.append(el(doc, 'h2', null, todayText(model.ctx.lang, 'tomorrow')), el(doc, 'span', 'box-day', model.tomorrow.day));
+  const box = el(doc, 'section', 'box tomorrow wide');
+  const head = el(doc, 'div', 'top');
+  head.append(el(doc, 'h2', null, todayText(model.ctx.lang, 'tomorrow')), el(doc, 'span', 'small', model.tomorrow.day));
   box.append(head);
   if (!model.tomorrow.rows.length) {
-    box.append(el(doc, 'div', 'none', todayText(model.ctx.lang, 'nothing_planned')));
+    box.append(el(doc, 'p', 'muted', todayText(model.ctx.lang, 'nothing_planned')));
     return box;
   }
   for (const row of model.tomorrow.rows) {
-    const line = tapTarget(doc, 'button', row.skipped ? 'tomorrow-row skipped' : 'tomorrow-row', openTarget(row.block, model.ctx.span.tomorrow), open);
+    const line = tapTarget(doc, 'button', row.skipped ? 'row skipped' : 'row', openTarget(row.block, model.ctx.span.tomorrow), open);
     line.append(
-      el(doc, 'span', 'tomorrow-time', row.time),
+      el(doc, 'span', 'time muted', row.time),
       icon(doc, row.icon),
-      el(doc, 'span', 'title', row.title),
+      el(doc, 'span', 'text cut', row.title),
       renderPeople(doc, row.people),
     );
     box.append(line);
@@ -579,16 +599,16 @@ function renderTomorrow(doc, model, open) {
  * follows the button of an empty tab. Every text is set with textContent.
  */
 export function renderToday(doc, model, { narrow = false, iconUrl = null, open = null, empty = null } = {}) {
-  const root = el(doc, 'div', narrow ? 'today narrow' : 'today');
+  const root = el(doc, 'div', 'content today');
   if (model.empty) {
-    const box = el(doc, 'div', 'empty');
+    const box = el(doc, 'div', 'empty wide');
     if (iconUrl) {
-      const logo = el(doc, 'img', 'empty-logo');
+      const logo = el(doc, 'img');
       logo.setAttribute('src', iconUrl);
       logo.setAttribute('alt', '');
       box.append(logo);
     }
-    const button = el(doc, 'button', 'empty-button', model.empty.button);
+    const button = el(doc, 'button', 'button main', model.empty.button);
     button.type = 'button';
     button.addEventListener('click', () => empty?.(model.empty.action));
     box.append(el(doc, 'p', null, model.empty.text), button);
@@ -596,95 +616,66 @@ export function renderToday(doc, model, { narrow = false, iconUrl = null, open =
     return root;
   }
   if (model.loading) {
-    root.append(el(doc, 'div', 'loading', todayText(model.ctx.lang, 'loading')));
+    // The quiet gray shape of the status field; its words are for a screen reader.
+    const shape = el(doc, 'div', 'loading wide');
+    shape.setAttribute('role', 'status');
+    shape.setAttribute('aria-label', todayText(model.ctx.lang, 'loading'));
+    root.append(shape);
     return root;
   }
   root.append(renderStatus(doc, model.status));
   if (model.tiles.length) {
-    const people = el(doc, 'section', narrow ? 'box rows' : 'tiles');
-    for (const tile of model.tiles) {
-      people.append(narrow ? renderRow(doc, tile, model, open) : renderTile(doc, tile, model, open));
-    }
-    root.append(people);
+    // Narrow: one list. Wide: a box each, as many side by side as design.css lets fit.
+    if (narrow) {
+      const list = el(doc, 'section', 'box rows wide');
+      list.append(...model.tiles.map((tile) => renderRow(doc, tile, model, open)));
+      root.append(list);
+    } else root.append(...model.tiles.map((tile) => renderTile(doc, tile, model, open)));
   }
   root.append(renderTomorrow(doc, model, open));
   return root;
 }
 
+// Only what this tab needs besides design.css.
 export const TODAY_STYLE = `
-  :host { display: block; --today-radius: var(--ha-card-border-radius, 12px); }
-  :host(.look-bubble) { --today-radius: 24px; }
-  [hidden] { display: none !important; }
-  .today { display: flex; flex-direction: column; gap: 16px; padding: 16px 0; }
-  .today.narrow { gap: 12px; padding: 12px; }
-  button { font: inherit; color: inherit; text-align: start; border: none; background: none; padding: 0;
-    cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-  .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .icon { --mdc-icon-size: 18px; flex: none; }
-  .status { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-radius: var(--today-radius);
-    background: color-mix(in srgb, #84d1fd 27%, transparent); }
-  .status.problem { background: color-mix(in srgb, #db4437 17%, transparent); }
-  .status-symbol { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px;
-    border-radius: 50%; background: var(--primary-color); color: #fff; }
-  .status.problem .status-symbol { background: #db4437; }
-  .status-symbol .icon { --mdc-icon-size: 26px; }
-  .status-title { font-size: 18px; font-weight: 600; line-height: 24px; }
-  .status-detail { font-size: 15px; line-height: 20px; }
-  .box, .tile { box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: var(--today-radius);
-    background: var(--card-background-color, var(--primary-background-color)); }
-  :host(.look-bubble) .box, :host(.look-bubble) .tile { border: none; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-  .tile { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; min-width: 0; }
-  .tile-head { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; }
-  .tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The boxes stand in the columns of .content; its room at the sides and its
+     scrolling are the page's. */
+  .content.today { padding: 0; overflow: visible; }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text > .cut, .detail { display: block; }
+  .text { min-width: 0; }
+  .muted { color: var(--secondary-text-color); }
+  .loading { min-height: 76px; border-radius: var(--box); }
+
+  .tile { display: flex; flex-direction: column; }
+  .who { display: flex; align-items: center; gap: 12px; }
   .people { display: inline-flex; flex: none; }
-  .avatar { width: 24px; height: 24px; border-radius: 50%; flex: none; object-fit: cover; display: inline-flex;
-    align-items: center; justify-content: center; box-sizing: border-box; font-size: 12px; line-height: 1;
-    --mdc-icon-size: 16px; border: 1.5px solid var(--calendar-color, transparent);
-    background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+  .avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+    border-radius: 50%; object-fit: cover; font-size: 13px; line-height: 1; --mdc-icon-size: 16px;
+    border: 1.5px solid var(--calendar-color, transparent); background: var(--card-background-color, #fff);
+    color: var(--primary-text-color); }
   .avatar + .avatar { margin-left: -6px; }
   .avatar[data-skipped] { opacity: 0.4; filter: grayscale(1); }
-  .tile-picture .avatar { width: 44px; height: 44px; font-size: 18px; --mdc-icon-size: 26px; border-width: 2px; }
-  .now { display: flex; flex-direction: column; gap: 4px; min-height: 80px; box-sizing: border-box; padding: 10px 14px;
-    border-radius: calc(var(--today-radius) * 0.75); border: 2px solid var(--tile-color, var(--primary-color)); }
-  .now.filled { background: var(--tile-color, var(--primary-color)); color: var(--tile-on, #fff); }
-  .now.idle { flex-direction: row; align-items: center; gap: 10px; border: none; color: var(--secondary-text-color);
-    background: var(--secondary-background-color, rgba(127, 127, 127, 0.12)); }
-  .now-title { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
-  .now-time { font-size: 14px; }
-  .now-bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; overflow: hidden;
-    background: color-mix(in srgb, currentColor 30%, transparent); }
-  .now-passed { display: block; height: 100%; background: currentColor; }
-  .tile-next, .row-next { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .tile-next .title { font-weight: 500; }
-  .next-time, .none, .box-day, .tomorrow-time { color: var(--secondary-text-color); }
-  .rows { display: flex; flex-direction: column; overflow: hidden; }
-  .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 16px;
-    box-sizing: border-box; }
-  .row + .row { border-top: 1px solid var(--divider-color); }
-  .row-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-  .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-title.muted { font-weight: 400; color: var(--secondary-text-color); }
-  .row-next { display: block; font-size: 14px; color: var(--secondary-text-color); overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; }
-  .pill { flex: none; padding: 4px 10px; border-radius: 9999px; font-size: 14px; font-weight: 600;
-    background: var(--tile-color, var(--primary-color)); color: var(--tile-on, #fff); white-space: nowrap; }
-  .until { flex: none; font-size: 14px; color: var(--secondary-text-color); white-space: nowrap; }
-  .tomorrow { display: flex; flex-direction: column; padding: 12px 18px; }
-  .box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 8px; }
-  .box-head h2 { margin: 0; font-size: 18px; font-weight: 500; }
-  .tomorrow-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; }
-  .tomorrow-time { flex: none; width: 64px; font-variant-numeric: tabular-nums; }
-  .tomorrow-row .title { flex: 1 1 auto; }
-  .tomorrow-row.skipped { opacity: 0.5; }
-  .tomorrow-row.skipped .title { text-decoration: line-through; }
-  .empty { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 48px 16px; text-align: center; }
-  .empty-logo { width: 64px; height: 64px; }
-  .empty p { margin: 0; font-size: 16px; }
-  .empty-button { min-height: 44px; padding: 0 24px; border-radius: 9999px; background: var(--primary-color);
-    color: #fff; font-weight: 600; }
-  .loading { padding: 24px 0; color: var(--secondary-text-color); }
+  .big .avatar { width: 36px; height: 36px; font-size: 15px; --mdc-icon-size: 20px; border-width: 2px; }
+
+  /* The event on now: an outline while planned, filled once it runs. */
+  .now { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); min-height: 84px; padding: 10px 12px;
+    border-radius: var(--part); border: 2px solid var(--tile-color, var(--accent)); --bar: var(--tile-color, var(--accent)); }
+  .now.filled { background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); --bar: currentColor; }
+  .now.filled .bar { background: color-mix(in srgb, currentColor 30%, transparent); }
+  .now.idle { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--s2); border: 0;
+    background: var(--soft); color: var(--secondary-text-color); }
+  .line { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+  .when, .pill, .time { font-variant-numeric: tabular-nums; }
+  .next { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); margin-bottom: calc(-1 * var(--s2)); }
+  .next > .muted { flex: none; }
+
+  .pill { flex: none; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap;
+    background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); }
+  .row > .small { flex: none; }
+  .time { flex: none; min-width: 72px; }
+  .skipped { opacity: 0.5; }
+  .skipped .text { text-decoration: line-through; }
 `;
 
 // --- The element -----------------------------------------------------------
@@ -702,7 +693,6 @@ export class CunningPlanToday extends Base {
     this._errors = [];
     this._setup = { types: {}, calendars: {} };
     this._loadedKey = null;
-    this.look = 'home-assistant';
     // Set by the page: opens an event in Calendar, and follows the empty tab's button.
     this.onOpen = null;
     this.onEmpty = null;
@@ -746,9 +736,10 @@ export class CunningPlanToday extends Base {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
       const style = document.createElement('style');
-      style.textContent = TODAY_STYLE;
+      style.textContent = DESIGN + TODAY_STYLE;
       this._content = document.createElement('div');
       this._root.append(style, this._content);
+      this.classList?.toggle('page', true);
     }
     // Once a minute the times move on; at midnight today does, with new events.
     clearInterval(this._timer);
@@ -830,7 +821,8 @@ export class CunningPlanToday extends Base {
 
   _render() {
     if (!this._content || !this._hass) return;
-    this.classList?.toggle('look-bubble', this.look === 'bubble');
+    this.classList?.toggle('dark', Boolean(this._hass.themes?.darkMode));
+    this._content.className = this._narrow ? 'narrow' : '';
     const hidden = pageHiddenCalendars();
     const entities = shownCalendars(this._calendars ?? [], hidden);
     const model = todayModel({
@@ -842,6 +834,9 @@ export class CunningPlanToday extends Base {
       now: new Date(),
       errors: this._errors.filter((entity) => entities.includes(entity)),
     });
+    const key = drawnKey(model, this._narrow);
+    if (key === this._drawn) return;
+    this._drawn = key;
     this._content.replaceChildren(
       renderToday(document, model, {
         narrow: this._narrow,

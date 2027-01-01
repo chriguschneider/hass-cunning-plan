@@ -1,4 +1,5 @@
 // The calendar page in the sidebar (issues #110, #111) in Node: no browser.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,6 +14,7 @@ import {
   badgeCount,
   calendarIdsKey,
   cardUrl,
+  designUrl,
   frameLayout,
   iconUrl,
   isDark,
@@ -30,6 +32,8 @@ import {
   todayUrl,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
 import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { DESIGN } from '../custom_components/cunning_plan/frontend/cunning-plan-design.js';
+import { TODAY_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
 
 const FRONTEND = new URL('../custom_components/cunning_plan/frontend/', import.meta.url);
 
@@ -313,6 +317,7 @@ function fakeNode(tag) {
     attributes: {},
     listeners: {},
     text: undefined,
+    style: fakeStyle(),
     setAttribute(name, value) {
       this.attributes[name] = String(value);
     },
@@ -445,7 +450,6 @@ function page({ tabs, narrow = false, path = '', card = addCard(), language = 'e
   vi.stubGlobal('document', { createElement: fakeNode });
   const panel = new CunningPlanPanel();
   panel.classList = fakeClassList();
-  panel.style = fakeStyle();
   panel.attachShadow = () => (panel.shadow = fakeNode('#shadow'));
   // The card is loaded by the calendar tab's content in a browser.
   panel._buildCalendar = () => {
@@ -457,6 +461,8 @@ function page({ tabs, narrow = false, path = '', card = addCard(), language = 'e
   panel.narrow = narrow;
   panel.hass = hass({ language });
   panel.connectedCallback();
+  // Seen once design.css has loaded; the tests here do not wait for it.
+  shell(panel.shadow).hidden = false;
   return { panel, card, root: panel.shadow };
 }
 
@@ -464,9 +470,11 @@ const tabButtons = (root) => all(root, (n) => n.attributes?.role === 'tab');
 const selected = (root) => tabButtons(root).find((b) => b.attributes['aria-selected'] === 'true');
 const tablist = (root) => all(root, (n) => n.attributes?.role === 'tablist')[0];
 const header = (root) => byTag(root, 'header')[0];
-const bar = (root) => byTag(root, 'nav')[0];
-const mainButton = (root) => byClass(root, 'main-button')[0];
-const fab = (root) => byClass(root, 'fab')[0];
+// One button: in the head, or floating when the page is narrow (design.css).
+const action = (root) => byClass(root, 'action')[0];
+const frame = (root) => byClass(root, 'frame')[0];
+const shell = (root) => frame(root).parent;
+const shellClasses = (root) => shell(root).className.split(' ').filter(Boolean);
 
 const TWO = [simpleTab('calendar', { add: true, full: true, build: (p) => p._buildCalendar() }), simpleTab('today', { add: true })];
 const THREE = [simpleTab('setup'), ...TWO];
@@ -543,27 +551,29 @@ describe('page tabs', () => {
 
   it('shows no tab bar with one tab, and one with two', () => {
     const one = page({ tabs: [TWO[0]] });
-    expect(shown(tablist(one.root))).toBe(false);
+    expect(tablist(one.root).hidden).toBe(true);
     const oneNarrow = page({ tabs: [TWO[0]], narrow: true });
-    expect(shown(bar(oneNarrow.root))).toBe(false);
+    expect(tablist(oneNarrow.root).hidden).toBe(true);
+    expect(shellClasses(oneNarrow.root)).not.toContain('has-bar');
 
     const two = page({ tabs: TWO });
-    expect(shown(tablist(two.root))).toBe(true);
-    expect(tablist(two.root).parent.parent).toBe(header(two.root));
+    expect(tablist(two.root).hidden).toBe(false);
+    // design.css places the children of .frame: head, tabs, button, content.
+    expect(frame(two.root).children.map((n) => n.className)).toEqual(['brand', 'tabs', 'button main action', 'content full']);
     expect(tabButtons(two.root).map((b) => b.attributes['aria-label'])).toEqual(['Calendar', 'Today']);
   });
 
   it('has a wide head with icon, name, tabs and New event', () => {
     const { root, panel } = page({ tabs: TWO });
     const head = header(root);
-    const logo = byClass(head, 'logo')[0];
+    const logo = byTag(head, 'img')[0];
     expect(logo.attributes.src).toMatch(/cunning-plan-icon\.svg$/);
     expect(byTag(head, 'h1')[0].textContent).toBe('Cunning Plan');
     expect(shown(byTag(head, 'ha-menu-button')[0])).toBe(false);
-    expect(shown(mainButton(root))).toBe(true);
-    expect(mainButton(root).textContent).toBe('New event');
-    expect(shown(fab(root))).toBe(false);
-    expect(panel.classList.contains('narrow')).toBe(false);
+    expect(shown(action(root))).toBe(true);
+    expect(action(root).textContent).toBe('New event');
+    expect([...panel.classList.names]).toEqual(['page']);
+    expect(shellClasses(root)).toEqual([]);
   });
 
   it('has a narrow head with menu, icon and name, and the tabs at the bottom', () => {
@@ -571,14 +581,13 @@ describe('page tabs', () => {
     const head = header(root);
     expect(shown(byTag(head, 'ha-menu-button')[0])).toBe(true);
     expect(byTag(head, 'h1')[0].textContent).toBe('Cunning Plan');
-    expect(shown(mainButton(root))).toBe(false);
-    expect(tablist(root).parent).toBe(bar(root));
-    expect(shown(bar(root))).toBe(true);
-    expect(byClass(tablist(root), 'tab-name').map((n) => n.textContent)).toEqual(['Kalender', 'Heute']);
-    expect(shown(fab(root))).toBe(true);
-    expect(fab(root).attributes['aria-label']).toBe('Neuer Termin');
-    expect(panel.classList.contains('has-bar')).toBe(true);
-    expect(panel.classList.contains('has-fab')).toBe(true);
+    expect(tabButtons(root).map((n) => byTag(n, 'span')[0].textContent)).toEqual(['Kalender', 'Heute']);
+    expect(shown(tablist(root))).toBe(true);
+    expect(shown(action(root))).toBe(true);
+    expect(action(root).attributes['aria-label']).toBe('Neuer Termin');
+    // `narrow` is on the element around .frame, not on the host.
+    expect(shellClasses(root)).toEqual(['narrow', 'has-bar', 'has-fab']);
+    expect([...panel.classList.names]).toEqual(['page']);
   });
 
   it('goes from address to tab and back, and keeps the calendar', () => {
@@ -609,30 +618,30 @@ describe('page tabs', () => {
     vi.stubGlobal('history', { pushState: vi.fn(), replaceState: vi.fn() });
     const { panel, root, card } = page({ tabs: TWO });
     panel.route = { prefix: '/cunning_plan', path: '/today' };
-    expect(shown(mainButton(root))).toBe(true);
-    mainButton(root).fire('click');
+    expect(shown(action(root))).toBe(true);
+    action(root).fire('click');
     expect(panel.activeTab).toBe('calendar');
     await vi.waitFor(() => expect(card.openNew).toHaveBeenCalledTimes(1));
   });
 
   it('hides New event without the right to add, and on Setup', () => {
     const { root } = page({ tabs: TWO, card: addCard(false) });
-    expect(shown(mainButton(root))).toBe(false);
+    expect(shown(action(root))).toBe(false);
     const narrow = page({ tabs: TWO, narrow: true, card: addCard(false) });
-    expect(shown(fab(narrow.root))).toBe(false);
+    expect(shown(action(narrow.root))).toBe(false);
     const setup = page({ tabs: THREE, path: '/setup' });
-    expect(shown(mainButton(setup.root))).toBe(false);
+    expect(shown(action(setup.root))).toBe(false);
   });
 
   it('hides the floating button while an event covers the page', () => {
     const { root, card } = page({ tabs: TWO, narrow: true });
-    expect(shown(fab(root))).toBe(true);
+    expect(shown(action(root))).toBe(true);
     card.covering = true;
     card.listeners[CARD_CHANGED_EVENT]();
-    expect(shown(fab(root))).toBe(false);
+    expect(shown(action(root))).toBe(false);
     card.covering = false;
     card.listeners[CARD_CHANGED_EVENT]();
-    expect(shown(fab(root))).toBe(true);
+    expect(shown(action(root))).toBe(true);
     expect(CARD_CHANGED_EVENT).toBe(PAGE_CHANGED_EVENT);
   });
 
@@ -642,7 +651,7 @@ describe('page tabs', () => {
     const { panel, root } = page({ tabs });
     const today = tabButtons(root)[1];
     expect(today.attributes['aria-label']).toBe('Today, 2');
-    const badge = byClass(today, 'badge')[0];
+    const badge = byClass(today, 'count')[0];
     expect(badge.textContent).toBe('2');
     expect(shown(badge)).toBe(true);
     count = 0;
@@ -692,17 +701,23 @@ describe('width of the page and the tab Today (#112)', () => {
     expect(pageWidth(TWO, 'today')).toBe('1240px');
     expect(pageWidth(PAGE_TABS, 'today')).toBe('1240px');
     const { panel, root } = page({ tabs: TWO });
-    expect(panel.style.values['--page-width']).toBe('100%');
+    // .frame of design.css takes it for head and content alike.
+    const width = () => frame(root).style.values['--page-width'];
+    const content = () => byTag(root, 'main')[0].className;
+    expect([width(), content()]).toEqual(['100%', 'content full']);
     panel.selectTab('today');
-    expect(panel.style.values['--page-width']).toBe('1240px');
+    expect([width(), content()]).toEqual(['1240px', 'content']);
     panel.selectTab('calendar');
-    expect(panel.style.values['--page-width']).toBe('100%');
-    // Head and content are both a frame of that width.
-    const frames = byClass(root, 'frame');
-    expect(frames[0].parent).toBe(header(root));
-    expect(frames.filter((node) => String(node.className).includes('tab-panel')).length).toBeGreaterThan(0);
-    expect(STYLE).toMatch(/\.frame \{[^}]*max-width: var\(--page-width, 1240px\);[^}]*margin: 0 auto;/);
-    expect(STYLE).not.toMatch(/\.tab-panel[^{]*\{[^}]*max-width/);
+    expect([width(), content()]).toEqual(['100%', 'content full']);
+  });
+
+  it('offers New event on Today too when the page was opened there', () => {
+    const { root, card } = page({ tabs: TWO, path: '/today' });
+    expect(shown(action(root))).toBe(true);
+    expect(shown(built.calendar)).toBe(false);
+    card.canAdd = false;
+    card.listeners[CARD_CHANGED_EVENT]();
+    expect(shown(action(root))).toBe(false);
   });
 
   it('loads Today beside the page, with the same query', () => {
@@ -762,17 +777,18 @@ describe('width of the page and the tab Today (#112)', () => {
 describe('page colors', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('sets the primary color on its own root, light and dark', () => {
-    expect(STYLE).toContain('--page-accent: var(--ha-family-accent, #44739e);');
-    expect(STYLE).toContain('--page-accent-text: var(--ha-family-accent-text, #44739e);');
-    expect(STYLE).toContain('--primary-color: var(--page-accent);');
-    expect(STYLE).toMatch(/:host\(\.dark\) \{\s*--page-accent-text: var\(--ha-family-accent-text, #84d1fd\);/);
+  it('is light or dark with the theme, on the host', () => {
     expect(isDark({ themes: { darkMode: true } })).toBe(true);
     expect(isDark({ themes: { darkMode: false } })).toBe(false);
-    const { panel } = page({ tabs: TWO });
-    expect(panel.classList.contains('dark')).toBe(false);
-    panel.hass = hass({ themes: { darkMode: true } });
-    expect(panel.classList.contains('dark')).toBe(true);
+    for (const narrow of [false, true]) {
+      const { panel, root } = page({ tabs: TWO, narrow });
+      expect([...panel.classList.names]).toEqual(['page']);
+      panel.hass = hass({ themes: { darkMode: true } });
+      expect([...panel.classList.names]).toEqual(['page', 'dark']);
+      expect(shellClasses(root).includes('narrow')).toBe(narrow);
+      panel.hass = hass({ themes: { darkMode: false } });
+      expect([...panel.classList.names]).toEqual(['page']);
+    }
   });
 
   // Home Assistant computes these on the document, so --primary-color alone
@@ -781,21 +797,16 @@ describe('page colors', () => {
     const host = STYLE.slice(0, STYLE.indexOf('}'));
     expect(host).toContain('--rgb-primary-color: 68, 115, 158;');
     for (const [name, value] of [
-      ['ha-color-fill-primary-loud-resting', 'var(--page-accent)'],
+      ['ha-color-fill-primary-loud-resting', 'var(--accent)'],
       ['ha-color-fill-primary-loud-hover', 'var(--page-accent-hover)'],
       ['ha-color-on-primary-loud', '#fff'],
-      ['ha-color-on-primary-normal', 'var(--page-accent-text)'],
+      ['ha-color-on-primary-normal', 'var(--accent-text)'],
       ['wa-color-brand-fill-loud', 'var(--ha-color-fill-primary-loud-resting)'],
       ['wa-color-brand-on-loud', 'var(--ha-color-on-primary-loud)'],
       ['wa-color-brand-on-normal', 'var(--ha-color-on-primary-normal)'],
     ]) {
       expect(host).toContain(`--${name}: ${value};`);
     }
-  });
-
-  it('has the surface of the page as head, wide and narrow', () => {
-    expect(STYLE).toMatch(/header \{[^}]*background: var\(--primary-background-color\);/);
-    expect(STYLE).not.toContain('app-header');
   });
 
   it('leaves the color of a card on a dashboard alone', () => {
@@ -806,17 +817,52 @@ describe('page colors', () => {
     expect(card).not.toContain('--rgb-primary-color');
   });
 
-  it('keeps to the sizes of the design and never scrolls sideways', () => {
-    expect(STYLE).toContain('max-width: var(--page-width, 1240px)');
-    expect(STYLE).toMatch(/\.logo \{[^}]*width: 34px; height: 34px;/);
-    expect(STYLE).toMatch(/header h1 \{[^}]*font-size: 18px;[^}]*font-weight: 600;/);
-    expect(STYLE).toMatch(/\.fab \{[^}]*width: 54px;[^}]*height: 54px;[^}]*border-radius: 16px;/);
-    expect(STYLE).toMatch(/\.tab \{[^}]*min-height: 44px;/);
-    expect(STYLE).toMatch(/\.badge \{[^}]*background: #ff9800;[^}]*tabular-nums/);
-    expect(STYLE).toMatch(/main \{[^}]*overflow-x: hidden;/);
-    // Every side of the phone through --safe-area-inset-*, the bar too.
-    for (const side of ['top', 'right', 'bottom', 'left']) expect(STYLE).toContain(`--safe-area-inset-${side}`);
-    expect(STYLE).toMatch(/nav\.bar \{[^}]*--safe-area-inset-bottom/);
+  it('never scrolls sideways and leaves the edges of the phone to Home Assistant', () => {
+    expect(STYLE).toMatch(/\.content \{[^}]*overflow-x: hidden;/);
+    // ha-panel-custom has the padding and design.css the height: room of our
+    // own would be there twice.
+    expect(STYLE).not.toContain('safe-area');
+    expect(TODAY_STYLE).not.toContain('safe-area');
+    expect(DESIGN).toMatch(/\.frame \{ height: calc\(var\(--screen\) - var\(--safe-area-inset-top, 0px\) - var\(--safe-area-inset-bottom, 0px\)\); \}/);
+  });
+});
+
+// The common design (issue #159). A newer one is copied whole, with its commit
+// and its hash here.
+describe('design.css', () => {
+  const COMMIT = '8cbc018';
+  const SHA256 = '5a46aab0d3b671e81c6b42f77eccd223a04928cfc89c3e6938f40d0f02838964';
+
+  it('is the whole file of repo-standard, unchanged, with its commit', () => {
+    expect(createHash('sha256').update(DESIGN).digest('hex')).toBe(SHA256);
+    const file = readFileSync(new URL('cunning-plan-design.js', FRONTEND), 'utf8');
+    expect(file.split('\n')[0]).toContain(`docs/home-assistant-design/design.css at commit ${COMMIT}, unchanged`);
+  });
+
+  it('is loaded beside the page with the same query, and the page is unseen until then', async () => {
+    expect(designUrl('http://ha.local:8123/cunning_plan/frontend/cunning-plan-panel.js?v=1&h=2')).toBe(
+      'http://ha.local:8123/cunning_plan/frontend/cunning-plan-design.js?v=1&h=2',
+    );
+    const { root } = page({ tabs: TWO });
+    shell(root).hidden = true;
+    await vi.waitFor(() => expect(shell(root).hidden).toBe(false));
+    expect(byTag(root, 'style')[0].textContent).toBe(DESIGN + STYLE);
+  });
+
+  it('gives the height, the middle, the colors and the spinner; the page defines none of them again', () => {
+    for (const part of ['--screen: 100dvh', '--edge:', '--primary-color: var(--accent)', '[hidden]', '.switch {', '@keyframes turn']) {
+      expect(DESIGN).toContain(part);
+    }
+    expect(STYLE).not.toMatch(/\b(100%|100vh|100dvh|max-width|margin[^:;]*:[^;]*auto|--edge|--page-width|--primary-color:)/);
+    expect(STYLE).not.toMatch(/\[hidden\]|\.switch|@keyframes|animation|#44739e|#84d1fd/);
+  });
+
+  it('is imported by no module without a query, which could be an old copy', () => {
+    for (const name of ['card', 'panel', 'today', 'design', 'symbols', 'icons']) {
+      const file = readFileSync(new URL(`cunning-plan-${name}.js`, FRONTEND), 'utf8');
+      expect(file).not.toMatch(/^\s*(import|export)\b[^(\n]*from\s*['"]/m);
+      expect(file).not.toMatch(/import\(\s*['"]/);
+    }
   });
 });
 
