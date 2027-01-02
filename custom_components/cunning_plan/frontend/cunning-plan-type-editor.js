@@ -8,7 +8,7 @@
 
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const symbols = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
-const { calendarLooks, errorText, textColorOn } = lib;
+const { calendarLooks, refusedText, textColorOn } = lib;
 const { renderSymbolPicker, renderColorPicker } = symbols;
 
 const DOMAIN = 'cunning_plan';
@@ -402,12 +402,12 @@ export function serverErrors(error, draft, lang) {
   }
   if (code === 'default_type_not_allowed' || code === 'unknown_calendar') return { allow: editorText(lang, code), fields: {} };
   if (/Not allowed to change [a-z_]+\./.test(message)) {
-    return { allow: editorText(lang, 'refused', { message: errorText(error, lang) }), fields: {} };
+    return { allow: refusedText(error, lang, (message) => editorText(lang, 'refused', { message })), fields: {} };
   }
   if (code === 'invalid_format' && /name/i.test(message)) {
-    return { name: editorText(lang, 'refused', { message: errorText(error, lang) }), fields: {} };
+    return { name: refusedText(error, lang, (message) => editorText(lang, 'refused', { message })), fields: {} };
   }
-  return { general: editorText(lang, 'refused', { message: errorText(error, lang) }), fields: {} };
+  return { general: refusedText(error, lang, (message) => editorText(lang, 'refused', { message })), fields: {} };
 }
 
 /** Any one text of `errors` (the first that is set), for a place that shows only one. */
