@@ -1164,6 +1164,9 @@ export const TITLE_MIN_CHARS = 4;
 // symbol instead (issue #136): this big, with the first picture below it.
 export const BLOCK_SYMBOL_PX = 18;
 export const BLOCK_SYMBOL_MIN_PX = 12;
+// Left and right of it: the border of an outline and the 2 px between blocks;
+// a block with the symbol alone has no padding (STYLES).
+export const BLOCK_SYMBOL_SIDES_PX = 6;
 const AXIS_PX = 32;
 // Room a classic scroll bar may take; an overlay scroll bar takes none.
 const SCROLLBAR_PX = 12;
@@ -1224,11 +1227,11 @@ export function fitPictures(free, count, size = PICTURE_PX) {
 
 /**
  * The symbol of a block too narrow for a title, as big as the column asks
- * for (`inner` px) up to BLOCK_SYMBOL_PX; below BLOCK_SYMBOL_MIN_PX it is left
+ * for (`room` px) up to BLOCK_SYMBOL_PX; below BLOCK_SYMBOL_MIN_PX it is left
  * out (0), never cut off at the sides.
  */
-export function symbolSize(inner) {
-  const size = Math.min(BLOCK_SYMBOL_PX, Math.floor(inner));
+export function symbolSize(room) {
+  const size = Math.min(BLOCK_SYMBOL_PX, Math.floor(room));
   return size >= BLOCK_SYMBOL_MIN_PX ? size : 0;
 }
 
@@ -1261,10 +1264,11 @@ export function blockContent({ height, width = null, title = '', start = '', end
   // Too narrow for a few letters of the title: the type's symbol alone, and
   // one picture below it as far as the height and width allow.
   if (symbol && lines >= 1 && inner < BLOCK_ICON_PX + titleMinPx(title)) {
-    const symbolPx = symbolSize(inner);
+    const room = Math.max(0, width - BLOCK_SYMBOL_SIDES_PX);
+    const symbolPx = symbolSize(room);
     // The pictures stand below each other (they overlap like the stack of a
     // row); when they do not all fit in the height, the first and "+n".
-    const fit = inner >= PICTURE_PX ? fitPictures(height - BLOCK_EDGE_PX - symbolPx, people) : { pictures: 0, more: 0 };
+    const fit = room >= PICTURE_PX ? fitPictures(height - BLOCK_EDGE_PX - symbolPx, people) : { pictures: 0, more: 0 };
     return {
       lines,
       titleLines: 1,
@@ -3989,8 +3993,9 @@ export function pageClasses(page) {
 /** Sent on a page with `detail.action`: `open`, `close` or `result` (an opened result). */
 export const SEARCH_EVENT = 'cunning-plan-search';
 export const SEARCH_FILENAME = 'cunning-plan-search.js';
-/** The magnifier beside the view buttons: 44 px to tap. */
+/** The magnifier beside the view buttons: 44 px to tap, as large to see as they are. */
 export const SEARCH_BUTTON_PX = 44;
+const TOOLBAR_BUTTON_HEIGHT_PX = 32;
 // Gap between the view buttons and the magnifier.
 export const SEARCH_GAP_PX = 8;
 // The least a narrow view button takes: its 22 px icon and the 1 px border.
@@ -6750,11 +6755,12 @@ export const STYLES = `
   .layout.wide .view-row { margin-left: auto; }
   .layout.narrow .view-row { flex: 1 1 100%; }
   .layout.narrow .view-row .view-buttons { flex: 1 1 auto; }
-  .layout .toolbar button.search-button, .toolbar button.search-button { flex: none; width: ${SEARCH_BUTTON_PX}px;
-    min-width: ${SEARCH_BUTTON_PX}px; height: ${SEARCH_BUTTON_PX}px; padding: 0; border-radius: ${SEARCH_BUTTON_PX / 2}px;
-    --mdc-icon-size: 24px; }
-  /* Wide, the view symbols are 22 px svgs; a 24 px glyph looks larger (the tap area stays 44 px). */
-  .layout.wide .toolbar button.search-button { --mdc-icon-size: 20px; }
+  .layout .toolbar button.search-button, .toolbar button.search-button { position: relative; flex: none;
+    width: ${TOOLBAR_BUTTON_HEIGHT_PX}px; min-width: ${TOOLBAR_BUTTON_HEIGHT_PX}px; padding: 0;
+    margin: 0 ${(SEARCH_BUTTON_PX - TOOLBAR_BUTTON_HEIGHT_PX) / 2}px; --mdc-icon-size: 20px; }
+  /* The area to tap, larger than the circle (the border counts). */
+  .toolbar button.search-button::after { content: ''; position: absolute;
+    inset: -${(SEARCH_BUTTON_PX - TOOLBAR_BUTTON_HEIGHT_PX) / 2 + 1}px; }
   /* The floating +(issue #97): a zero-height sticky wrapper, the button
      catches the pointer; the card leaves room at its end. */
   :host(.has-fab) ha-card { margin-bottom: 80px; }

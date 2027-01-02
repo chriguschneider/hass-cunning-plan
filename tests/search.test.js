@@ -567,7 +567,8 @@ describe('the magnifier', () => {
     expect(viewRowFits(390)).toBe(true);
     expect(viewRowFits(320)).toBe(true);
     expect(STYLES).toMatch(/\.view-row \{ display: flex; flex-wrap: nowrap;/);
-    expect(STYLES).toMatch(/button\.search-button \{ flex: none; width: 44px;\s+min-width: 44px; height: 44px;/);
+    expect(STYLES).toMatch(/button\.search-button \{ position: relative; flex: none;\s+width: 32px; min-width: 32px; padding: 0;\s+margin: 0 6px;/);
+    expect(STYLES).toMatch(/search-button::after \{ content: ''; position: absolute;\s+inset: -7px; \}/);
     // The page keeps no room to scroll sideways either.
     expect(STYLES).toContain('.layout.narrow .view-row .view-buttons { flex: 1 1 auto; }');
   });
