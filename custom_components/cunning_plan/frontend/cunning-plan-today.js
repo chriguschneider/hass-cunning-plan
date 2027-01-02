@@ -20,6 +20,7 @@ const {
   formatRange,
   hideCalendars,
   isFilled,
+  isProvisional,
   isRoutine,
   membersOf,
   mergeEvents,
@@ -71,6 +72,7 @@ export const TODAY_TEXTS = {
     overlap_detail: '{person}, {time}: {a} and {b}',
     quip_overlap: 'Time-Turner needed',
     new_today: 'New today',
+    provisional: 'Provisional',
     quip_new: 'Nobody expects the Spanish Inquisition',
     since: 'Since {time}',
     left: '{duration} left',
@@ -115,6 +117,7 @@ export const TODAY_TEXTS = {
     overlap_detail: '{person}, {time}: {a} und {b}',
     quip_overlap: 'Zeitumkehrer nötig',
     new_today: 'Heute neu dazugekommen',
+    provisional: 'Provisorisch',
     quip_new: 'Niemand erwartet die spanische Inquisition',
     since: 'Seit {time}',
     left: 'noch {duration}',
@@ -320,6 +323,11 @@ export function personTiles(blocks, looks, now, span) {
   return result;
 }
 
+/** Only a provisional event carries the flag and its word; others keep their shape. */
+function provisionalPart(provisional, lang) {
+  return provisional ? { provisional: true, provisionalText: todayText(lang, 'provisional') } : {};
+}
+
 /**
  * What a tile says about the event on now: `time` ("Since 13:35 · 15 min
  * left", "13:30 – 15:00 · 15 min left", "Until Friday", "All day"), `left`
@@ -329,10 +337,13 @@ export function personTiles(blocks, looks, now, span) {
 export function nowView({ block, member }, ctx) {
   const { lang, now, today, types } = ctx;
   const def = typeInfo(member, types).def;
+  // Provisional is never drawn as happened (dotted outline, never filled).
+  const provisional = isProvisional(block, ctx.looks);
   const base = {
     title: titleOf(block, types),
     icon: typeInfo(block, types).icon,
-    filled: isFilled(member, now, def),
+    filled: !provisional && isFilled(member, now, def),
+    ...provisionalPart(provisional, lang),
   };
   if (member.allDay) {
     const last = addDays(member.endDay, -1);
@@ -373,6 +384,7 @@ export function nextView(next, ctx) {
     title: titleOf(next.block, ctx.types),
     icon: typeInfo(next.block, ctx.types).icon,
     isNew: isNewToday(next.member, ctx),
+    ...provisionalPart(isProvisional(next.block, ctx.looks), ctx.lang),
   };
 }
 
@@ -519,6 +531,7 @@ export function tomorrowRows(blocks, looks, ctx) {
         .map((member) => (looks[member.entity] ? { ...looks[member.entity], skipped: skipped(member) } : null))
         .filter(Boolean),
       skipped: members.every(skipped),
+      ...provisionalPart(isProvisional(block, looks), ctx.lang),
     };
   });
 }
@@ -635,6 +648,7 @@ export function todayModel({
     hass,
     foreign,
   );
+  ctx.looks = looks;
   if (!events) return { loading: true, ctx, looks };
   // The events of the last days are only for Needs you; the rest of the tab
   // shows today and tomorrow, as before.
@@ -692,6 +706,11 @@ function icon(doc, name) {
   const node = el(doc, 'ha-icon', 'symbol');
   node.setAttribute('icon', name);
   return node;
+}
+
+/** The small word of a provisional event, so the dotted line never says it alone. */
+function provisionalTag(doc, view) {
+  return el(doc, 'span', 'new-badge provisional-tag', view.provisionalText);
 }
 
 function tapTarget(doc, tag, className, target, open) {
@@ -830,9 +849,11 @@ function renderTile(doc, tile, model, open) {
   const day = model.ctx.today;
   if (tile.nowView) {
     const view = tile.nowView;
-    const block = tapTarget(doc, 'button', view.filled ? 'now filled' : 'now', openTarget(tile.now.member, day), open);
+    const kind = `${view.filled ? 'now filled' : 'now'}${view.provisional ? ' provisional' : ''}`;
+    const block = tapTarget(doc, 'button', kind, openTarget(tile.now.member, day), open);
     const line = el(doc, 'span', 'line');
     line.append(icon(doc, view.icon), el(doc, 'strong', 'cut', view.title));
+    if (view.provisional) line.append(provisionalTag(doc, view));
     block.append(line, el(doc, 'span', 'when', view.time));
     if (view.progress != null) {
       const bar = el(doc, 'span', 'bar');
@@ -859,6 +880,7 @@ function renderNext(doc, tile, model, open) {
     icon(doc, tile.nextView.icon),
     el(doc, 'span', 'cut', tile.nextView.title),
   );
+  if (tile.nextView.provisional) line.append(provisionalTag(doc, tile.nextView));
   if (!tile.nextView.isNew) return line;
   // The note and the expression have a line of their own below "Next", so the
   // title keeps its room; the expression follows the note if it fits.
@@ -878,6 +900,8 @@ function renderRow(doc, tile, model, open) {
   const row = target ? tapTarget(doc, 'button', 'row', target, open) : el(doc, 'div', 'row');
   setColor(row, tile.color);
   const words = el(doc, 'span', 'text');
+  // The row is the event on now, else the next one; the tag is that one's.
+  const shown = view ?? tile.nextView;
   words.append(
     view ? el(doc, 'strong', 'cut', view.title) : el(doc, 'span', 'cut muted', todayText(model.ctx.lang, 'nothing_on')),
   );
@@ -891,6 +915,7 @@ function renderRow(doc, tile, model, open) {
       el(doc, 'span', 'new-badge row-note', todayText(model.ctx.lang, 'new_today')),
     );
   } else words.append(el(doc, 'span', 'small cut', next));
+  if (shown?.provisional) words.append(provisionalTag(doc, shown));
   row.append(picture(doc, tile), words);
   if (view?.left) row.append(el(doc, 'span', 'pill', view.left));
   else if (view?.until) row.append(el(doc, 'span', 'small', view.until));
@@ -912,8 +937,9 @@ function renderTomorrow(doc, model, open) {
       el(doc, 'span', 'time muted', row.time),
       icon(doc, row.icon),
       el(doc, 'span', 'text cut', row.title),
-      renderPeople(doc, row.people),
     );
+    if (row.provisional) line.append(provisionalTag(doc, row));
+    line.append(renderPeople(doc, row.people));
     box.append(line);
   }
   return box;
@@ -992,6 +1018,8 @@ export const TODAY_STYLE = `
   .now { display: flex; flex-direction: column; justify-content: center; gap: var(--s1); min-height: 84px; padding: 10px 12px;
     border-radius: var(--part); border: 2px solid var(--tile-color, var(--accent)); --bar: var(--tile-color, var(--accent)); }
   .now.filled { background: var(--tile-color, var(--accent)); color: var(--tile-on, #fff); --bar: currentColor; }
+  .now.provisional { border-style: dotted; }
+  .provisional-tag { flex: none; }
   .now.filled .bar { background: color-mix(in srgb, currentColor 30%, transparent); }
   .now.idle { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--s2); border: 0;
     background: var(--soft); color: var(--secondary-text-color); }

@@ -161,6 +161,21 @@ Kalender, der nicht antwortet, bekommt eine Zeile; die anderen werden
 gezeigt. Die Suche liest die Kalender einmal beim Öffnen, Tippen filtert nur.
 Karten auf Dashboards haben keine Suche.
 
+**Provisorische Termine**: Ein Termin eines anderen Kalenders, der den Status
+`tentative` meldet, wird mit einer **gepunkteten** Linie in seiner Farbe und
+ohne Füllung gezeichnet, in jeder Ansicht der Karte und in Heute, auch wenn er
+vorbei ist: er gilt nie als „stattgefunden“. Das Wort **Provisorisch** steht im
+geöffneten Termin, als kleine Marke in den Zeilen von Liste und Heute und im
+zugänglichen Namen von Blöcken, Chips und Monatseinträgen. Ein Termin ohne
+Status oder mit `confirmed` sieht aus wie bisher, ebenso die Termine unserer
+eigenen Kalender. Ein zusammengelegter Termin ist nur dann als Ganzes
+provisorisch, wenn es jeder Kalender meldet; sonst sieht er aus wie bisher, und
+im geöffneten Termin sagt die Zeile des provisorischen Kalenders das Wort. Das
+ist der Status des *Termins*, wie ihn Google oder eine Local-Calendar-Datei
+setzt, nicht dein eigenes „Vielleicht“ auf eine Einladung: Home Assistant gibt
+das nicht weiter. Es wird nichts zurückgeschrieben; die Karte zeigt den Status
+nur an.
+
 Gibt es **gar keinen Kalender** (eigene, andere und ausgeblendete zählen alle),
 zeigen Kalender und Heute statt ihres Inhalts eine erste Seite, ohne „Neuer
 Termin“ und ohne Zahl am Reiter: „Noch kein Kalender“ und für Administratoren

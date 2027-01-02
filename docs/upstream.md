@@ -82,6 +82,23 @@ There is no external service. The upstreams are Home Assistant core and the
   Adding a subentry reloads our config entry, so all our calendars are
   unavailable for a moment.
 
+## The status of a foreign event
+
+- **Read in the source, not measured:** Home Assistant 2026.12.4, frontend
+  20261125.7 (2027-01-02).
+- `CalendarEventStatus` is `confirmed` or `tentative`
+  (`homeassistant/components/calendar/const.py`). No status means none was
+  reported.
+- `GET /api/calendars/<entity_id>`, which the card reads, returns `status` with
+  each event.
+- Google sets it from the event's status (`google/calendar.py`,
+  `_get_calendar_event`), Local Calendar from `STATUS` of the file. It is the
+  status of the **event**, not the user's own "Maybe" to an invitation.
+- The standard calendar draws only `tentative`, with diagonal stripes
+  (`ha-full-calendar.ts`, `.tentative`), and writes "Tentative" in the opened
+  event. Our card does not use stripes (hatched means *unknown* in the shared
+  design) but a dotted line and the word "Provisional" (ADR-0010).
+
 ## Panels and forms in the frontend
 
 - **Measured:** 2027-01-01, live Home Assistant 2026.12.4 with frontend
