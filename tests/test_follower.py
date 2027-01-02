@@ -324,6 +324,20 @@ def test_pair_a_series_read_over_years() -> None:
     )
 
 
+def test_pair_never_before_the_series_began() -> None:
+    """A dropped first day is gone, not moved back into the past (#243)."""
+    ours = [_linked(_at(day, 9)) for day in (13, 14)]
+    theirs = [_foreign(_at(day, 9)) for day in (10, 11, 12, 14)]
+    assert _paired(ours, theirs) == {_at(13, 9): None, _at(14, 9): _at(14, 9)}
+
+
+def test_pair_a_first_day_moved_forward() -> None:
+    """The first day of a series moved to the day before is still followed."""
+    ours = [_linked(_at(day, 9)) for day in (13, 20)]
+    theirs = [_foreign(_at(day, 9)) for day in (6, 12, 20)]
+    assert _paired(ours, theirs) == {_at(13, 9): _at(12, 9), _at(20, 9): _at(20, 9)}
+
+
 # --- with Home Assistant -----------------------------------------------------
 
 ALEX = "calendar.alex"
@@ -760,6 +774,24 @@ async def test_moved_far_is_followed_and_never_gone(
     assert event["start"] == "2027-04-23T09:00:00+00:00"
     assert progress == []
     assert _wide_reads(family) == 1
+
+
+async def test_moved_far_is_followed_when_nothing_else_is_ahead(
+    hass: HomeAssistant, family: FakeCalendar, freezer
+) -> None:
+    """No other event in the next 60 days: the wide window is still read (#243)."""
+    family.events = [
+        _event(_utc("2027-01-13T09:00:00+00:00"), _utc("2027-01-13T10:00:00+00:00"))
+    ]
+    uid = await _mowing(hass, "2027-01-13 09:00:00", "2027-01-13 10:00:00")
+    await _link(hass, uid)
+    family.events = [
+        _event(_utc("2027-04-23T09:00:00+00:00"), _utc("2027-04-23T10:00:00+00:00"))
+    ]
+    await _later(hass, freezer)
+    [event] = await _ours_all(hass)
+    assert event["start"] == "2027-04-23T09:00:00+00:00"
+    assert event["progress"] == "planned"
 
 
 async def test_deleted_is_gone_and_comes_back_when_found_far(
