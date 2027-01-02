@@ -200,11 +200,14 @@ def _pair_series(
 
     left = sorted((foreign_starts[j], j) for j in range(len(foreign)) if j not in used)
     left_starts = [start for start, _ in left]
+    # Never a partner from before our own series began (#243).
+    first = min(starts, default=None)
     nearby: list[tuple[timedelta, datetime, int, int]] = []
     for i in range(len(ours)):
         if ours[i].key in result:
             continue
-        low = bisect_left(left_starts, starts[i] - PAIR_LIMIT)
+        earliest = starts[i] - PAIR_LIMIT
+        low = bisect_left(left_starts, max(earliest, first) if first else earliest)
         high = bisect_right(left_starts, starts[i] + PAIR_LIMIT)
         nearby.extend(
             (abs(starts[i] - start), starts[i], i, j) for start, j in left[low:high]
@@ -486,16 +489,6 @@ class Follower:
             except HomeAssistantError as err:
                 self._outage(entity_id, str(err) or type(err).__name__)
                 return
-            if not events:
-                # An empty answer looks like a failed read; nothing moves.
-                self._outage(entity_id, "it returned no events")
-                return
-            if entity_id in self._unreadable:
-                self._unreadable.discard(entity_id)
-                _LOGGER.info("Linked calendar %s can be read again", entity_id)
-            foreign = _foreign_events(events)
-            last = self._looked_again.get(entity_id)
-            look_again = last is None or now - last >= LOOK_AGAIN_AFTER - _TIMER_SLACK
             wide_read: list[list[ForeignEvent] | None] = []
 
             async def read_wide() -> list[ForeignEvent] | None:
@@ -513,6 +506,19 @@ class Follower:
                         wide_read.append(_foreign_events(wide) if wide else None)
                 return wide_read[0]
 
+            if not events:
+                # Nothing in 60 days may be a failed read or a calendar that is
+                # really empty ahead: an event moved far away is still found in
+                # the wide window; empty there too is taken for a failed read.
+                if await read_wide() is None:
+                    self._outage(entity_id, "it returned no events")
+                    return
+            if entity_id in self._unreadable:
+                self._unreadable.discard(entity_id)
+                _LOGGER.info("Linked calendar %s can be read again", entity_id)
+            foreign = _foreign_events(events)
+            last = self._looked_again.get(entity_id)
+            look_again = last is None or now - last >= LOOK_AGAIN_AFTER - _TIMER_SLACK
             for entity in list(self._entities()):
                 await self._async_follow(
                     entity, entity_id, state.name, foreign, now, read_wide, look_again

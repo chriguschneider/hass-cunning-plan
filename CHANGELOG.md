@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Linked events: an event moved far away is followed even when the other calendar has nothing else in the next 60 days, and a dropped first day of a series is marked skipped instead of moving back into the past. Requires restart.
+
 ## [v0.1.0-beta.2] — 2027-01-02
 
 ![The calendar page with a week of an invented family of four, their school, sport and sleep side by side, and next to it the tab Today on a phone](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-beta.2.png)
