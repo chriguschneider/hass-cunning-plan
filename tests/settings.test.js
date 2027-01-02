@@ -678,6 +678,7 @@ describe('element', () => {
     expect(order.at(-2)).toBe('go:/cunning_plan/setup:true');
     expect(order.at(-1)).toBe('save:{"type":"cunning_plan/settings/save","sidebar":false}');
     // Switching on never moves the page.
+    for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();
     element.onPath.mockClear();
     byRole(content(element), 'switch')[1].fire('click');
     await Promise.resolve();
@@ -1441,6 +1442,67 @@ describe('the event types in the element', () => {
       expect(byClass(root(element), 'problem')[0].textContent).toBe('Not deleted: No');
       expect(focus(element, 'delete-type').attributes['aria-disabled']).toBeUndefined();
       expect(element.onPath).not.toHaveBeenCalled();
+    });
+
+    const NOT_LOADED = { code: 'not_found', message: 'Cunning Plan is not loaded' };
+    /** Refuse the first `times` delete messages as not loaded. */
+    function reloading(times, error = NOT_LOADED) {
+      const srv = deleter(2);
+      const inner = srv.callWS;
+      let left = times;
+      srv.callWS = vi.fn(async (msg) => {
+        if (msg.type === 'cunning_plan/type/delete' && left > 0) {
+          left -= 1;
+          srv.sent.push(msg);
+          throw error;
+        }
+        return inner(msg);
+      });
+      return srv;
+    }
+
+    it('sends count and confirm again once the config is back, without a word about the refusal (#222)', async () => {
+      const srv = reloading(1);
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(srv.sent.map((msg) => msg.confirm)).toEqual([undefined, undefined]);
+      expect(byClass(root(element), 'problem')).toEqual([]);
+      focus(element, 'discard').fire('click');
+      await settle();
+      expect(srv.sent.map((msg) => msg.confirm)).toEqual([undefined, undefined, true]);
+      expect(srv.stored.types.sport).toBeUndefined();
+      expect(byClass(root(element), 'problem')).toEqual([]);
+    });
+
+    for (const [lang, sentence] of [
+      ['en', 'Cunning Plan is still loading. Try again in a moment.'],
+      ['de', 'Cunning Plan lädt noch. Versuch es gleich noch einmal.'],
+    ]) {
+      it(`says a clear sentence in ${lang} when it is refused twice, after two sends at most (#222)`, async () => {
+        const srv = reloading(5);
+        const element = open(srv, { lang });
+        focus(element, 'delete-type').fire('click');
+        await settle();
+        expect(srv.sent).toHaveLength(2);
+        const problem = byClass(root(element), 'problem')[0].textContent;
+        expect(problem).toContain(sentence);
+        expect(problem).not.toContain('is not loaded');
+      });
+    }
+
+    it('does not send again after any other refusal (#222)', async () => {
+      for (const error of [
+        { code: 'unknown_type', message: 'No such type' },
+        { code: 'not_found', message: 'No such thing' },
+        { code: 'unknown_calendar', message: 'No such calendar' },
+      ]) {
+        const srv = reloading(5, error);
+        const element = open(srv);
+        focus(element, 'delete-type').fire('click');
+        await settle();
+        expect(srv.sent).toHaveLength(1);
+      }
     });
 
     it('tells a refusal of the right to the page', async () => {

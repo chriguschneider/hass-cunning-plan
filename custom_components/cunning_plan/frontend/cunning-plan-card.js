@@ -138,6 +138,7 @@ export const TEXTS = {
     error_weekdays: 'Choose at least one day.',
     error_until: 'The repetition cannot end before the start.',
     error_unknown: 'Home Assistant could not save the change.',
+    error_not_loaded: 'Cunning Plan is still loading. Try again in a moment.',
     view_month: 'Month',
     view_week: 'Week',
     view_days: '{count} days',
@@ -298,6 +299,7 @@ export const TEXTS = {
     error_weekdays: 'Wähle mindestens einen Tag.',
     error_until: 'Die Wiederholung kann nicht vor dem Beginn enden.',
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
+    error_not_loaded: 'Cunning Plan lädt noch. Versuch es gleich noch einmal.',
     view_month: 'Monat',
     view_week: 'Woche',
     view_days: '{count} Tage',
@@ -4688,8 +4690,47 @@ export function buttonAttributes({ primary = false, danger = false, plain = fals
 
 /** The message of a failed call, as Home Assistant phrased it. */
 export function errorText(err, lang) {
+  if (isNotLoaded(err)) return t(lang, 'error_not_loaded');
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
   return message || t(lang, 'error_unknown');
+}
+
+// What every page command answers, before it changes anything, while the
+// integration reloads (websocket_api.py `_not_loaded`). Sending it again is safe.
+export const NOT_LOADED_MESSAGE = 'Cunning Plan is not loaded';
+
+export function isNotLoaded(err) {
+  const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
+  return message === NOT_LOADED_MESSAGE && (err?.code === undefined || err.code === 'not_found');
+}
+
+/**
+ * Send a page command (`send` = hass.callWS). When it is refused because the
+ * integration reloads, ask cunning_plan/config until it answers with
+ * `settings` again and send the same message once more; at most two sends.
+ * Any other error, and a second refusal, is thrown as it came.
+ */
+export async function sendRetrying(
+  send,
+  message,
+  { timeout = TYPE_WAIT_MS, interval = TYPE_POLL_MS, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), now = () => Date.now() } = {},
+) {
+  try {
+    return await send(message);
+  } catch (error) {
+    if (!isNotLoaded(error)) throw error;
+    const until = now() + timeout;
+    for (;;) {
+      try {
+        if ((await send({ type: `${DOMAIN}/config` }))?.settings) break;
+      } catch {
+        // The reload may cut the command off; ask again.
+      }
+      if (now() + interval >= until) throw error;
+      await sleep(interval);
+    }
+    return send(message);
+  }
 }
 
 // --- Quick new event (issue #66) -------------------------------------------
@@ -7745,7 +7786,7 @@ export class CunningPlanCard extends Base {
     show({ busy: true, error: '' });
     let saved;
     try {
-      saved = await this._hass.callWS(message);
+      saved = await sendRetrying((msg) => this._hass.callWS(msg), message);
     } catch (error) {
       if (this._quick !== quick) return;
       show({ busy: false, error: t(ctx.lang, 'newtype_failed', { error: apiErrorText(error, ctx.lang) }) });

@@ -8,7 +8,10 @@
 // address as the page loads it (`?v=`), so the browser runs the module it has.
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
-const { displayContext, errorText, serviceMessage, textColorOn } = lib;
+const { displayContext, errorText, sendRetrying, serviceMessage, textColorOn } = lib;
+
+// A page command that is sent once more when the integration was reloading.
+const command = (hass, message) => sendRetrying((msg) => hass.callWS(msg), message);
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
 const { SYMBOL_STYLES } = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
 const {
@@ -1139,7 +1142,7 @@ export class CunningPlanSettings extends Base {
     this._note('routine', '');
     this._render();
     try {
-      await hass.callWS(routineMessage(typeKey, on));
+      await command(hass, routineMessage(typeKey, on));
     } catch (error) {
       const { [typeKey]: dropped, ...rest } = this._pending;
       this._pending = rest;
@@ -1179,7 +1182,7 @@ export class CunningPlanSettings extends Base {
       this._keepScroll();
     }
     try {
-      const settings = await hass.callWS(settingsMessage({ [setting]: value }));
+      const settings = await command(hass, settingsMessage({ [setting]: value }));
       this._config = { ...this._config, settings };
       this._note('page', settingsText(this._lang(), 'saved'), false, true);
       if (panel) this._keepNote();
@@ -1207,7 +1210,7 @@ export class CunningPlanSettings extends Base {
     const laughed = laugh ? new Promise((resolve) => setTimeout(resolve, LAUGH_MS)) : null;
     let settings;
     try {
-      settings = await hass.callWS(settingsMessage({ no_humor: off }));
+      settings = await command(hass, settingsMessage({ no_humor: off }));
     } catch (error) {
       this._humour = null;
       this._fail('humour', error);
@@ -1241,7 +1244,7 @@ export class CunningPlanSettings extends Base {
     this._note('page', '');
     this._keepScroll();
     try {
-      const settings = await hass.callWS(settingsMessage({ sidebar_title: title }));
+      const settings = await command(hass, settingsMessage({ sidebar_title: title }));
       this._config = { ...this._config, settings };
       this._note('page', settingsText(this._lang(), 'saved'), false, true);
       this._keepNote();
@@ -1311,7 +1314,7 @@ export class CunningPlanSettings extends Base {
     this._note('who', '');
     this._render();
     try {
-      const result = await hass.callWS({ type: `${DOMAIN}/viewers/save`, changes: [{ user_id: id, sees }] });
+      const result = await command(hass, { type: `${DOMAIN}/viewers/save`, changes: [{ user_id: id, sees }] });
       // A later read must not put back what was there before the save.
       this._viewersSeq = (this._viewersSeq ?? 0) + 1;
       if (Array.isArray(result?.users)) this._viewers = result.users;
@@ -1561,7 +1564,7 @@ export class CunningPlanSettings extends Base {
 
   /** Store where the setup stands; the server answers with the settings. */
   async _saveSetup(message) {
-    const settings = await this._hass.callWS(message);
+    const settings = await command(this._hass, message);
     this._config = { ...this._config, settings };
     this.onChanged?.(this._config);
   }
@@ -1570,7 +1573,7 @@ export class CunningPlanSettings extends Base {
   async _createStep(message, kind) {
     if (!message) return;
     const before = Object.keys(this._config?.[kind] ?? {}).length;
-    const result = await this._hass.callWS(message);
+    const result = await command(this._hass, message);
     const created = result?.[kind]?.length ?? 0;
     if (!created) return;
     const fresh = await this._waitFor((config) => Object.keys(config[kind] ?? {}).length >= before + created);
@@ -1602,7 +1605,7 @@ export class CunningPlanSettings extends Base {
       else if (step === 2) {
         const message = foreignMessage(this._config, this._hass, this._stepsRows(2));
         if (message) {
-          const result = await this._hass.callWS(message);
+          const result = await command(this._hass, message);
           this._config = applyCalendarsResult(this._config, result);
           this.onChanged?.(this._config);
         }
@@ -1612,7 +1615,7 @@ export class CunningPlanSettings extends Base {
         // One message with every switch that changed, before the step is stored as done.
         const message = viewersMessage(this._viewers, state.viewers);
         if (message) {
-          const result = await this._hass.callWS(message);
+          const result = await command(this._hass, message);
           if (Array.isArray(result?.users)) this._viewers = result.users;
         }
       }
@@ -1623,7 +1626,7 @@ export class CunningPlanSettings extends Base {
           this.onPath?.(`/${DOMAIN}/setup/${path}`, { replace: true });
           path = null;
         }
-        const settings = await this._hass.callWS(settingsMessage(patch));
+        const settings = await command(this._hass, settingsMessage(patch));
         this._config = { ...this._config, settings };
         this.onChanged?.(this._config);
       }
@@ -1768,7 +1771,7 @@ export class CunningPlanSettings extends Base {
     let saved = false;
     try {
       if (message) {
-        const result = await hass.callWS(message);
+        const result = await command(hass, message);
         key = result?.key ?? key;
         saved = true;
         const fresh = await this._waitFor((config) => typeMatches(config.types?.[key], message));
@@ -1776,7 +1779,7 @@ export class CunningPlanSettings extends Base {
         this._config = fresh;
       }
       for (const removal of removals) {
-        await hass.callWS(removal);
+        await command(hass, removal);
         saved = true;
         const entity = removal.entity_id;
         const fresh = await this._waitFor((config) => !(config.calendars?.[entity]?.types ?? []).includes(key));
@@ -1889,7 +1892,7 @@ export class CunningPlanSettings extends Base {
     this._render();
     let counted;
     try {
-      counted = await hass.callWS(message);
+      counted = await command(hass, message);
     } catch (error) {
       this._deleteBusy(kind, id, false);
       this._deleteFailed(kind, error, path);
@@ -1964,7 +1967,7 @@ export class CunningPlanSettings extends Base {
     this._deleteBusy(kind, id, true);
     this._render();
     try {
-      await hass.callWS({ ...message, confirm: true });
+      await command(hass, { ...message, confirm: true });
     } catch (error) {
       this._deleteBusy(kind, id, false);
       this._deleteFailed(kind, error, path);
@@ -2138,14 +2141,14 @@ export class CunningPlanSettings extends Base {
     let saved = false;
     try {
       if (message) {
-        await hass.callWS(message);
+        await command(hass, message);
         saved = true;
         const fresh = await this._waitFor((config) => calendarMatches(config.calendars?.[entity], message));
         if (fresh) this._config = fresh;
         else late = true;
       }
       if (!late && Object.keys(patch).length) {
-        const result = await hass.callWS(calendarsMessage(this._config, hass, { entity, patch }));
+        const result = await command(hass, calendarsMessage(this._config, hass, { entity, patch }));
         this._config = applyCalendarsResult(this._config, result);
       }
     } catch (error) {
@@ -2172,7 +2175,7 @@ export class CunningPlanSettings extends Base {
     this._calNote = null;
     this._render();
     try {
-      const result = await hass.callWS(calendarsMessage(this._config, hass, { entity, move: step }));
+      const result = await command(hass, calendarsMessage(this._config, hass, { entity, move: step }));
       this._config = applyCalendarsResult(this._config, result);
     } catch (error) {
       this._calBusy = null;
@@ -2231,14 +2234,14 @@ export class CunningPlanSettings extends Base {
     try {
       if (message) {
         const before = new Set(Object.keys(this._config?.calendars ?? {}));
-        await hass.callWS(message);
+        await command(hass, message);
         const fresh = await this._waitFor((config) =>
           isNew ? Object.keys(config.calendars ?? {}).some((id) => !before.has(id)) : calendarMatches(config.calendars?.[draft.entity], message),
         );
         if (fresh) this._config = fresh;
         else late = true;
       } else {
-        const result = await hass.callWS(calendarsMessage(this._config, hass, { entity: draft.entity, patch }));
+        const result = await command(hass, calendarsMessage(this._config, hass, { entity: draft.entity, patch }));
         this._config = applyCalendarsResult(this._config, result);
       }
     } catch (error) {
