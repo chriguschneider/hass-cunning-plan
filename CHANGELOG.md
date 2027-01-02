@@ -9,7 +9,15 @@ release notes.
 
 ## [Unreleased]
 
-### Fixed
+## [v0.1.0-beta.3] — 2027-01-02
+
+**Adding events works properly with a keyboard.** You can type a date or time in one go, and one click on Save is always enough. Events linked to another calendar follow more reliably when something moves far away. A small update for everyone who tests the beta: choose *Include pre-releases* to get it.
+
+**What you need to do:** restart Home Assistant after updating, then reload your browser.
+
+### Details
+
+#### Fixed
 
 - In the form for a new event, a date or time can be typed in one go, and one tap on Save is enough after changing a number. *Frontend only (browser reload).*
 - A letter typed in a list to pick from no longer opens Home Assistant's assistant. *Frontend only (browser reload).*
@@ -90,6 +98,7 @@ release notes.
 - Home Assistant's own event dialog does not show the fields; the card does.
 - There is no sync with Google or CalDAV.
 
-[Unreleased]: https://github.com/chriguschneider/hass-cunning-plan/compare/v0.1.0-beta.2...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-cunning-plan/compare/v0.1.0-beta.3...HEAD
+[v0.1.0-beta.3]: https://github.com/chriguschneider/hass-cunning-plan/releases/tag/v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/chriguschneider/hass-cunning-plan/releases/tag/v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/chriguschneider/hass-cunning-plan/releases/tag/v0.1.0-beta.1
