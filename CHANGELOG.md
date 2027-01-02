@@ -15,6 +15,10 @@ release notes.
 - The server now keeps where the guided setup stands (`setup_done`, `setup_step`, `setup_left_out` in the options; a new installation starts not done, an existing one counts as done) and has two administrator-only commands, `cunning_plan/setup/save` and `cunning_plan/setup/create` (several calendars and types in one go, one reload, what is there is skipped). The steps of Setup use them; requires restart.
 - The server keeps who sees the calendar page, one switch per user (`hidden_users` in the options; everybody by default, administrators always). A user who is switched off is refused by the commands only the page uses, keeps their cards on dashboards exactly as before, and the page's entry is taken out of their sidebar once (only that entry; order and other hidden pages stay, and it comes back when switched on, the integration is disabled or removed). New commands `cunning_plan/viewers`, `cunning_plan/viewers/save` (administrators) and `cunning_plan/entry`. Actions, calendar entities and Home Assistant's own calendar are not covered by the switch. The page offers the switch (see **Who sees the page** under Added); requires restart.
 
+### Fixed
+
+- A save or delete cut off by a lost connection (for example while Home Assistant restarts) now says "No connection to Home Assistant. Check whether it was saved." instead of "Connection lost"; it is not sent again. The hint of **New type** in the card names Setup on the calendar page. Frontend only (browser reload).
+
 ### Added
 
 - **Provisional events** of other calendars: an event that reports the status `tentative` (Google's event status, `STATUS:TENTATIVE` of a Local Calendar) is drawn with a dotted line in its color and no fill, in every view of the card and in Today, also once it is over, and says "Provisional" in the opened event, in list and Today rows and in its accessible name. A merged event is provisional only if every calendar says so. Your own "Maybe" to an invitation is not passed on by Home Assistant; frontend only (browser reload).
