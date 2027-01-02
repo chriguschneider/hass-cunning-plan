@@ -143,6 +143,24 @@ Pille. Ein Tipp auf einen Termin öffnet ihn im Kalender. Heute zeigt dieselben
 Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
 jede Minute weiter.
 
+**Suchen**: Die Lupe neben den Ansichts-Knöpfen von Kalender öffnet ein
+Suchfeld anstelle des Kalenders (`/cunning_plan/calendar/search`; Zurück im
+Browser, Esc und der Pfeil schliessen es). Gesucht wird in allen Kalendern,
+die die Seite zeigt, auch in ausgeschalteten, von vor einem Jahr bis in einem
+Jahr, ab 2 Zeichen. Gross- und Kleinschreibung, Akzente und Umlaute zählen
+nicht („zurich“ findet „Zürich“, `ß` ist `ss`), und mehrere Wörter müssen alle
+vorkommen: im Titel, Ort, in der Beschreibung, in den Werten der Felder (eine
+Person oder ein Bereich mit Namen), im Namen des Typs oder des Kalenders oder
+der Person. Die Treffer sehen aus wie die Liste, mit Datum: zuerst was läuft
+oder kommt, darunter unter **Vorbei** das Neueste zuerst, je 50 bis **Alle
+anzeigen**. Eine Serie steht einmal da, mit ihrem nächsten passenden Termin
+(sonst dem letzten) und „wiederholt sich“; ein Termin mehrerer Kalender
+einmal. Ein Tipp öffnet den Termin an seinem Tag (sein Kalender wird zuerst
+eingeschaltet, wenn er aus war), und Zurück führt zu denselben Treffern. Ein
+Kalender, der nicht antwortet, bekommt eine Zeile; die anderen werden
+gezeigt. Die Suche liest die Kalender einmal beim Öffnen, Tippen filtert nur.
+Karten auf Dashboards haben keine Suche.
+
 Gibt es **gar keinen Kalender** (eigene, andere und ausgeblendete zählen alle),
 zeigen Kalender und Heute statt ihres Inhalts eine erste Seite, ohne „Neuer
 Termin“ und ohne Zahl am Reiter: „Noch kein Kalender“ und für Administratoren

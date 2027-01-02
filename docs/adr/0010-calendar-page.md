@@ -66,7 +66,7 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
 
 - ~~Repeating events monthly or yearly.~~ Decided 2027-01-02, see the
   amendment below (#224).
-- A search.
+- ~~A search.~~ Decided 2027-01-02, see the amendment below (#225).
 
 Each of them needs a decision by the owner before it is built.
 
@@ -307,3 +307,37 @@ yearly" under *Not decided yet*.
   part (`series.py`); another count counts from the occurrence on. A foreign
   calendar decides itself.
 - **The actions** refuse a rule `ical` cannot read with a translated error.
+
+## Amendment 2027-01-02: a search on the Calendar tab (#225)
+
+Decided by: the owner (2027-01-02). This ends "A search" under *Not decided
+yet*.
+
+- **On the page only.** A magnifier (`mdi:magnify`, 44 px) beside the view
+  buttons of the card in page mode opens a search field with the results in
+  place of the calendar. Cards on dashboards have none. A user switched off for
+  the page gets nothing of it.
+- **An address of its own**, `/cunning_plan/calendar/search` (below
+  `/calendar` when the standard calendar is replaced). The page pushes it with
+  a mark in `history.state`; Esc and the way back go back to the entry before
+  it, or, opened directly by its address, replace it with the Calendar tab.
+  Opening a result pushes the Calendar tab, so Back returns to the search with
+  the same text and results.
+- **What is searched**: every calendar the page shows, also those switched off
+  in the calendar, from one year back to one year ahead of today. From 2
+  characters; case, accents and umlauts do not count, `ß` equals `ss`; every
+  word must occur in title, place, description, field values (persons and
+  areas by their shown name), type name or calendar/person name.
+- **Results**: rows of the list view with the date; running and coming
+  ascending, then "Past" newest first, 50 per group before "Show all (n)". A
+  series (calendar and `uid`) once, its next matching occurrence or else its
+  last, with "repeats"; the same event of several calendars once
+  (`mergeEvents`). A tap switches its calendar on if it was off and opens it
+  on its day.
+- **Loaded in the browser, no server command.** One `GET /api/calendars` per
+  calendar with the two-year range when the search opens; Home Assistant
+  checks the rights there, foreign calendars and our fields included. Typing
+  only filters. Back from a result loads again only when a calendar changed
+  meanwhile. No index, no new dependency, no build step (ADR-0006); the module
+  `frontend/cunning-plan-search.js` is loaded with `besideUrl` when the search
+  first opens.

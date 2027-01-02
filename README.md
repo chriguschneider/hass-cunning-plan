@@ -184,6 +184,23 @@ On a phone the tiles become one list with the time left as a pill. A tap on
 an event opens it in Calendar. Today shows the same calendars as Calendar,
 without those switched off on this device, and moves on every minute.
 
+**Search**: the magnifier beside the view buttons of Calendar opens a search
+field in place of the calendar (`/cunning_plan/calendar/search`; Back of the
+browser, Esc and the arrow close it). It searches every calendar the page
+shows, also those switched off, from one year ago to one year ahead, from 2
+characters on. Case, accents and umlauts do not matter ("zurich" finds
+"Zürich", `ß` is `ss`), and several words must all occur, in title, place,
+description, the values of the fields (a person or area by its name), the
+name of the type or of the calendar or person. The results look like the list
+view with the date: first what runs or comes, then under **Past** the newest
+first, 50 of each before **Show all**. A series appears once, with its next
+matching occurrence (else its last) and "repeats"; an event of several
+calendars once. A tap opens the event on its day (its calendar is switched on
+first if it was off), and Back returns to the same results. A calendar that
+does not answer gets one line; the others are shown. The search reads the
+calendars once when it opens, typing only filters. Cards on dashboards have
+no search.
+
 While there is **no calendar at all** (ours, others and hidden ones all count),
 Calendar and Today show a first page instead of their content, with no "New
 event" and no number on a tab: "No calendar yet" and, for an administrator,
