@@ -193,6 +193,7 @@ import {
   foreignScopeChoices,
   foreignEditTarget,
   foreignFormFromEvent,
+  foreignEvent,
   foreignLimit,
   foreignUpdateCalls,
   foreignUpdateEvent,
@@ -7146,7 +7147,9 @@ describe('foreign calendars: change (#129)', () => {
         'FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2',
         'FREQ=YEARLY;BYMONTH=1',
         'FREQ=WEEKLY;BYDAY=TU;WKST=SU',
-        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T225959Z',
+        // In UTC, but not the end of a day in Zurich.
+        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T230000Z',
+        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T215959Z',
         'FREQ=MONTHLY;BYDAY=3TU',
       ]) {
         const event = foreignSeries(rrule);
@@ -7180,6 +7183,44 @@ describe('foreign calendars: change (#129)', () => {
       expect(foreignUpdateEvent(moved, nth, ctx, 'future').rrule).toBe('FREQ=MONTHLY;BYDAY=2WE');
       expect(foreignUpdateEvent(moved, nth, ctx, 'this').rrule).toBeUndefined();
       expect(foreignScopeChoices(nth, foreignChanges(nthForm, moved, nth, ctx))).toEqual(['this', 'future']);
+    });
+
+    it('reads a last day in UTC as the card writes it, in Zurich, Los Angeles and Auckland', () => {
+      const form = { all_day: false, start: '2027-01-12 15:00:00', end: '2027-01-12 16:00:00', summary: 'Dance', repeat: 'weekly', weekdays: ['TU'], ends: 'until' };
+      // Days around each zone's clock changes of 2027, and an ordinary one.
+      const days = ['2027-03-13', '2027-03-14', '2027-03-27', '2027-03-28', '2027-04-03', '2027-04-04', '2027-09-25', '2027-09-26', '2027-10-30', '2027-10-31', '2027-11-06', '2027-11-07', '2027-06-15'];
+      for (const timeZone of ['Europe/Zurich', 'America/Los_Angeles', 'Pacific/Auckland']) {
+        for (const until of days) {
+          const rrule = foreignEvent({ ...form, until }, { timeZone }).rrule;
+          expect(rrule, `${timeZone} ${until}`).toMatch(/;UNTIL=\d{8}T\d{6}Z$/);
+          expect(parseRrule(rrule, { day: '2027-01-12', timeZone }), `${timeZone} ${until}`).toMatchObject({
+            repeat: 'weekly',
+            ends: 'until',
+            until,
+          });
+        }
+      }
+      // Zurich on 28 March 2027 ends at 23:59:59+02:00, on 27 March at +01:00.
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270328T215959Z', { timeZone: TZ }).until).toBe('2027-03-28');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270327T225959Z', { timeZone: TZ }).until).toBe('2027-03-27');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270328T225959Z', { timeZone: TZ }).repeat).toBe('custom');
+      // Another time of day stays custom; without a zone (all day) too.
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270131T120000Z', { timeZone: TZ }).repeat).toBe('custom');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270226T225959Z').repeat).toBe('custom');
+    });
+
+    it('shows and edits the last day of a foreign series; saving something else sends the stored rule', () => {
+      const stored = 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T225959Z';
+      const event = foreignSeries(stored);
+      const form = foreignFormFromEvent(event, ctx);
+      expect(form).toMatchObject({ repeat: 'weekly', ends: 'until', until: '2027-02-26' });
+      expect(repeatText(event, ctx)).not.toBe(stored);
+      expect(repeatText(event, ctx)).toContain('until');
+      expect(foreignUpdateEvent({ ...form, summary: 'Dance' }, event, ctx, 'future').rrule).toBe(stored);
+      const later = { ...form, until: '2027-03-30' };
+      expect(foreignUpdateEvent(later, event, ctx, 'future').rrule).toBe('FREQ=WEEKLY;BYDAY=TU;UNTIL=20270330T215959Z');
+      // An all-day series keeps a UTC last day as it is.
+      expect(eventRule({ ...event, allDay: true, startDay: '2027-01-12' }, ctx).repeat).toBe('custom');
     });
 
     it('offers no repetition for an occurrence that comes without a rule', () => {
