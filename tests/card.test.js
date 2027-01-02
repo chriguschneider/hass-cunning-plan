@@ -226,6 +226,14 @@ import {
   takeOverOffers,
   tapMinutes,
   ensureFormElements,
+  countNote,
+  eventRule,
+  monthlyChoices,
+  monthlyOptions,
+  repeatNote,
+  repeatSentence,
+  repeatText,
+  scopedData,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -337,6 +345,18 @@ function event(raw) {
 }
 
 const at = (iso) => new Date(iso);
+
+// An occurrence of a monthly series on the third Monday, 18 January 2027.
+function monthlyEvent(raw = {}) {
+  return event({
+    uid: 'm1',
+    recurrence_id: '20270118T090000',
+    rrule: 'FREQ=MONTHLY;BYDAY=3MO;COUNT=10',
+    start: { dateTime: '2027-01-18T09:00:00+01:00' },
+    end: { dateTime: '2027-01-18T10:00:00+01:00' },
+    ...raw,
+  });
+}
 
 describe('metadata', () => {
   it('keeps CARD_VERSION, package.json and manifest.json in sync', () => {
@@ -1636,45 +1656,165 @@ const EDIT = { lang: 'en', locale: 'en-GB', timeZone: TZ, types: EDIT_TYPES, cal
 const NOW = at('2027-01-12T08:20:00Z');
 
 describe('repetition rules', () => {
-  it('reads and builds the rules the form can show (round trip)', () => {
+  const rule = (parts) => ({ weekdays: [], interval: 1, monthly: 'date', ends: 'never', until: '', count: 10, ...parts });
+
+  it('reads and builds the rules the form can show (round trip, timed and all-day)', () => {
+    // 2027-01-18 is the third Monday of January, 2027-01-25 the last; 2027-01-28 the fourth and last Thursday.
     const rules = [
-      ['FREQ=DAILY', false, { repeat: 'daily', weekdays: [], until: '' }],
-      ['FREQ=DAILY;UNTIL=20270131T235959', false, { repeat: 'daily', weekdays: [], until: '2027-01-31' }],
-      ['FREQ=WEEKLY;BYDAY=MO,WE,FR', false, { repeat: 'weekly', weekdays: ['MO', 'WE', 'FR'], until: '' }],
-      ['FREQ=WEEKLY;BYDAY=SA;UNTIL=20270630', true, { repeat: 'weekly', weekdays: ['SA'], until: '2027-06-30' }],
+      ['FREQ=DAILY', false, null, rule({ repeat: 'daily' })],
+      ['FREQ=DAILY;UNTIL=20270131T235959', false, null, rule({ repeat: 'daily', ends: 'until', until: '2027-01-31' })],
+      ['FREQ=DAILY;INTERVAL=3;COUNT=5', false, null, rule({ repeat: 'daily', interval: 3, ends: 'count', count: 5 })],
+      ['FREQ=WEEKLY;BYDAY=MO,WE,FR', false, null, rule({ repeat: 'weekly', weekdays: ['MO', 'WE', 'FR'] })],
+      ['FREQ=WEEKLY;BYDAY=SA;UNTIL=20270630', true, null, rule({ repeat: 'weekly', weekdays: ['SA'], ends: 'until', until: '2027-06-30' })],
+      ['FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH', false, null, rule({ repeat: 'weekly', interval: 2, weekdays: ['MO', 'TH'] })],
+      ['FREQ=MONTHLY', false, '2027-01-15', rule({ repeat: 'monthly' })],
+      ['FREQ=MONTHLY;COUNT=10', true, '2027-01-15', rule({ repeat: 'monthly', ends: 'count' })],
+      ['FREQ=MONTHLY;BYDAY=3MO', false, '2027-01-18', rule({ repeat: 'monthly', monthly: 'nth' })],
+      ['FREQ=MONTHLY;BYDAY=3MO;UNTIL=20271231', true, '2027-01-18', rule({ repeat: 'monthly', monthly: 'nth', ends: 'until', until: '2027-12-31' })],
+      ['FREQ=MONTHLY;BYDAY=-1MO', false, '2027-01-25', rule({ repeat: 'monthly', monthly: 'last' })],
+      ['FREQ=MONTHLY;INTERVAL=2;BYDAY=4TH;COUNT=6', false, '2027-01-28', rule({ repeat: 'monthly', interval: 2, monthly: 'nth', ends: 'count', count: 6 })],
+      ['FREQ=MONTHLY;BYDAY=-1TH', true, '2027-01-28', rule({ repeat: 'monthly', monthly: 'last' })],
+      ['FREQ=YEARLY', false, '2027-03-15', rule({ repeat: 'yearly' })],
+      ['FREQ=YEARLY;INTERVAL=2;UNTIL=20351231T235959', false, '2027-03-15', rule({ repeat: 'yearly', interval: 2, ends: 'until', until: '2035-12-31' })],
+      ['FREQ=YEARLY;COUNT=3', true, '2028-02-29', rule({ repeat: 'yearly', ends: 'count', count: 3 })],
     ];
-    for (const [rule, allDay, form] of rules) {
-      expect(parseRrule(rule)).toEqual(form);
-      expect(buildRrule(form, allDay)).toBe(rule);
-      expect(parseRrule(buildRrule(form, allDay))).toEqual(form);
+    for (const [text, allDay, day, form] of rules) {
+      expect(parseRrule(text, { day })).toEqual(form);
+      expect(buildRrule(form, allDay, day)).toBe(text);
+      expect(parseRrule(buildRrule(form, allDay, day), { day })).toEqual(form);
     }
-    expect(parseRrule(null)).toEqual({ repeat: 'never', weekdays: [], until: '' });
+    expect(parseRrule(null)).toEqual(rule({ repeat: 'never' }));
     expect(buildRrule({ repeat: 'never' }, false)).toBe('');
   });
 
-  it('reads any key order, INTERVAL=1 and any weekday order', () => {
-    expect(parseRrule('FREQ=WEEKLY;INTERVAL=1;UNTIL=20270131T235959;BYDAY=FR,MO')).toEqual({
-      repeat: 'weekly',
-      weekdays: ['MO', 'FR'],
-      until: '2027-01-31',
-    });
+  it('reads any key order, INTERVAL=1, any weekday order, and BYMONTHDAY of the start day', () => {
+    expect(parseRrule('FREQ=WEEKLY;INTERVAL=1;UNTIL=20270131T235959;BYDAY=FR,MO')).toEqual(
+      rule({ repeat: 'weekly', weekdays: ['MO', 'FR'], ends: 'until', until: '2027-01-31' }),
+    );
+    // Google writes the day of the month itself.
+    expect(parseRrule('FREQ=MONTHLY;BYMONTHDAY=15', { day: '2027-01-15' })).toEqual(rule({ repeat: 'monthly' }));
+    expect(parseRrule('FREQ=MONTHLY;COUNT=4;INTERVAL=3', { day: '2027-01-15' })).toEqual(
+      rule({ repeat: 'monthly', interval: 3, ends: 'count', count: 4 }),
+    );
   });
 
   it('keeps every other rule as custom', () => {
-    for (const rule of [
-      'FREQ=DAILY;COUNT=5',
-      'FREQ=DAILY;INTERVAL=2',
+    const day = '2027-01-18'; // the third Monday
+    for (const text of [
       'FREQ=WEEKLY',
       'FREQ=WEEKLY;BYDAY=1MO',
       'FREQ=MONTHLY;BYMONTHDAY=1',
+      'FREQ=MONTHLY;BYMONTHDAY=-1',
+      'FREQ=MONTHLY;BYMONTHDAY=18;BYDAY=3MO',
+      'FREQ=MONTHLY;BYDAY=MO;BYSETPOS=3',
+      'FREQ=MONTHLY;BYDAY=3MO,3TU',
+      'FREQ=MONTHLY;BYDAY=2MO',
+      'FREQ=MONTHLY;BYDAY=3TU',
+      'FREQ=MONTHLY;BYDAY=-1MO',
+      'FREQ=MONTHLY;BYDAY=5MO',
+      'FREQ=YEARLY;BYMONTH=1',
+      'FREQ=YEARLY;BYDAY=3MO',
       'FREQ=DAILY;UNTIL=20270131T235959Z',
       'FREQ=DAILY;UNTIL=20270131T210000',
+      'FREQ=DAILY;COUNT=5;UNTIL=20270131',
+      'FREQ=DAILY;INTERVAL=100',
+      'FREQ=DAILY;INTERVAL=0',
+      'FREQ=DAILY;COUNT=1000',
       'FREQ=WEEKLY;BYDAY=MO;WKST=SU',
+      'FREQ=HOURLY',
       'FREQ=DAILY;FREQ=DAILY',
       'garbage',
     ]) {
-      expect(parseRrule(rule).repeat).toBe('custom');
+      expect(parseRrule(text, { day }).repeat, text).toBe('custom');
     }
+    // Without the start day a BYMONTHDAY cannot be judged.
+    expect(parseRrule('FREQ=MONTHLY;BYMONTHDAY=15').repeat).toBe('custom');
+  });
+
+  it('keeps a monthly or yearly occurrence moved off the rule as custom', () => {
+    // The 15th moved to the 16th; 15 March moved to 16 March.
+    expect(parseRrule('FREQ=MONTHLY', { day: '2027-02-16', ruleDay: '2027-02-15' }).repeat).toBe('custom');
+    expect(parseRrule('FREQ=YEARLY', { day: '2028-03-16', ruleDay: '2028-03-15' }).repeat).toBe('custom');
+    expect(parseRrule('FREQ=MONTHLY;BYDAY=3MO', { day: '2027-02-16', ruleDay: '2027-02-15' }).repeat).toBe('custom');
+    // Moved within its day it still matches.
+    expect(parseRrule('FREQ=MONTHLY', { day: '2027-02-15', ruleDay: '2027-02-15' }).repeat).toBe('monthly');
+    // A weekly one shows as before.
+    expect(parseRrule('FREQ=WEEKLY;BYDAY=TU', { day: '2027-01-13', ruleDay: '2027-01-12' }).repeat).toBe('weekly');
+  });
+
+  it('offers the monthly choices of the start day', () => {
+    const values = (day) => monthlyOptions(day, EDIT).map((o) => o.value);
+    const labels = (day, ctx = EDIT) => monthlyOptions(day, ctx).map((o) => o.label);
+    expect(values('2027-01-15')).toEqual(['date', 'nth']);
+    expect(labels('2027-01-15')).toEqual(['On the 15th', 'On the third Friday']);
+    expect(labels('2027-01-15', { ...EDIT, lang: 'de', locale: 'de-CH' })).toEqual(['Am 15.', 'Am dritten Freitag']);
+    // 25 January 2027: the fourth and the last Monday.
+    expect(labels('2027-01-25')).toEqual(['On the 25th', 'On the fourth Monday', 'On the last Monday']);
+    expect(labels('2027-01-25', { ...EDIT, lang: 'de', locale: 'de-CH' })).toEqual([
+      'Am 25.',
+      'Am vierten Montag',
+      'Am letzten Montag',
+    ]);
+    // 29 March 2027: the fifth Monday, so only "last".
+    expect(labels('2027-03-29')).toEqual(['On the 29th', 'On the last Monday']);
+    expect(labels('2027-01-31')).toEqual(['On the 31st', 'On the last Sunday']);
+    expect(values('2027-01-22')).toEqual(['date', 'nth']);
+    expect(values('2027-02-22')).toEqual(['date', 'nth', 'last']);
+    expect(labels('2027-01-01')).toEqual(['On the 1st', 'On the first Friday']);
+    expect(labels('2027-01-02')[0]).toBe('On the 2nd');
+    expect(labels('2027-01-03')[0]).toBe('On the 3rd');
+    expect(labels('2027-01-11')[0]).toBe('On the 11th');
+    expect(labels('2027-01-22')[0]).toBe('On the 22nd');
+    expect(monthlyChoices('2027-01-15')).toEqual(['date', 'nth']);
+  });
+
+  it('says which months and years a rule leaves out', () => {
+    const form = (start, repeat, monthly = 'date') => ({ ...newForm(ALEX, EDIT, NOW), start: `${start} 09:00:00`, repeat, monthly });
+    expect(repeatNote(form('2027-01-31', 'monthly'), EDIT)).toBe('Months without a 31st are left out.');
+    expect(repeatNote(form('2027-01-29', 'monthly'), EDIT)).toBe('Months without a 29th are left out.');
+    expect(repeatNote(form('2027-01-30', 'monthly'), { ...EDIT, lang: 'de' })).toBe('Monate ohne 30. werden ausgelassen.');
+    expect(repeatNote(form('2027-01-31', 'monthly', 'last'), EDIT)).toBe('');
+    expect(repeatNote(form('2027-01-28', 'monthly'), EDIT)).toBe('');
+    expect(repeatNote(form('2028-02-29', 'yearly'), EDIT)).toBe('Years without 29 February are left out.');
+    expect(repeatNote(form('2028-02-29', 'yearly'), { ...EDIT, lang: 'de' })).toBe('Jahre ohne 29. Februar werden ausgelassen.');
+    expect(repeatNote(form('2028-02-29', 'monthly'), EDIT)).toBe('Months without a 29th are left out.');
+    expect(repeatNote(form('2027-03-15', 'yearly'), EDIT)).toBe('');
+    const allDay = { ...form('2027-01-01', 'monthly'), all_day: true, start_date: '2027-01-31', end_date: '2027-01-31' };
+    expect(repeatNote(allDay, EDIT)).toBe('Months without a 31st are left out.');
+  });
+
+  it('says the repetition in one sentence, in English and German', () => {
+    const de = { ...EDIT, lang: 'de', locale: 'de-CH' };
+    const say = (text, day, ctx = EDIT) => repeatSentence(parseRrule(text, { day }), day, ctx);
+    expect(say('FREQ=DAILY', '2027-01-12')).toBe('Every day');
+    expect(say('FREQ=DAILY', '2027-01-12', de)).toBe('Jeden Tag');
+    expect(say('FREQ=DAILY;INTERVAL=3;COUNT=5', '2027-01-12')).toBe('Every 3 days, 5 times');
+    expect(say('FREQ=DAILY;INTERVAL=3;COUNT=5', '2027-01-12', de)).toBe('Alle 3 Tage, 5 Mal');
+    expect(say('FREQ=WEEKLY;BYDAY=MO', '2027-01-11')).toBe('Every week on Mon');
+    expect(say('FREQ=WEEKLY;BYDAY=MO', '2027-01-11', de)).toBe('Jede Woche am Mo');
+    expect(say('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;UNTIL=20271231T235959', '2027-01-11')).toBe(
+      'Every 2 weeks on Mon, Thu, until 31 December 2027',
+    );
+    expect(say('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;UNTIL=20271231T235959', '2027-01-11', de)).toBe(
+      'Alle 2 Wochen am Mo, Do, bis 31. Dezember 2027',
+    );
+    expect(say('FREQ=MONTHLY;BYDAY=3MO;COUNT=10', '2027-01-18')).toBe('Every month on the third Monday, 10 times');
+    expect(say('FREQ=MONTHLY;BYDAY=3MO;COUNT=10', '2027-01-18', de)).toBe('Jeden Monat am dritten Montag, 10 Mal');
+    expect(say('FREQ=MONTHLY;INTERVAL=2;BYDAY=-1MO', '2027-01-25')).toBe('Every 2 months on the last Monday');
+    expect(say('FREQ=MONTHLY;INTERVAL=2;BYDAY=-1MO', '2027-01-25', de)).toBe('Alle 2 Monate am letzten Montag');
+    expect(say('FREQ=MONTHLY;UNTIL=20270630', '2027-01-15')).toBe('Every month on the 15th, until 30 June 2027');
+    expect(say('FREQ=MONTHLY;UNTIL=20270630', '2027-01-15', de)).toBe('Jeden Monat am 15., bis 30. Juni 2027');
+    expect(say('FREQ=YEARLY', '2027-03-15')).toBe('Every year on 15 March');
+    expect(say('FREQ=YEARLY', '2027-03-15', de)).toBe('Jedes Jahr am 15. März');
+    expect(say('FREQ=YEARLY;INTERVAL=2;COUNT=1', '2027-03-15')).toBe('Every 2 years on 15 March, once');
+    expect(say('FREQ=YEARLY;INTERVAL=2;COUNT=3', '2027-03-15', de)).toBe('Alle 2 Jahre am 15. März, 3 Mal');
+  });
+
+  it('shows the sentence in an opened event, and a rule it cannot show as it is', () => {
+    const monthly = monthlyEvent();
+    expect(repeatText(monthly, EDIT)).toBe('Every month on the third Monday, 10 times');
+    const custom = { ...monthly, rrule: 'FREQ=MONTHLY;BYDAY=MO;BYSETPOS=3' };
+    expect(repeatText(custom, EDIT)).toBe('FREQ=MONTHLY;BYDAY=MO;BYSETPOS=3');
   });
 
   it('knows the weekday of a day', () => {
@@ -1739,10 +1879,88 @@ describe('form', () => {
     const school = newForm('calendar.school', EDIT, NOW);
     expect(names(school)).not.toContain('type');
     expect(names(school, { calendars: [ALEX, 'calendar.school'] })[0]).toBe('calendar');
-    expect(names({ ...alex, all_day: true, repeat: 'weekly' })).toEqual(
-      expect.arrayContaining(['start_date', 'end_date', 'weekdays', 'until']),
+    expect(names({ ...alex, all_day: true, repeat: 'weekly', ends: 'until' })).toEqual(
+      expect.arrayContaining(['start_date', 'end_date', 'interval', 'weekdays', 'ends', 'until']),
     );
     expect(names({ ...alex, repeat: 'custom' })).not.toContain('repeat');
+  });
+
+  it('asks every n, the monthly kind and the end, each when it applies', () => {
+    const alex = { ...newForm(ALEX, EDIT, NOW), start: '2027-01-18 09:00:00', end: '2027-01-18 10:00:00' };
+    const repetition = (form) => {
+      const names = schemaNames(formSchema(form, EDIT));
+      return names.slice(names.indexOf('repeat'), names.indexOf('description'));
+    };
+    expect(repetition(alex)).toEqual(['repeat']);
+    expect(repetition({ ...alex, repeat: 'daily' })).toEqual(['repeat', 'interval', 'ends']);
+    expect(repetition({ ...alex, repeat: 'monthly' })).toEqual(['repeat', 'interval', 'monthly', 'ends']);
+    expect(repetition({ ...alex, repeat: 'yearly', ends: 'until' })).toEqual(['repeat', 'interval', 'ends', 'until']);
+    expect(repetition({ ...alex, repeat: 'yearly', ends: 'count' })).toEqual(['repeat', 'interval', 'ends', 'count']);
+    const schema = formSchema({ ...alex, repeat: 'monthly', ends: 'count' }, EDIT);
+    const item = (name) => schema.find((i) => i.name === name);
+    expect(item('repeat').selector.select.options.map((o) => o.label)).toEqual(['Never', 'Daily', 'Weekly', 'Monthly', 'Yearly']);
+    expect(item('interval').selector.number).toMatchObject({ min: 1, max: 99, unit_of_measurement: 'months' });
+    expect(item('count').selector.number).toMatchObject({ min: 1, max: 999 });
+    expect(item('monthly').selector.select.options.map((o) => o.label)).toEqual(['On the 18th', 'On the third Monday']);
+    expect(item('ends').selector.select.options.map((o) => o.label)).toEqual(['Never', 'On a date', 'After n times']);
+    const de = { ...EDIT, lang: 'de', locale: 'de-CH' };
+    const deSchema = formSchema({ ...alex, repeat: 'weekly' }, de);
+    expect(deSchema.find((i) => i.name === 'repeat').selector.select.options.map((o) => o.label)).toEqual([
+      'Nie',
+      'Täglich',
+      'Wöchentlich',
+      'Monatlich',
+      'Jährlich',
+    ]);
+    expect(deSchema.find((i) => i.name === 'interval').selector.number.unit_of_measurement).toBe('Wochen');
+    expect(deSchema.find((i) => i.name === 'ends').selector.select.options.map((o) => o.label)).toEqual([
+      'Nie',
+      'An einem Datum',
+      'Nach n Mal',
+    ]);
+    for (const name of ['interval', 'monthly', 'ends', 'until', 'count']) {
+      expect(formLabel({ name }, EDIT, alex)).not.toMatch(/^form_/);
+      expect(formLabel({ name }, de, alex)).not.toMatch(/^form_/);
+    }
+    expect(formLabel({ name: 'interval' }, de, alex)).toBe('Alle');
+    expect(formLabel({ name: 'monthly' }, de, alex)).toBe('Monatlich am');
+    expect(formLabel({ name: 'ends' }, EDIT, alex)).toBe('Ends');
+  });
+
+  it('lets the monthly kind follow a new start day', () => {
+    const at18 = { ...newForm(ALEX, EDIT, NOW), start: '2027-01-18 09:00:00', end: '2027-01-18 10:00:00', repeat: 'monthly' };
+    const nth = applyFormChange(at18, { ...at18, monthly: 'nth' }, EDIT);
+    expect(nth).toMatchObject({ monthly: 'nth', monthlySet: true });
+    // To Tuesday 19th: still the third weekday, now a Tuesday.
+    const moved = applyFormChange(nth, { ...nth, start: '2027-01-19 09:00:00', end: '2027-01-19 10:00:00' }, EDIT);
+    expect(moved.monthly).toBe('nth');
+    expect(buildRrule(moved, false)).toBe('FREQ=MONTHLY;BYDAY=3TU');
+    // To the 29th, a fifth Friday: no n-th one, so the date.
+    const late = applyFormChange(moved, { ...moved, start: '2027-01-29 09:00:00', end: '2027-01-29 10:00:00' }, EDIT);
+    expect(late.monthly).toBe('date');
+    // Last stays last while the day has one.
+    const last = applyFormChange(at18, { ...at18, start: '2027-01-25 09:00:00', end: '2027-01-25 10:00:00', monthly: 'last' }, EDIT);
+    const later = applyFormChange(last, { ...last, start: '2027-01-26 09:00:00', end: '2027-01-26 10:00:00' }, EDIT);
+    expect(buildRrule(later, false)).toBe('FREQ=MONTHLY;BYDAY=-1TU');
+  });
+
+  it('checks every n, the end date and the number of times', () => {
+    const form = { ...newForm(ALEX, EDIT, NOW), repeat: 'monthly' };
+    expect(formError(form)).toBeNull();
+    expect(formError({ ...form, interval: 0 })).toBe('error_interval');
+    expect(formError({ ...form, interval: 100 })).toBe('error_interval');
+    expect(formError({ ...form, interval: 1.5 })).toBe('error_interval');
+    expect(formError({ ...form, ends: 'until', until: '' })).toBe('error_until_missing');
+    expect(formError({ ...form, ends: 'until', until: '2027-01-01' })).toBe('error_until');
+    expect(formError({ ...form, ends: 'count', count: 0 })).toBe('error_count');
+    expect(formError({ ...form, ends: 'count', count: 1000 })).toBe('error_count');
+    expect(formError({ ...form, ends: 'count', count: 999 })).toBeNull();
+    // A date left over from before counts only when the end is a date.
+    expect(formError({ ...form, ends: 'never', until: '2027-01-01' })).toBeNull();
+    for (const key of ['error_interval', 'error_until_missing', 'error_count']) {
+      expect(TEXTS.en[key]).toBeTruthy();
+      expect(TEXTS.de[key]).toBeTruthy();
+    }
   });
 
   it('labels fields by their own name and the rest in the user language', () => {
@@ -1863,7 +2081,7 @@ describe('form', () => {
     expect(formError(allDay)).toBeNull();
     expect(formError({ ...allDay, end_date: '2027-01-11' })).toBe('error_end_before_start');
     expect(formError({ ...form, repeat: 'weekly', weekdays: [] })).toBe('error_weekdays');
-    expect(formError({ ...form, repeat: 'daily', until: '2027-01-11' })).toBe('error_until');
+    expect(formError({ ...form, repeat: 'daily', ends: 'until', until: '2027-01-11' })).toBe('error_until');
   });
 });
 
@@ -1883,6 +2101,7 @@ describe('data sent', () => {
       field_quality: '',
       repeat: 'weekly',
       weekdays: ['TU', 'TH'],
+      ends: 'until',
       until: '2027-02-28',
     };
     expect(createData(form, EDIT)).toEqual({
@@ -1964,13 +2183,37 @@ describe('data sent', () => {
     });
   });
 
+  // Each stays custom on the 12th (a Tuesday, the second) and is kept on save.
+  const CUSTOM_RULES = [
+    'FREQ=MONTHLY;BYMONTHDAY=-1',
+    'FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2',
+    'FREQ=WEEKLY;BYDAY=TU;WKST=SU',
+    'FREQ=YEARLY;BYMONTH=1',
+    'FREQ=DAILY;UNTIL=20270131T210000',
+    'FREQ=DAILY;UNTIL=20270131T235959Z',
+    'FREQ=DAILY;COUNT=5;UNTIL=20270131',
+    'FREQ=MONTHLY;BYDAY=3TU',
+  ];
+
   it('never sends a rule it could not read', () => {
-    const custom = event({ uid: 'u2', recurrence_id: '20270112T090000', rrule: 'FREQ=MONTHLY;BYMONTHDAY=12' });
-    const initial = formFromEvent(custom, EDIT);
-    expect(initial.repeat).toBe('custom');
-    expect(repeatChoices(custom)).toEqual([]);
-    const form = { ...initial, end: '2027-01-12 11:00:00' };
-    expect(updateChanges(initial, form, custom, EDIT).data).not.toHaveProperty('rrule');
+    for (const rrule of CUSTOM_RULES) {
+      const custom = event({ uid: 'u2', recurrence_id: '20270112T090000', rrule });
+      const initial = formFromEvent(custom, EDIT);
+      expect(initial.repeat, rrule).toBe('custom');
+      expect(repeatChoices(custom, EDIT)).toEqual([]);
+      const form = { ...initial, end: '2027-01-12 11:00:00', summary: 'Night' };
+      expect(updateChanges(initial, form, custom, EDIT).data).not.toHaveProperty('rrule');
+    }
+  });
+
+  it('keeps a moved monthly occurrence custom', () => {
+    // The occurrence of 18 January moved to the 19th no longer matches BYDAY=3MO.
+    const moved = monthlyEvent({
+      start: { dateTime: '2027-01-19T09:00:00+01:00' },
+      end: { dateTime: '2027-01-19T10:00:00+01:00' },
+    });
+    expect(eventRule(moved, EDIT).repeat).toBe('custom');
+    expect(eventRule(monthlyEvent(), EDIT)).toMatchObject({ repeat: 'monthly', monthly: 'nth', ends: 'count', count: 10 });
   });
 
   it('asks which occurrences of a series, and offers only what fits', () => {
@@ -1978,8 +2221,93 @@ describe('data sent', () => {
     expect(scopeChoices(series)).toEqual(['this', 'future', 'all']);
     expect(scopeChoices(series, { timesChanged: true })).toEqual(['this', 'future']);
     expect(scopeChoices(series, { repeatChanged: true })).toEqual(['future', 'all']);
-    expect(repeatChoices(series)).toEqual(['daily', 'weekly']);
-    expect(repeatChoices(null)).toEqual(['never', 'daily', 'weekly']);
+    expect(scopeChoices(series, { repeatChanged: true, futureOnly: true })).toEqual(['future']);
+    expect(repeatChoices(series, EDIT)).toEqual(['daily', 'weekly', 'monthly', 'yearly']);
+    expect(repeatChoices(null)).toEqual(['never', 'daily', 'weekly', 'monthly', 'yearly']);
+    // A foreign occurrence without a rule (Google) offers none.
+    expect(repeatChoices(event({ uid: 'g', recurrence_id: '20270112T090000' }), EDIT)).toEqual([]);
+  });
+
+  it('creates monthly and yearly events', () => {
+    const base = { ...newForm(ALEX, EDIT, NOW), start: '2027-01-18 09:00:00', end: '2027-01-18 10:00:00' };
+    const rule = (form) => createData(form, EDIT).rrule;
+    expect(rule({ ...base, repeat: 'monthly' })).toBe('FREQ=MONTHLY');
+    expect(rule({ ...base, repeat: 'monthly', monthly: 'nth', interval: 2, ends: 'count', count: 6 })).toBe(
+      'FREQ=MONTHLY;INTERVAL=2;BYDAY=3MO;COUNT=6',
+    );
+    expect(rule({ ...base, repeat: 'yearly', ends: 'until', until: '2030-12-31' })).toBe('FREQ=YEARLY;UNTIL=20301231T235959');
+    const allDay = { ...base, all_day: true, start_date: '2027-01-25', end_date: '2027-01-25' };
+    expect(rule({ ...allDay, repeat: 'monthly', monthly: 'last', ends: 'until', until: '2027-06-30' })).toBe(
+      'FREQ=MONTHLY;BYDAY=-1MO;UNTIL=20270630',
+    );
+  });
+
+  it('sends no rule when the repetition was not touched', () => {
+    const monthly = monthlyEvent();
+    const initial = formFromEvent(monthly, EDIT);
+    const renamed = updateChanges(initial, { ...initial, summary: 'Night' }, monthly, EDIT);
+    expect(renamed.data).toEqual({ summary: 'Night' });
+    expect(scopeChoices(monthly, renamed)).toEqual(['this', 'future', 'all']);
+  });
+
+  it('moves one monthly occurrence without a rule, and lets the rule follow for the following ones (case 3)', () => {
+    const monthly = monthlyEvent();
+    const initial = formFromEvent(monthly, EDIT);
+    const form = applyFormChange(initial, { ...initial, start: '2027-01-19 09:00:00', end: '2027-01-19 10:00:00' }, EDIT);
+    const change = updateChanges(initial, form, monthly, EDIT);
+    expect(change.repeatChanged).toBe(false);
+    expect(change.data).not.toHaveProperty('rrule');
+    expect(change.follow).toBe('FREQ=MONTHLY;BYDAY=3TU;COUNT=10');
+    expect(scopeChoices(monthly, change)).toEqual(['this', 'future']);
+    const pending = { data: change.data, follow: change.follow };
+    expect(scopedData(pending, 'this')).not.toHaveProperty('rrule');
+    expect(scopedData(pending, 'future').rrule).toBe('FREQ=MONTHLY;BYDAY=3TU;COUNT=10');
+    // Monthly on the date follows by itself.
+    const onDate = monthlyEvent({ rrule: 'FREQ=MONTHLY' });
+    const dateForm = formFromEvent(onDate, EDIT);
+    const moved = updateChanges(dateForm, { ...dateForm, start: '2027-01-19 09:00:00', end: '2027-01-19 10:00:00' }, onDate, EDIT);
+    expect(moved.follow).toBeUndefined();
+  });
+
+  it('offers only this and the following for a rule taken from this day (case 4)', () => {
+    const initial = formFromEvent(series, EDIT);
+    for (const repeat of ['monthly', 'yearly']) {
+      const change = updateChanges(initial, { ...initial, repeat }, series, EDIT);
+      expect(change.repeatChanged).toBe(true);
+      expect(scopeChoices(series, change)).toEqual(['future']);
+    }
+    // Every 2 days instead of every day can stand for all of them.
+    const daily = updateChanges(initial, { ...initial, interval: 2 }, series, EDIT);
+    expect(daily.data.rrule).toBe('FREQ=DAILY;INTERVAL=2');
+    expect(scopeChoices(series, daily)).toEqual(['future', 'all']);
+    // Another monthly kind is taken from this day too.
+    const monthly = monthlyEvent();
+    const mInitial = formFromEvent(monthly, EDIT);
+    const picked = applyFormChange(mInitial, { ...mInitial, monthly: 'date' }, EDIT);
+    const kind = updateChanges(mInitial, picked, monthly, EDIT);
+    expect(kind.data.rrule).toBe('FREQ=MONTHLY;COUNT=10');
+    expect(scopeChoices(monthly, kind)).toEqual(['future']);
+  });
+
+  it('says how a count is read at the scope question (case 5)', () => {
+    const monthly = monthlyEvent();
+    const initial = formFromEvent(monthly, EDIT);
+    const de = { ...EDIT, lang: 'de' };
+    const kept = updateChanges(initial, { ...initial, interval: 2 }, monthly, EDIT);
+    expect(kept.data.rrule).toBe('FREQ=MONTHLY;INTERVAL=2;BYDAY=3MO;COUNT=10');
+    expect(countNote(kept, { ...initial, interval: 2 }, EDIT)).toBe('The total stays 10 times, earlier ones included.');
+    expect(countNote(kept, { ...initial, interval: 2 }, de)).toBe('Es bleiben insgesamt 10 Mal, die früheren mitgezählt.');
+    expect(scopeChoices(monthly, kept)).toEqual(['future', 'all']);
+    const fewer = { ...initial, count: 4 };
+    const other = updateChanges(initial, fewer, monthly, EDIT);
+    expect(countNote(other, fewer, EDIT)).toBe('The 4 times count from this event on.');
+    expect(countNote(other, fewer, de)).toBe('Die 4 Mal zählen ab diesem Termin.');
+    expect(scopeChoices(monthly, other)).toEqual(['future']);
+    // A foreign calendar decides itself.
+    expect(countNote(kept, { ...initial, interval: 2 }, EDIT, { foreign: true })).toBe('The 10 times count from this event on.');
+    // No count, no line.
+    const endless = { ...initial, ends: 'never' };
+    expect(countNote(updateChanges(initial, endless, monthly, EDIT), endless, EDIT)).toBe('');
   });
 
   it('names the occurrences for each scope', () => {
@@ -4917,6 +5245,34 @@ describe('quick new event', () => {
         event_type: 'sleep',
       });
     });
+
+    it('offers monthly and yearly with the defaults, the rest behind More', () => {
+      // 12 January 2027 is the second Tuesday.
+      const quick = newQuick([ALEX], Q, start);
+      const model = quickModel(quick, Q);
+      expect(model.repeatOptions.map((o) => o.value)).toEqual(['never', 'daily', 'weekly', 'monthly', 'yearly']);
+      const monthly = change(quick, 'repeat', 'monthly');
+      expect(quickCalls(monthly, Q)[0].data.rrule).toBe('FREQ=MONTHLY');
+      expect(quickCalls(change(quick, 'repeat', 'yearly'), Q)[0].data.rrule).toBe('FREQ=YEARLY');
+      expect(quickModel(monthly, Q).monthly).toEqual({
+        value: 'date',
+        options: [
+          { value: 'date', label: 'On the 12th' },
+          { value: 'nth', label: 'On the second Tuesday' },
+        ],
+      });
+      let more = change(change(monthly, 'more'), 'monthly', 'nth');
+      more = change(change(more, 'interval', '3'), 'ends', 'count');
+      more = change(more, 'count', '4');
+      expect(quickCalls(more, Q)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU;COUNT=4');
+      expect(quickError(change(more, 'count', '0'), Q)).toBe('error_count');
+      expect(quickError(change(more, 'interval', '100'), Q)).toBe('error_interval');
+      // The kind follows another day; the 29th has no n-th weekday.
+      expect(quickCalls(change(more, 'day', '2027-01-13'), Q)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=3;BYDAY=2WE;COUNT=4');
+      expect(quickCalls(change(more, 'day', '2027-01-29'), Q)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=3;COUNT=4');
+      const untilLater = change(change(more, 'ends', 'until'), 'until', '2027-12-31');
+      expect(quickCalls(untilLater, Q)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=3;BYDAY=2TU;UNTIL=20271231T235959');
+    });
   });
 
   describe('calls', () => {
@@ -5082,7 +5438,7 @@ describe('quick new event', () => {
       walk(renderQuick(fakeDocument(), { ...quickModel(quick, ctx), sheet: true, ...extra }, ctx));
 
     it('can be used with the keyboard alone: every control is a real button or input', () => {
-      const quick = change(change(newQuick(OURS3, ctx, start), 'more'), 'repeat', 'weekly');
+      const quick = change(change(change(newQuick(OURS3, ctx, start), 'more'), 'repeat', 'weekly'), 'ends', 'until');
       const nodes = nodesOf(quick);
       const controls = nodes.filter((n) => 'data-q' in n.attributes);
       expect(controls.length).toBeGreaterThan(20);
@@ -5096,7 +5452,9 @@ describe('quick new event', () => {
       for (const act of ['close', 'save', 'who', 'type', 'day', 'step', 'time', 'length', 'end', 'all_day', 'repeat']) {
         expect(acts).toContain(act);
       }
-      for (const act of ['weekday', 'until', 'more', 'summary', 'location', 'description', 'source']) expect(acts).toContain(act);
+      for (const act of ['weekday', 'interval', 'ends', 'until', 'more', 'summary', 'location', 'description', 'source']) {
+        expect(acts).toContain(act);
+      }
       // Who and what say what is chosen.
       const who = controls.filter((n) => n.attributes['data-q'] === 'who');
       expect(who.map((n) => [n.attributes['data-value'], n.attributes['aria-pressed']])).toEqual([
@@ -5105,6 +5463,20 @@ describe('quick new event', () => {
         [KIM, 'false'],
       ]);
       expect(nodes.find((n) => n.attributes['data-focus'] === 'quick-close')).toBeTruthy();
+    });
+
+    it('draws every n, the monthly kind and the end only behind More, and the gray line at once', () => {
+      const acts = (quick) => new Set(nodesOf(quick).map((n) => n.attributes?.['data-q']).filter(Boolean));
+      const monthly = change(change(newQuick(OURS3, ctx, start), 'repeat', 'monthly', ctx), 'day', '2027-01-31', ctx);
+      expect(acts(monthly).has('interval')).toBe(false);
+      expect(acts(monthly).has('monthly')).toBe(false);
+      expect(nodesOf(monthly).some((n) => n.text === 'Months without a 31st are left out.')).toBe(true);
+      const open = change(change(monthly, 'more', undefined, ctx), 'ends', 'count', ctx);
+      for (const act of ['interval', 'monthly', 'ends', 'count']) expect(acts(open).has(act)).toBe(true);
+      expect(acts(open).has('until')).toBe(false);
+      expect(acts(change(newQuick(OURS3, ctx, start), 'more', undefined, ctx)).has('interval')).toBe(false);
+      const leap = change(change(newQuick(OURS3, ctx, start), 'repeat', 'yearly', ctx), 'day', '2028-02-29', ctx);
+      expect(quickModel(leap, ctx).repeatNote).toBe('Years without 29 February are left out.');
     });
 
     it('writes untrusted text as text, and hides More until it is opened', () => {
@@ -6761,14 +7133,57 @@ describe('foreign calendars: change (#129)', () => {
       expect(all.event.rrule).toBe('FREQ=WEEKLY;BYDAY=TU');
     });
 
+    const foreignSeries = (rrule) => {
+      const [event] = indexAll([dance({ rrule })]);
+      return Object.assign(event, { uid: 'g-3', recurrenceId: '20270112T140000Z' });
+    };
+
     it('keeps a repetition the form cannot show as it is', () => {
-      const [event] = indexAll([dance({ rrule: 'FREQ=MONTHLY;BYMONTHDAY=12' })]);
-      Object.assign(event, { uid: 'g-3', recurrenceId: '20270112T140000Z' });
+      // 12 January 2027 is the second Tuesday.
+      for (const rrule of [
+        'FREQ=MONTHLY;BYMONTHDAY=-1',
+        'FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2',
+        'FREQ=YEARLY;BYMONTH=1',
+        'FREQ=WEEKLY;BYDAY=TU;WKST=SU',
+        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T225959Z',
+        'FREQ=MONTHLY;BYDAY=3TU',
+      ]) {
+        const event = foreignSeries(rrule);
+        const form = foreignFormFromEvent(event, ctx);
+        expect(form.repeat, rrule).toBe('custom');
+        expect(formSchema(form, ctx, { foreign: true }).map((i) => i.name)).not.toContain('repeat');
+        const renamed = { ...form, summary: 'Dance' };
+        expect(foreignUpdateEvent(renamed, event, ctx, 'future').rrule).toBe(rrule);
+        expect(foreignUpdateEvent(renamed, event, ctx, 'this').rrule).toBeUndefined();
+      }
+    });
+
+    it('sends the stored rule when the repetition was not touched, and a new one when it was', () => {
+      // Google writes BYMONTHDAY; the form shows it as monthly on the date.
+      const stored = 'FREQ=MONTHLY;COUNT=5;BYMONTHDAY=12';
+      const event = foreignSeries(stored);
       const form = foreignFormFromEvent(event, ctx);
-      expect(form.repeat).toBe('custom');
-      expect(formSchema(form, ctx, { foreign: true }).map((i) => i.name)).not.toContain('repeat');
-      expect(foreignUpdateEvent(form, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;BYMONTHDAY=12');
-      expect(foreignUpdateEvent(form, event, ctx, 'this').rrule).toBeUndefined();
+      expect(form).toMatchObject({ repeat: 'monthly', monthly: 'date', ends: 'count', count: 5 });
+      expect(foreignUpdateEvent({ ...form, summary: 'Dance' }, event, ctx, 'future').rrule).toBe(stored);
+      const later = { ...form, end: '2027-01-12 17:00:00' };
+      expect(foreignUpdateEvent(later, event, ctx, 'future').rrule).toBe(stored);
+      const every2 = { ...form, interval: 2 };
+      expect(foreignUpdateEvent(every2, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;INTERVAL=2;COUNT=5');
+      const change = foreignChanges(form, every2, event, ctx);
+      expect(foreignScopeChoices(event, change)).toEqual(['future']);
+      expect(countNote(change, every2, ctx, { foreign: true })).toBe('The 5 times count from this event on.');
+      // A new start day takes the rule along: the second Wednesday.
+      const nth = foreignSeries('FREQ=MONTHLY;BYDAY=2TU');
+      const nthForm = foreignFormFromEvent(nth, ctx);
+      const moved = applyFormChange(nthForm, { ...nthForm, start: '2027-01-13 15:00:00', end: '2027-01-13 16:00:00' }, ctx);
+      expect(foreignUpdateEvent(moved, nth, ctx, 'future').rrule).toBe('FREQ=MONTHLY;BYDAY=2WE');
+      expect(foreignUpdateEvent(moved, nth, ctx, 'this').rrule).toBeUndefined();
+      expect(foreignScopeChoices(nth, foreignChanges(nthForm, moved, nth, ctx))).toEqual(['this', 'future']);
+    });
+
+    it('offers no repetition for an occurrence that comes without a rule', () => {
+      const event = foreignSeries(undefined);
+      expect(repeatChoices(event, ctx)).toEqual([]);
     });
   });
 

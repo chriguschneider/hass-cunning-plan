@@ -69,7 +69,7 @@ Every step is saved at once (step 4 with **Finish**), and you can stop at any ti
 
 ## The calendar page
 
-The page has three tabs: **Calendar** (your calendars first, then the others), **Today** (the day at a glance, and "Did this happen?" for events nobody reported) and **Setup** (for administrators, or everyone who may change events if you allow it). An administrator can rename it, let it replace the standard calendar or keep it from single users. [The calendar page in detail](docs/guide.md#the-calendar-page)
+The page has three tabs: **Calendar** (your calendars first, then the others, with a search), **Today** (the day at a glance, and "Did this happen?" for events nobody reported) and **Setup** (for administrators, or everyone who may change events if you allow it). An administrator can rename it, let it replace the standard calendar or keep it from single users. [The calendar page in detail](docs/guide.md#the-calendar-page)
 
 ## The card
 
@@ -82,7 +82,7 @@ entities:
   - calendar.mia
 ```
 
-An event is an outline while it is planned and filled once it happened. Tap an event to see, edit, start, finish or skip it; tap an empty place to add one. [All card options and views](docs/guide.md#the-card)
+An event is an outline while it is planned and filled once it happened. Tap an event to see, edit, start, finish or skip it; tap an empty place to add one, also repeating monthly or yearly. [All card options and views](docs/guide.md#the-card)
 
 ## Automations
 

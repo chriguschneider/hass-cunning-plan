@@ -155,6 +155,36 @@ On a phone the tiles become one list with the time left as a pill. A tap on
 an event opens it in Calendar. Today shows the same calendars as Calendar,
 without those switched off on this device, and moves on every minute.
 
+**Search**: the magnifier beside the view buttons of Calendar opens a search
+field in place of the calendar (`/cunning_plan/calendar/search`; Back of the
+browser, Esc and the arrow close it). It searches every calendar the page
+shows, also those switched off, from one year ago to one year ahead, from 2
+characters on. Case, accents and umlauts do not matter ("zurich" finds
+"Zürich", `ß` is `ss`), and several words must all occur, in title, place,
+description, the values of the fields (a person or area by its name), the
+name of the type or of the calendar or person. The results look like the list
+view with the date: first what runs or comes, then under **Past** the newest
+first, 50 of each before **Show all**. A series appears once, with its next
+matching occurrence (else its last) and "repeats"; an event of several
+calendars once. A tap opens the event on its day (its calendar is switched on
+first if it was off), and Back returns to the same results. A calendar that
+does not answer gets one line; the others are shown. The search reads the
+calendars once when it opens, typing only filters. Cards on dashboards have
+no search.
+
+**Provisional events**: an event of another calendar that reports the status
+`tentative` is drawn with a **dotted** line in its color and no fill, in every
+view of the card and in Today, also once it is over: it is never shown as
+"happened". The word **Provisional** stands in the opened event, as a small tag
+in list and Today rows, and in the accessible name of blocks, chips and month
+entries. An event without a status or with `confirmed` looks as before, and so
+do the events of our own calendars. A merged event is provisional as a whole
+only if every calendar reports it so; otherwise it looks as before and the
+row of the provisional calendar in the opened event says the word. This is the
+status of the *event*, as Google or a Local Calendar file sets it, not your own
+"Maybe" to an invitation: Home Assistant does not pass that on. Nothing is
+written back; the card only shows the status.
+
 While there is **no calendar at all** (ours, others and hidden ones all count),
 Calendar and Today show a first page instead of their content, with no "New
 event" and no number on a tab: "No calendar yet" and, for an administrator,
@@ -710,6 +740,34 @@ the form of the foreign event. An event only of a foreign calendar that
 cannot be changed, and every event for a user who may not change the
 calendar, shows its details without "Edit".
 
+**Repeat.** The form offers the repetitions of Home Assistant's own dialog,
+for new and existing events, in our calendars and in foreign ones:
+
+- **Repeat**: never, daily, weekly, monthly or yearly.
+- **Every**: 1 to 99 days, weeks, months or years.
+- **On these days** (weekly), or **Monthly on**: the date ("On the 15th"), the
+  n-th weekday ("On the third Monday", for days 1 to 28) or the last weekday
+  ("On the last Monday", for the last seven days of a month). The choices come
+  from the start day and follow it when it changes. Monthly on the 29th to
+  31st skips months without that day, yearly on 29 February skips years
+  without it; a gray line says so.
+- **Ends**: never, on a date, or after 1 to 999 times (10 at first).
+
+An opened event says its repetition in one sentence: "Every month on the
+third Monday, 10 times", "Every 2 weeks on Mon, Thu, until 31 December 2027".
+A rule the form cannot show (say `BYSETPOS`, or an occurrence moved off its
+rule) is shown as text and kept unchanged; a save that does not touch the
+repetition never rewrites it. Moving one occurrence of a monthly series to
+another day is no new repetition, so "only this one" stays offered; for the
+following ones the rule follows the new day. A repetition newly chosen as
+monthly or yearly on a later occurrence, or a new number of times, applies to
+"This and future ones" only. For a series that ends after n times the scope
+question says how the number is read: unchanged, the total stays, earlier
+ones included; another number counts from this event on (a foreign calendar
+decides itself). In the quick form of a new event the Repeat list has all
+five entries with the defaults; every n, the monthly kind and the end are
+under "More".
+
 **New event.** Tapping an empty place in the week, next days or day view
 starts a new event there, at that time rounded down to the half hour. A tap
 on an event only opens it, and scrolling creates nothing. "Add event" starts
@@ -747,7 +805,8 @@ panel beside the calendar, else as a sheet from below.
   time) and the length (30 min, 1 h, 2 h, or an end time). The length starts
   at that of the last loaded event of the type, else one hour. All day and
   Repeat work as in the form.
-- **More**: title, place and description.
+- **More**: title, place and description; with a repetition also every n,
+  monthly on and the end.
 - **Or take over**: the events of the shown foreign calendars in the shown
   period that are not linked yet. Choosing one takes its title, times and
   place; saving links each new event with it, so it follows that calendar's

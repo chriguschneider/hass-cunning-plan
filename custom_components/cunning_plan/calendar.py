@@ -1071,8 +1071,16 @@ def _parse_event(event: dict[str, Any], extras: list[Any] | None = None) -> Even
 def _event_kwargs(event: Mapping[str, Any]) -> dict[str, Any]:
     """The panel's event as keyword arguments of an ical ``Event``."""
     event = dict(event)
-    if rrule := event.get(EVENT_RRULE):
-        event[EVENT_RRULE] = Recur.from_rrule(rrule)
+    if (rrule := event.get(EVENT_RRULE)) and not isinstance(rrule, Recur):
+        try:
+            event[EVENT_RRULE] = Recur.from_rrule(rrule)
+        except (AttributeError, TypeError, ValueError, CalendarParseError) as err:
+            # ical raises AttributeError for text without "=" parts.
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_rrule",
+                translation_placeholders={"rrule": str(rrule)},
+            ) from err
     for key in (EVENT_START, EVENT_END):
         if (
             (value := event.get(key))

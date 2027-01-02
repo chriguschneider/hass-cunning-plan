@@ -420,6 +420,18 @@ class Runner:
                     return False
                 if Recur.from_rrule(text).as_rrule_str() == now[0]:
                     rule = None  # the repetition the part already has
+            if rule is not None and not whole and rule.count:
+                stored = [
+                    Recur.from_rrule(e.rrule).count
+                    for e in self.events
+                    if e.rrule
+                    and e.uid == self.uid
+                    and slot_of(e.recurrence_id) in {base.slot(d) for d in base.days}
+                ]
+                if stored and stored[0] == rule.count:
+                    # The part's own count keeps its total (#224, case 5);
+                    # the model takes a rule as sent, test_series.py covers it.
+                    return False
         if not (changes or fields or times or rule):
             return False
         if panel:

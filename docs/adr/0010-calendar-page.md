@@ -64,8 +64,9 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
 
 ## Not decided yet
 
-- Repeating events monthly or yearly.
-- A search.
+- ~~Repeating events monthly or yearly.~~ Decided 2027-01-02, see the
+  amendment below (#224).
+- ~~A search.~~ Decided 2027-01-02, see the amendment below (#225).
 
 Each of them needs a decision by the owner before it is built.
 
@@ -280,3 +281,85 @@ integration page" in *Consequences*.
   removed. A new calendar does not pick it up again.
 - **Foreign calendars** are never deleted, only hidden. Deleting on the
   integration page works as before.
+
+## Amendment 2027-01-02: repeating monthly and yearly (#224)
+
+Decided by: the owner (2027-01-02). This ends "Repeating events monthly or
+yearly" under *Not decided yet*.
+
+- **The form offers** what Home Assistant's own dialog has: daily, weekly,
+  monthly and yearly, every 1 to 99, ending never, on a date or after 1 to
+  999 times; for new and existing events, in our calendars and in foreign
+  ones, on the page and in the card. Monthly is on the date, on the first to
+  fourth weekday (days 1 to 28) or on the last weekday (the last seven days of
+  the month), taken from the start day.
+- **Rules written**: `FREQ=MONTHLY` and `FREQ=YEARLY` without a `BY` part for
+  the date, `FREQ=MONTHLY;BYDAY=3MO` or `-1MO` for a weekday, `INTERVAL` only
+  above 1, then `COUNT` or `UNTIL`. Read as showable besides: `BYMONTHDAY`
+  equal to the start day (Google writes it). Everything else stays custom:
+  shown as text, kept, never rewritten, including an occurrence moved off its
+  rule.
+- **A save that does not touch the repetition never changes the rule**; a
+  foreign calendar gets the stored string back.
+- **Taken from this day**: a repetition newly made monthly or yearly, another
+  monthly kind, or another number of times applies to "this and future" only.
+- **"This and future" with an unchanged count** keeps the total of the split
+  part (`series.py`); another count counts from the occurrence on. A foreign
+  calendar decides itself.
+- **The actions** refuse a rule `ical` cannot read with a translated error.
+
+## Amendment 2027-01-02: a search on the Calendar tab (#225)
+
+Decided by: the owner (2027-01-02). This ends "A search" under *Not decided
+yet*.
+
+- **On the page only.** A magnifier (`mdi:magnify`, 44 px) beside the view
+  buttons of the card in page mode opens a search field with the results in
+  place of the calendar. Cards on dashboards have none. A user switched off for
+  the page gets nothing of it.
+- **An address of its own**, `/cunning_plan/calendar/search` (below
+  `/calendar` when the standard calendar is replaced). The page pushes it with
+  a mark in `history.state`; Esc and the way back go back to the entry before
+  it, or, opened directly by its address, replace it with the Calendar tab.
+  Opening a result pushes the Calendar tab, so Back returns to the search with
+  the same text and results.
+- **What is searched**: every calendar the page shows, also those switched off
+  in the calendar, from one year back to one year ahead of today. From 2
+  characters; case, accents and umlauts do not count, `ß` equals `ss`; every
+  word must occur in title, place, description, field values (persons and
+  areas by their shown name), type name or calendar/person name.
+- **Results**: rows of the list view with the date; running and coming
+  ascending, then "Past" newest first, 50 per group before "Show all (n)". A
+  series (calendar and `uid`) once, its next matching occurrence or else its
+  last, with "repeats"; the same event of several calendars once
+  (`mergeEvents`). A tap switches its calendar on if it was off and opens it
+  on its day.
+- **Loaded in the browser, no server command.** One `GET /api/calendars` per
+  calendar with the two-year range when the search opens; Home Assistant
+  checks the rights there, foreign calendars and our fields included. Typing
+  only filters. Back from a result loads again only when a calendar changed
+  meanwhile. No index, no new dependency, no build step (ADR-0006); the module
+  `frontend/cunning-plan-search.js` is loaded with `besideUrl` when the search
+  first opens.
+
+## Amendment 2027-01-02: provisional events of other calendars (#226)
+
+Decided by: the owner (2027-01-02). Facts in `docs/upstream.md` ("The status
+of a foreign event").
+
+- **What is read.** `status` of an event of `GET /api/calendars`; only
+  `tentative` counts. `confirmed`, a missing and an unknown value change
+  nothing. Events of our own calendars do not change.
+- **Look.** A dotted 2 px line in the event's color and the surface of an
+  outline event, never filled, also once it is over (it is never drawn as
+  "happened"); in every view of the card, the opened event and Today. No
+  diagonal stripes: hatched means *unknown* in the shared design, and a solid
+  outline already means *planned*.
+- **Word.** "Provisional" / „Provisorisch“ in the opened event, as a small tag
+  in list and Today rows, and in the accessible name of blocks, chips and
+  month entries, so the line style never says it alone.
+- **Merged events** are provisional as a whole only if every member is.
+  Otherwise the event looks as before and, in the opened event, the row of the
+  provisional calendar says the word.
+- **Read only.** Setting or changing the status, invitations and replies are
+  out of scope (ADR-0008, ADR-0011).

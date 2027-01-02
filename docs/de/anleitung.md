@@ -25,8 +25,10 @@ Von Hand: den Ordner `custom_components/cunning_plan/` nach
 
 ## Einrichtung
 
-Alles geschieht auf der Seite der Integration, ohne YAML. Es gibt zwei Arten
-von Einträgen: Terminarten und Kalender.
+Alles geschieht ohne YAML, im Tab **Setup** der
+[Kalenderseite](#die-kalenderseite) oder auf der Seite der Integration
+(Einstellungen → Geräte & Dienste → Cunning Plan). Auf der Seite der
+Integration gibt es zwei Arten von Einträgen: Terminarten und Kalender.
 
 ### Terminarten
 
@@ -142,6 +144,39 @@ Auf dem Telefon werden die Kacheln zu einer Liste mit der restlichen Zeit als
 Pille. Ein Tipp auf einen Termin öffnet ihn im Kalender. Heute zeigt dieselben
 Kalender wie Kalender, ohne die auf diesem Gerät ausgeschalteten, und rückt
 jede Minute weiter.
+
+**Suchen**: Die Lupe neben den Ansichts-Knöpfen von Kalender öffnet ein
+Suchfeld anstelle des Kalenders (`/cunning_plan/calendar/search`; Zurück im
+Browser, Esc und der Pfeil schliessen es). Gesucht wird in allen Kalendern,
+die die Seite zeigt, auch in ausgeschalteten, von vor einem Jahr bis in einem
+Jahr, ab 2 Zeichen. Gross- und Kleinschreibung, Akzente und Umlaute zählen
+nicht („zurich“ findet „Zürich“, `ß` ist `ss`), und mehrere Wörter müssen alle
+vorkommen: im Titel, Ort, in der Beschreibung, in den Werten der Felder (eine
+Person oder ein Bereich mit Namen), im Namen des Typs oder des Kalenders oder
+der Person. Die Treffer sehen aus wie die Liste, mit Datum: zuerst was läuft
+oder kommt, darunter unter **Vorbei** das Neueste zuerst, je 50 bis **Alle
+anzeigen**. Eine Serie steht einmal da, mit ihrem nächsten passenden Termin
+(sonst dem letzten) und „wiederholt sich“; ein Termin mehrerer Kalender
+einmal. Ein Tipp öffnet den Termin an seinem Tag (sein Kalender wird zuerst
+eingeschaltet, wenn er aus war), und Zurück führt zu denselben Treffern. Ein
+Kalender, der nicht antwortet, bekommt eine Zeile; die anderen werden
+gezeigt. Die Suche liest die Kalender einmal beim Öffnen, Tippen filtert nur.
+Karten auf Dashboards haben keine Suche.
+
+**Provisorische Termine**: Ein Termin eines anderen Kalenders, der den Status
+`tentative` meldet, wird mit einer **gepunkteten** Linie in seiner Farbe und
+ohne Füllung gezeichnet, in jeder Ansicht der Karte und in Heute, auch wenn er
+vorbei ist: er gilt nie als „stattgefunden“. Das Wort **Provisorisch** steht im
+geöffneten Termin, als kleine Marke in den Zeilen von Liste und Heute und im
+zugänglichen Namen von Blöcken, Chips und Monatseinträgen. Ein Termin ohne
+Status oder mit `confirmed` sieht aus wie bisher, ebenso die Termine unserer
+eigenen Kalender. Ein zusammengelegter Termin ist nur dann als Ganzes
+provisorisch, wenn es jeder Kalender meldet; sonst sieht er aus wie bisher, und
+im geöffneten Termin sagt die Zeile des provisorischen Kalenders das Wort. Das
+ist der Status des *Termins*, wie ihn Google oder eine Local-Calendar-Datei
+setzt, nicht dein eigenes „Vielleicht“ auf eine Einladung: Home Assistant gibt
+das nicht weiter. Es wird nichts zurückgeschrieben; die Karte zeigt den Status
+nur an.
 
 Gibt es **gar keinen Kalender** (eigene, andere und ausgeblendete zählen alle),
 zeigen Kalender und Heute statt ihres Inhalts eine erste Seite, ohne „Neuer
@@ -439,7 +474,7 @@ Zwei Dinge von Heute sind nüchterne Aussagen, mit oder ohne Humor:
   nie neu. `get_events` und die Termine der Kalenderseite tragen es als
   `created` (UTC), `null` wo es nicht bekannt ist.
 
-Die letzte Einstellung unter **Seite**, **Ich verstehe keinen Humor** („Nur
+Die letzte Einstellung unter **Diese Seite**, **Ich verstehe keinen Humor** („Nur
 klare Worte.“), nimmt alle Ausdrücke weg. Sie ist am
 Anfang aus, liegt für den ganzen Haushalt auf dem Server und gilt sofort; andere
 offene Browser-Tabs folgen, wenn sie neu geladen werden.
@@ -588,8 +623,8 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   einem solchen Termin zeigt ihn als normale Zeile.
 
 **Mehrere Kalender.** `entities` kann jeden Kalender nennen, auch einen,
-der nicht zu Cunning Plan gehört, etwa Google; der wird nur gezeigt, nicht
-geändert. Als Objekt bekommt ein Kalender in der Karte `person`, `color`,
+der nicht zu Cunning Plan gehört, etwa Google; was du dort ändern kannst, steht unten
+bei *Geöffneter Termin* und *Neuer Termin*. Als Objekt bekommt ein Kalender in der Karte `person`, `color`,
 `icon` und `name`, die vor den Einstellungen des Kalenders gelten. Name und
 Bild kommen von der Person; ohne Bild steht der erste Buchstabe des Namens,
 ohne Person das Symbol (Standard `mdi:home`). Ein Kalender ohne Farbe
@@ -751,6 +786,36 @@ Termins öffnet. Ein Termin nur eines fremden Kalenders, der sich nicht ändern
 lässt, und jeder Termin für jemanden, der den Kalender nicht ändern darf,
 zeigt seine Angaben ohne "Bearbeiten".
 
+**Wiederholen.** Das Formular bietet die Wiederholungen des Dialogs von Home
+Assistant, für neue und bestehende Termine, in unseren und in fremden
+Kalendern:
+
+- **Wiederholen**: nie, täglich, wöchentlich, monatlich oder jährlich.
+- **Alle**: 1 bis 99 Tage, Wochen, Monate oder Jahre.
+- **An diesen Tagen** (wöchentlich) oder **Monatlich am**: am Datum („Am
+  15.“), am n-ten Wochentag („Am dritten Montag“, für die Tage 1 bis 28) oder
+  am letzten Wochentag („Am letzten Montag“, für die letzten sieben Tage eines
+  Monats). Die Auswahl kommt vom ersten Tag und folgt ihm, wenn er sich
+  ändert. Monatlich am 29. bis 31. lässt Monate ohne diesen Tag aus, jährlich
+  am 29. Februar die Jahre ohne ihn; eine graue Zeile sagt das.
+- **Ende**: nie, an einem Datum oder nach 1 bis 999 Mal (zuerst 10).
+
+Ein geöffneter Termin sagt seine Wiederholung in einem Satz: „Jeden Monat am
+dritten Montag, 10 Mal“, „Alle 2 Wochen am Mo, Do, bis 31. Dezember 2027“.
+Eine Regel, die das Formular nicht zeigen kann (etwa `BYSETPOS`, oder ein
+Termin, der von seiner Regel weg verschoben wurde), steht als Text da und
+bleibt, wie sie ist; ein Speichern, das die Wiederholung nicht anfasst,
+schreibt sie nie neu. Einen Termin einer monatlichen Serie auf einen anderen
+Tag zu verschieben ist keine neue Wiederholung, darum bleibt „Nur diesen“
+angeboten; für die folgenden folgt die Regel dem neuen Tag. Wählst du bei
+einem späteren Termin neu monatlich oder jährlich, oder eine neue Anzahl,
+gilt das nur für „Diesen und die folgenden“. Bei einer Serie, die nach n Mal
+endet, sagt die Frage nach dem Umfang, wie die Zahl gilt: unverändert bleibt
+die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin
+(ein fremder Kalender entscheidet selbst). Im schnellen Formular eines neuen
+Termins hat die Liste Wiederholen alle fünf Einträge mit den Vorgaben; alle
+n, monatlich am und das Ende stehen unter «Mehr».
+
 **Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-
 oder Tagesansicht beginnt dort einen neuen Termin, zu dieser Zeit auf die
 halbe Stunde abgerundet. Antippen eines Termins öffnet nur diesen, und
@@ -787,13 +852,14 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   wurde und nach dem Neuladen der Seite gewählt werden kann. Bei einem Kalender
   mit ausgeschaltetem Schalter ist die neue Terminart nicht erlaubt; die Karte
   nennt ihn, die Einschränkung bleibt. Felder und
-  «gilt als erledigt, wenn er vorbei ist» stellst du auf der Seite der
-  Integration ein.
+  «gilt als erledigt, wenn er vorbei ist» stellst du danach auf der Seite der Art in
+  [Setup](#die-kalenderseite) oder auf der Seite der Integration ein.
 - **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder
   gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
   Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser
   Art, sonst mit einer Stunde. Ganztägig und Wiederholen wie im Formular.
-- **Mehr**: Titel, Ort und Beschreibung.
+- **Mehr**: Titel, Ort und Beschreibung; mit einer Wiederholung auch alle n,
+  monatlich am und das Ende.
 - **Oder übernehmen**: die noch nicht verknüpften Termine der gezeigten
   fremden Kalender im gezeigten Zeitraum. Wählst du einen, übernimmt der neue
   Termin Titel, Zeiten und Ort; beim Speichern wird jeder neue Termin mit ihm
@@ -1016,7 +1082,8 @@ Zeiten.
 - Es synchronisiert nicht mit Google- oder CalDAV-Kalendern. Ein verknüpfter
   Termin übernimmt Zeiten und Ort aus einem Kalender, den Home Assistant
   schon hat; zurückgeschrieben wird nichts, und fremde Termine werden nie von
-  selbst übernommen. Nur dein Antippen legt in einem solchen Kalender einen
-  Termin an (Neuer Termin), über den eigenen Befehl von Home Assistant und nur,
-  wenn der Kalender es unterstützt; Terminart und Felder von uns werden dort nie
-  gespeichert, und der Termin wird nicht von selbst verknüpft.
+  selbst übernommen. Nur dein Antippen legt in
+  einem solchen Kalender einen Termin an, ändert oder löscht ihn, über die
+  eigenen Befehle von Home Assistant und nur, wenn der Kalender es
+  unterstützt; Terminart und Felder von uns werden dort nie gespeichert, und
+  ein neuer Termin dort wird nicht von selbst verknüpft.

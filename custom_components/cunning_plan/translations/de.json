@@ -248,7 +248,7 @@
         },
         "rrule": {
           "name": "Wiederholungsregel",
-          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5."
+          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5 oder, am dritten Montag jedes Monats, FREQ=MONTHLY;BYDAY=3MO."
         },
         "event_type": {
           "name": "Terminart",
@@ -348,7 +348,7 @@
         },
         "rrule": {
           "name": "Wiederholungsregel",
-          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5."
+          "description": "Eine iCalendar-RRULE, z. B. FREQ=DAILY;COUNT=5 oder, am dritten Montag jedes Monats, FREQ=MONTHLY;BYDAY=3MO."
         },
         "event_type": {
           "name": "Terminart",
@@ -612,6 +612,9 @@
     },
     "occurrence_required": {
       "message": "Der Termin {uid} ist eine Serie. Gib die recurrence_id eines Vorkommens an."
+    },
+    "invalid_rrule": {
+      "message": "Die Wiederholungsregel {rrule} lässt sich nicht lesen. Gib eine iCalendar-RRULE an, z. B. FREQ=MONTHLY;BYDAY=3MO."
     },
     "series_day_needs_repetition": {
       "message": "Die Wiederholungsregel der Serie {uid} lässt sich nicht auf den neuen Tag verschieben. Gib mit den neuen Zeiten eine neue Wiederholungsregel an."

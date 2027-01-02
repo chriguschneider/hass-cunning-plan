@@ -1460,3 +1460,197 @@ async def test_link_removes_not_same_from_the_whole_series(
     events = await _events(hass)
     assert all(e.not_same == [] for e in events)
     assert [e.recurrence_id for e in events if e.source is not None] == [_rid(12)]
+
+
+# --- monthly and yearly (#224) ---------------------------------------------
+#
+# 11 January 2027 is a Monday, so 18 January is the third Monday and 25
+# January the last; 1 February and 1 March are Mondays too. Europe/Zurich
+# changes its clocks on 28 March and 31 October 2027.
+
+
+def _starts(shown: Mapping[str, Any]) -> list[str]:
+    return [start[:10] for start in shown]
+
+
+@pytest.mark.parametrize(
+    ("rrule", "start", "expected"),
+    [
+        (
+            "FREQ=MONTHLY;COUNT=3",
+            _night(15),
+            ["2027-01-15", "2027-02-15", "2027-03-15"],
+        ),
+        (
+            "FREQ=MONTHLY;BYDAY=3MO;COUNT=3",
+            _night(18),
+            ["2027-01-18", "2027-02-15", "2027-03-15"],
+        ),
+        (
+            "FREQ=MONTHLY;BYDAY=-1MO;COUNT=3",
+            _night(25),
+            ["2027-01-25", "2027-02-22", "2027-03-29"],
+        ),
+        (
+            "FREQ=MONTHLY;INTERVAL=2;COUNT=3",
+            _night(15),
+            ["2027-01-15", "2027-03-15", "2027-05-15"],
+        ),
+        (
+            "FREQ=MONTHLY;UNTIL=20270515T235959",
+            _night(15),
+            ["2027-01-15", "2027-02-15", "2027-03-15", "2027-04-15", "2027-05-15"],
+        ),
+        (
+            "FREQ=MONTHLY;COUNT=4",
+            _night(31),
+            ["2027-01-31", "2027-03-31", "2027-05-31", "2027-07-31"],
+        ),
+        (
+            "FREQ=YEARLY;COUNT=3",
+            DT(2027, 3, 15, 21),
+            ["2027-03-15", "2028-03-15", "2029-03-15"],
+        ),
+        (
+            "FREQ=YEARLY;COUNT=2",
+            DT(2028, 2, 29, 21),
+            ["2028-02-29", "2032-02-29"],
+        ),
+    ],
+    ids=[
+        "date",
+        "third_monday",
+        "last_monday",
+        "interval",
+        "until",
+        "31st",
+        "yearly",
+        "29_february",
+    ],
+)
+async def test_monthly_and_yearly_series(
+    hass: HomeAssistant, sleep: None, rrule: str, start: DT, expected: list[str]
+) -> None:
+    """Each rule the form writes expands as RFC 5545 says; missing days are left out."""
+    await _create_series(hass, rrule, start=start)
+    shown = await _by_start(hass, "2027-01-01", "2033-01-01")
+    assert _starts(shown) == expected
+    assert all(_clock(e) == ("21:00", "07:00") for e in shown.values())
+
+
+async def test_monthly_series_keeps_the_wall_clock_across_both_clock_changes(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """The last Saturday night, 21:00 to 07:00, in March and October too."""
+    await _create_series(
+        hass, "FREQ=MONTHLY;BYDAY=-1SA;COUNT=8", start=DT(2027, 3, 27, 21)
+    )
+    shown = await _by_start(hass, "2027-03-01", "2027-12-01")
+    assert _starts(shown) == [
+        "2027-03-27",
+        "2027-04-24",
+        "2027-05-29",
+        "2027-06-26",
+        "2027-07-31",
+        "2027-08-28",
+        "2027-09-25",
+        "2027-10-30",
+    ]
+    assert all(_clock(e) == ("21:00", "07:00") for e in shown.values())
+
+
+async def test_all_day_monthly_series_until_a_date(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """All-day: UNTIL is a date, BYDAY works the same."""
+    await _action(
+        hass,
+        "create_event",
+        summary="Mowing",
+        start_date="2027-01-18",
+        end_date="2027-01-19",
+        rrule="FREQ=MONTHLY;BYDAY=3MO;UNTIL=20270315",
+    )
+    shown = await _by_start(hass, "2027-01-01", "2028-01-01")
+    assert list(shown) == ["2027-01-18", "2027-02-15", "2027-03-15"]
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [(10, 10), (5, 7)],
+    ids=["unchanged_keeps_the_total", "changed_counts_from_there"],
+)
+async def test_this_and_future_with_a_count(
+    hass: HomeAssistant, sleep: None, count: int, expected: int
+) -> None:
+    """Case 5: 10 times, the third one becomes "third Monday" from there."""
+    uid = await _create_series(hass, "FREQ=MONTHLY;COUNT=10", start=_night(15))
+    rid = DT(2027, 3, 15, 21).strftime("%Y%m%dT%H%M%S")
+    await _action(
+        hass,
+        "update_event",
+        uid=uid,
+        recurrence_id=rid,
+        recurrence_range="THISANDFUTURE",
+        rrule=f"FREQ=MONTHLY;BYDAY=3MO;COUNT={count}",
+    )
+    shown = await _by_start(hass, "2027-01-01", "2029-01-01")
+    starts = _starts(shown)
+    assert len(starts) == expected
+    # 19 April is the third Monday of April 2027.
+    assert starts[:4] == ["2027-01-15", "2027-02-15", "2027-03-15", "2027-04-19"]
+    _assert_file(hass, foreign=False)
+
+    # "All" after the split: the count counts from the series' first day.
+    await _action(hass, "update_event", uid=uid, rrule="FREQ=MONTHLY;COUNT=4")
+    shown = await _by_start(hass, "2027-01-01", "2029-01-01")
+    assert _starts(shown) == ["2027-01-15", "2027-02-15", "2027-03-15", "2027-04-15"]
+
+
+async def test_a_recorded_occurrence_of_a_monthly_series_survives_a_new_rule(
+    hass: HomeAssistant, sleep: None
+) -> None:
+    """Case 8 (ADR-0004): the done February night stays, as a single event."""
+    uid = await _create_series(hass, "FREQ=MONTHLY;COUNT=4", start=_night(15))
+    rid = DT(2027, 2, 15, 21).strftime("%Y%m%dT%H%M%S")
+    await _action(
+        hass, "start_event", uid=uid, recurrence_id=rid, time=DT(2027, 2, 15, 21, 30)
+    )
+    await _action(
+        hass, "finish_event", uid=uid, recurrence_id=rid, time=DT(2027, 2, 16, 6)
+    )
+    await _action(
+        hass, "update_event", uid=uid, rrule="FREQ=MONTHLY;INTERVAL=2;COUNT=3"
+    )
+
+    shown = await _by_start(hass, "2027-01-01", "2028-01-01")
+    assert list(shown) == [
+        "2027-01-15 21:00",
+        "2027-02-15 21:30",
+        "2027-03-15 21:00",
+        "2027-05-15 21:00",
+    ]
+    done = shown["2027-02-15 21:30"]
+    assert done["progress"] == PROGRESS_DONE
+    assert done["planned_start"][:16] == "2027-02-15T21:00"
+
+
+@pytest.mark.parametrize("service", ["create_event", "update_event"])
+@pytest.mark.parametrize(
+    "rrule", ["every month", "FREQ=SOMETIMES", "FREQ=MONTHLY;BYDAY=9XX"]
+)
+async def test_an_unreadable_rule_is_refused(
+    hass: HomeAssistant, sleep: None, service: str, rrule: str
+) -> None:
+    """Case 11: a translated error, and the file stays as it was."""
+    uid = await _create_series(hass, "FREQ=MONTHLY;COUNT=3", start=_night(15))
+    before = _path(hass).read_bytes()
+    data: dict[str, Any] = {"rrule": rrule}
+    if service == "update_event":
+        data["uid"] = uid
+    else:
+        data |= {"start_date_time": _night(20), "end_date_time": _night(21, 7)}
+    with pytest.raises(ServiceValidationError) as err:
+        await _action(hass, service, **data)
+    assert err.value.translation_key == "invalid_rrule"
+    assert _path(hass).read_bytes() == before

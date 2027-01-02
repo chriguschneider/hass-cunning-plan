@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CARD_CHANGED_EVENT,
+  CARD_SEARCH_EVENT,
+  SEARCH_STATE,
+  isSearchRoute,
+  pushedSearch,
+  searchPath,
   CunningPlanPanel,
   GONE_DELAY_MS,
   PAGE_TABS,
@@ -34,7 +39,7 @@ import {
   stepsUrl,
   todayUrl,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
-import { PAGE_CHANGED_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { PAGE_CHANGED_EVENT, SEARCH_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 import { DESIGN } from '../custom_components/cunning_plan/frontend/cunning-plan-design.js';
 import * as stepsLib from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 import { TODAY_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
@@ -819,6 +824,89 @@ describe('page tabs', () => {
     expect(pushState).toHaveBeenCalledWith(null, '', '/cunning_plan/today');
     expect(replaceState).toHaveBeenCalledWith(null, '', '/cunning_plan/calendar');
     expect(dispatchEvent.mock.calls.map((c) => c[0].detail)).toEqual([{ replace: false }, { replace: true }]);
+  });
+});
+
+describe('the search of the Calendar tab (#225)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const history = (state = null) => {
+    const stub = { pushState: vi.fn(), replaceState: vi.fn(), back: vi.fn(), state };
+    vi.stubGlobal('history', stub);
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    return stub;
+  };
+  const ask = (card, action) => card.listeners[CARD_SEARCH_EVENT]({ detail: { action } });
+
+  it('knows its address below the Calendar tab', () => {
+    expect(isSearchRoute({ path: '/calendar/search' })).toBe(true);
+    expect(isSearchRoute({ path: '/calendar/search/' })).toBe(true);
+    expect(isSearchRoute({ path: '/calendar' })).toBe(false);
+    expect(isSearchRoute({ path: '/today/search' })).toBe(false);
+    expect(isSearchRoute(null)).toBe(false);
+    // The card sends what the page listens to.
+    expect(CARD_SEARCH_EVENT).toBe(SEARCH_EVENT);
+    expect(searchPath('/cunning_plan')).toBe('/cunning_plan/calendar/search');
+    expect(searchPath('/calendar')).toBe('/calendar/calendar/search');
+    expect(pushedSearch(SEARCH_STATE)).toBe(true);
+    expect(pushedSearch(null)).toBe(false);
+  });
+
+  it.each(['/cunning_plan', '/calendar'])('opens and closes by the address at %s', (prefix) => {
+    const stub = history();
+    const { panel, card } = page({ tabs: TWO, prefix, path: '/calendar' });
+    expect(card.search).toBe(false);
+    // The magnifier: a new history entry, marked as the page's own.
+    ask(card, 'open');
+    expect(stub.pushState).toHaveBeenLastCalledWith(SEARCH_STATE, '', `${prefix}/calendar/search`);
+    panel.route = { prefix, path: '/calendar/search' };
+    expect(panel.activeTab).toBe('calendar');
+    expect(card.search).toBe(true);
+    // Back of the browser: Home Assistant sets the route again.
+    panel.route = { prefix, path: '/calendar' };
+    expect(card.search).toBe(false);
+    panel.route = { prefix, path: '/calendar/search' };
+    panel.route = { prefix, path: '/today' };
+    expect(card.search).toBe(false);
+  });
+
+  it('closes with Esc or the way back to the entry before, or replaces a search opened by its address', () => {
+    const pushed = history(SEARCH_STATE);
+    const { panel, card } = page({ tabs: TWO, path: '/calendar/search' });
+    expect(card.search).toBe(true);
+    ask(card, 'close');
+    expect(pushed.back).toHaveBeenCalledTimes(1);
+    expect(pushed.replaceState).not.toHaveBeenCalled();
+    // Opened directly: nothing of ours before it, so it becomes the Calendar tab.
+    const direct = history(null);
+    ask(card, 'close');
+    expect(direct.back).not.toHaveBeenCalled();
+    expect(direct.replaceState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/calendar');
+    // The tab Calendar on the search closes it too.
+    panel.selectTab('calendar');
+    expect(direct.replaceState).toHaveBeenCalledTimes(2);
+  });
+
+  it('pushes the calendar for a result, so Back returns to the search', () => {
+    const stub = history(SEARCH_STATE);
+    const { panel, card } = page({ tabs: TWO, path: '/calendar/search' });
+    ask(card, 'result');
+    expect(stub.pushState).toHaveBeenLastCalledWith(null, '', '/cunning_plan/calendar');
+    panel.route = { prefix: '/cunning_plan', path: '/calendar' };
+    expect(card.search).toBe(false);
+    panel.route = { prefix: '/cunning_plan', path: '/calendar/search' };
+    expect(card.search).toBe(true);
+  });
+
+  it('gives nothing of it to a user switched off for the page', async () => {
+    history();
+    const callWS = vi.fn(async () => ({ calendars: {}, settings: { page: false, can_edit: false } }));
+    const { panel, card } = page({ tabs: TWO, path: '/calendar/search', hassExtra: { user: { is_admin: false }, callWS } });
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalled());
+    panel.route = { prefix: '/cunning_plan', path: '/calendar/search' };
+    // No calendar is built for them, so there is no search either.
+    expect(card.search).toBeFalsy();
+    expect(panel._card).toBeNull();
   });
 });
 
