@@ -26,25 +26,26 @@ TABLE = json.loads(
     (Path(__file__).parent / "foreign_count_cases.json").read_text(encoding="utf-8")
 )
 TZ = TABLE["time_zone"]
+NAMES = [case["name"] for case in TABLE["cases"]]
 ENTITY = "calendar.household"
 
 
 def _time(item: dict[str, Any], local: str, *, end: bool = False) -> str:
-    """What the card sends: a date (the day after for an all-day end) or the zone's offset."""
+    """What the card sends: a date (all-day ends the day after) or the offset."""
     if item["all_day"]:
         day = datetime.date.fromisoformat(local)
         return (day + datetime.timedelta(days=1) if end else day).isoformat()
-    return datetime.datetime.fromisoformat(local).replace(tzinfo=ZoneInfo(TZ)).isoformat()
+    zoned = datetime.datetime.fromisoformat(local).replace(tzinfo=ZoneInfo(TZ))
+    return zoned.isoformat()
 
 
 def _series_end(item: dict[str, Any]) -> str:
     """The end of the series' first event, as long as the edited one."""
     if item["all_day"]:
         return _time(item, item["series_start"], end=True)
-    length = datetime.datetime.fromisoformat(item["end"]) - datetime.datetime.fromisoformat(
-        item["start"]
-    )
-    first = datetime.datetime.fromisoformat(item["series_start"]) + length
+    parse = datetime.datetime.fromisoformat
+    length = parse(item["end"]) - parse(item["start"])
+    first = parse(item["series_start"]) + length
     return _time(item, first.isoformat(sep=" "))
 
 
@@ -89,7 +90,7 @@ def _day(value: datetime.date | datetime.datetime) -> str:
 async def _split(
     hass: HomeAssistant, client: Any, item: dict[str, Any], rrule: str
 ) -> list[str]:
-    """Create the stored series, change it from the edited one on; the days from there."""
+    """Create the stored series, split it at the edited one; the days from there."""
     await _send(
         client,
         {
@@ -130,7 +131,7 @@ async def _split(
     return [_day(e.start) for e in after if _day(e.start) >= first]
 
 
-@pytest.mark.parametrize("item", TABLE["cases"], ids=[c["name"] for c in TABLE["cases"]])
+@pytest.mark.parametrize("item", TABLE["cases"], ids=NAMES)
 async def test_sent_rule_gives_n_from_here(
     hass: HomeAssistant,
     household: MockConfigEntry,
@@ -143,7 +144,7 @@ async def test_sent_rule_gives_n_from_here(
     assert len(item["days"]) == item["change"]["count"]
 
 
-@pytest.mark.parametrize("item", TABLE["cases"], ids=[c["name"] for c in TABLE["cases"]])
+@pytest.mark.parametrize("item", TABLE["cases"], ids=NAMES)
 async def test_count_would_be_the_total(
     hass: HomeAssistant,
     household: MockConfigEntry,
@@ -162,7 +163,7 @@ async def test_untouched_rule_keeps_the_total(
     household: MockConfigEntry,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
-    """The stored rule sent as it was: the series keeps its total, earlier ones included."""
+    """The stored rule sent as it was: the total stays, earlier ones included."""
     item = TABLE["untouched"]
     client = await hass_ws_client(hass)
     from_here = await _split(hass, client, item, item["stored"])
