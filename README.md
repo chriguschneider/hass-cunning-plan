@@ -792,8 +792,11 @@ following ones the rule follows the new day. A repetition newly chosen as
 monthly or yearly on a later occurrence, or a new number of times, applies to
 "This and future ones" only. For a series that ends after n times the scope
 question says how the number is read: unchanged, the total stays, earlier
-ones included; another number counts from this event on (a foreign calendar
-decides itself). In the quick form of a new event the Repeat list has all
+ones included; another number counts from this event on. In a calendar that
+is not ours the total stays only while the repetition is untouched; once
+anything of it changes, the n times count from this event on, and the card
+sends the day of the n-th one as the last day, because such a calendar may
+read a number as the total of the whole series. In the quick form of a new event the Repeat list has all
 five entries with the defaults; every n, the monthly kind and the end are
 under "More".
 

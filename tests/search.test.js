@@ -301,6 +301,12 @@ describe('results', () => {
       expect(rows.map((row) => row.attributes['data-index'])).toEqual(['0', '1']);
       expect(byClass([rows[0]], 'time')[0].textContent).toContain(date);
       expect(byClass([rows[0]], 'repeats')[0].textContent).toBe(repeats);
+      // The dot stays with the time (a no-break space); only the gap after it may break (#237).
+      const time = byClass([rows[0]], 'time')[0];
+      expect(time.className).toBe('time with-repeats');
+      expect(time.children.map((n) => n.className)).toEqual(['time-text', 'gap', 'repeats']);
+      expect(time.children[0].textContent).toMatch(/\d\u00a0·$/);
+      expect(time.children[1].textContent).toBe(' ');
       expect(rows[0].attributes['aria-label']).toContain(repeats);
       expect(byClass([rows[1]], 'repeats')).toHaveLength(0);
       expect(byClass(nodes, 'day-title').map((n) => n.textContent)).toEqual([past]);
