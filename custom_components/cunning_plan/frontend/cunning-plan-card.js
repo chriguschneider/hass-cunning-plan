@@ -8178,7 +8178,6 @@ export class CunningPlanCard extends Base {
     this._searchButton = iconButton('mdi:magnify', () => this._askSearch());
     this._searchButton.className = 'search-button';
     this._viewRow = el(document, 'div', 'view-row');
-    this._viewRow.append(this._viewButtons, this._searchButton);
     return toolbar;
   }
 
@@ -8219,7 +8218,7 @@ export class CunningPlanCard extends Base {
     const key = `${parts.join()}|${page}`;
     if (this._toolbarParts !== key) {
       this._toolbarParts = key;
-      if (page) this._viewRow.append(this._viewButtons, this._searchButton);
+      if (page) this._viewRow.replaceChildren(this._viewButtons, this._searchButton);
       const groups = { period: this._periodTitle, nav: this._nav, views: page ? this._viewRow : this._viewButtons };
       this._toolbar.replaceChildren(...parts.map((part) => groups[part]));
     }
@@ -8848,6 +8847,21 @@ export class CunningPlanCard extends Base {
     );
   }
 
+  /** Escape closes the new or opened event, else the search, unless a dialog is open above it. */
+  _keydown(ev) {
+    if (ev.key !== 'Escape' || this._edit) return;
+    if (this._quick) {
+      ev.preventDefault();
+      this._closeQuick();
+    } else if (this._opened) {
+      ev.preventDefault();
+      this._closeDetails();
+    } else if (this.search) {
+      ev.preventDefault();
+      this._tellSearch('close');
+    }
+  }
+
   /** Redraw the view; an event or day that had the keyboard focus keeps it. */
   _replaceView(nodes) {
     const focused = this._root.activeElement;
@@ -8960,19 +8974,7 @@ export class CunningPlanCard extends Base {
       this._fab.addEventListener('click', () => this._openQuick());
       this._fabBox.appendChild(this._fab);
       this._root.append(style, this._card, this._sheetHost, this._fabBox);
-      this._root.addEventListener('keydown', (ev) => {
-        // Escape closes the new or opened event, unless a dialog is open above it.
-        if (ev.key === 'Escape' && this._quick && !this._edit) {
-          ev.preventDefault();
-          this._closeQuick();
-        } else if (ev.key === 'Escape' && this._opened && !this._edit) {
-          ev.preventDefault();
-          this._closeDetails();
-        } else if (ev.key === 'Escape' && this.search && !this._edit) {
-          ev.preventDefault();
-          this._tellSearch('close');
-        }
-      });
+      this._root.addEventListener('keydown', (ev) => this._keydown(ev));
     }
     // On the host, so the sheet (outside ha-card) is styled too.
     this.classList?.toggle('look-bubble', this._config.look === 'bubble');
