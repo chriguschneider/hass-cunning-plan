@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.calendar import DATA_COMPONENT as CALENDAR_COMPONENT
+from homeassistant.components.calendar import CalendarEvent
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -54,6 +56,12 @@ _LOGGER = logging.getLogger(__name__)
 FOLLOW_AHEAD = timedelta(days=60)
 REFRESH_INTERVAL = timedelta(minutes=15)
 MISSING_AFTER = timedelta(minutes=15)
+# Before an event counts as gone it is looked for once more in this wider
+# window: it may have been moved far. One already gone is looked for there at
+# most once a day, so it comes back when it is found (ADR-0008, #235).
+LOOK_BEHIND = timedelta(days=365)
+LOOK_AHEAD = timedelta(days=730)
+LOOK_AGAIN_AFTER = timedelta(days=1)
 # Leftover occurrences pair with the nearest start at most this far apart.
 PAIR_LIMIT = timedelta(days=3)
 # The 15-minute timer may fire a moment before 15 minutes have passed since
@@ -161,7 +169,11 @@ def pair(
 def _pair_series(
     ours: Sequence[Linked], foreign: Sequence[ForeignEvent], tz: tzinfo
 ) -> dict[OccurrenceKey, ForeignEvent]:
-    """Same local day first, then the nearest start within ``PAIR_LIMIT``."""
+    """Same local day first, then the nearest start within ``PAIR_LIMIT``.
+
+    Candidates are only built within a day or ``PAIR_LIMIT``, so a series
+    read over years does not pair every occurrence with every other.
+    """
     result: dict[OccurrenceKey, ForeignEvent] = {}
     used: set[int] = set()
 
@@ -175,23 +187,29 @@ def _pair_series(
     starts = [_instant(o.start, tz) for o in ours]
     foreign_starts = [_instant(f.start, tz) for f in foreign]
 
-    def candidates(fits: Callable[[int, int], bool]):
-        return [
+    by_day: dict[date, list[int]] = {}
+    for j, start in enumerate(foreign_starts):
+        by_day.setdefault(start.astimezone(tz).date(), []).append(j)
+    assign(
+        [
             (abs(starts[i] - foreign_starts[j]), starts[i], i, j)
             for i in range(len(ours))
-            for j in range(len(foreign))
-            if ours[i].key not in result and j not in used and fits(i, j)
+            for j in by_day.get(starts[i].astimezone(tz).date(), ())
         ]
-
-    assign(
-        candidates(
-            lambda i, j: (
-                starts[i].astimezone(tz).date()
-                == foreign_starts[j].astimezone(tz).date()
-            )
-        )
     )
-    assign(candidates(lambda i, j: abs(starts[i] - foreign_starts[j]) <= PAIR_LIMIT))
+
+    left = sorted((foreign_starts[j], j) for j in range(len(foreign)) if j not in used)
+    left_starts = [start for start, _ in left]
+    nearby: list[tuple[timedelta, datetime, int, int]] = []
+    for i in range(len(ours)):
+        if ours[i].key in result:
+            continue
+        low = bisect_left(left_starts, starts[i] - PAIR_LIMIT)
+        high = bisect_right(left_starts, starts[i] + PAIR_LIMIT)
+        nearby.extend(
+            (abs(starts[i] - start), starts[i], i, j) for start, j in left[low:high]
+        )
+    assign(nearby)
     return result
 
 
@@ -202,6 +220,7 @@ def plan(
     missing_since: Mapping[OccurrenceKey, datetime],
     now: datetime,
     tz: tzinfo,
+    others: Sequence[Linked] = (),
 ) -> tuple[list[Follow], dict[OccurrenceKey, datetime]]:
     """What changes after one successful read of the foreign calendar.
 
@@ -210,8 +229,12 @@ def plan(
     one skipped that way is ``planned`` again once it is back. Returns the
     changes and, for the next read, since when each planned occurrence has
     been missing.
+
+    ``others`` take part in the pairing and never change: read over a wide
+    window, they keep their own partners, so a neighbour of the series is
+    not taken for one that is gone.
     """
-    pairs = pair(ours, foreign, tz)
+    pairs = pair([*ours, *others], foreign, tz)
     changes: list[Follow] = []
     still_missing: dict[OccurrenceKey, datetime] = {}
     for occurrence in ours:
@@ -275,6 +298,42 @@ def _instant(value: datetime | date, tz: tzinfo) -> datetime:
     return datetime.combine(value, time.min, tzinfo=tz)
 
 
+def looks_missing(
+    ours: Sequence[Linked],
+    foreign: Sequence[ForeignEvent],
+    tz: tzinfo,
+    *,
+    gone_too: bool,
+) -> bool:
+    """Whether the wide window must be read before ``plan`` runs.
+
+    A ``planned`` occurrence without a partner would count as gone; with
+    ``gone_too`` any occurrence skipped as gone is looked for as well.
+    """
+    if gone_too and any(_gone(o) for o in ours):
+        return True
+    pairs = pair(ours, foreign, tz)
+    return any(o.progress == PROGRESS_PLANNED and o.key not in pairs for o in ours)
+
+
+def _gone(occurrence: Linked) -> bool:
+    return occurrence.progress == PROGRESS_SKIPPED and occurrence.missing
+
+
+def _foreign_events(events: Iterable[CalendarEvent]) -> list[ForeignEvent]:
+    return [
+        ForeignEvent(
+            uid=event.uid,
+            recurrence_id=event.recurrence_id,
+            start=event.start,
+            end=event.end,
+            location=event.location,
+        )
+        for event in events
+        if event.uid
+    ]
+
+
 def removed_reason(calendar_name: str) -> str:
     """The ``reason`` of an occurrence skipped because it is gone."""
     return f"Removed in {calendar_name}"
@@ -297,6 +356,8 @@ class Follower:
         # (our entity id, foreign entity id) -> occurrence -> missing since.
         self._missing: dict[tuple[str, str], dict[OccurrenceKey, datetime]] = {}
         self._unreadable: set[str] = set()
+        # Foreign entity id -> when the gone ones were last looked for.
+        self._looked_again: dict[str, datetime] = {}
         self._started = False
         self._lock = asyncio.Lock()
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -397,6 +458,8 @@ class Follower:
         for key in [k for k in self._missing if k[1] not in links]:
             del self._missing[key]
         self._unreadable &= set(links)
+        for entity_id in [e for e in self._looked_again if e not in links]:
+            del self._looked_again[entity_id]
         return new
 
     async def async_refresh(self, entity_id: str) -> None:
@@ -430,19 +493,31 @@ class Follower:
             if entity_id in self._unreadable:
                 self._unreadable.discard(entity_id)
                 _LOGGER.info("Linked calendar %s can be read again", entity_id)
-            foreign = [
-                ForeignEvent(
-                    uid=event.uid,
-                    recurrence_id=event.recurrence_id,
-                    start=event.start,
-                    end=event.end,
-                    location=event.location,
-                )
-                for event in events
-                if event.uid
-            ]
+            foreign = _foreign_events(events)
+            last = self._looked_again.get(entity_id)
+            look_again = last is None or now - last >= LOOK_AGAIN_AFTER - _TIMER_SLACK
+            wide_read: list[list[ForeignEvent] | None] = []
+
+            async def read_wide() -> list[ForeignEvent] | None:
+                """The wide window, read at most once per run; None if it fails."""
+                if not wide_read:
+                    try:
+                        wide = await foreign_entity.async_get_events(
+                            self._hass, now - LOOK_BEHIND, now + LOOK_AHEAD
+                        )
+                    except HomeAssistantError as err:
+                        self._outage(entity_id, str(err) or type(err).__name__)
+                        wide_read.append(None)
+                    else:
+                        wide_read.append(_foreign_events(wide))
+                return wide_read[0]
+
             for entity in list(self._entities()):
-                await self._async_follow(entity, entity_id, state.name, foreign, now)
+                await self._async_follow(
+                    entity, entity_id, state.name, foreign, now, read_wide, look_again
+                )
+            if look_again and None not in wide_read:
+                self._looked_again[entity_id] = now
 
     async def _async_follow(
         self,
@@ -451,27 +526,63 @@ class Follower:
         foreign_name: str,
         foreign: list[ForeignEvent],
         now: datetime,
+        read_wide: Callable[[], Awaitable[list[ForeignEvent] | None]],
+        look_again: bool,
     ) -> None:
         key = (entity.entity_id, foreign_id)
         missing_since = dict(self._missing.get(key, {}))
         tz = dt_util.get_default_time_zone()
-
-        def compute(
-            ours: Sequence[Linked],
-        ) -> tuple[list[Follow], dict[OccurrenceKey, datetime]]:
-            return plan(ours, foreign, missing_since=missing_since, now=now, tz=tz)
-
         end = now + FOLLOW_AHEAD
-        ours = await entity.async_linked(foreign_id, now, end)
+        wide = (now - LOOK_BEHIND, now + LOOK_AHEAD)
+
+        # Once a day the gone ones anywhere in the wide window take part.
+        ours, others = await entity.async_linked(
+            foreign_id, now, end, wide=wide if look_again else None, gone=look_again
+        )
         if not ours:
             self._missing.pop(key, None)
             return
-        changes, still_missing = compute(ours)
+        window: tuple[datetime, datetime] | None = None
+        theirs = foreign
+        if looks_missing(ours, foreign, tz, gone_too=look_again):
+            found = await read_wide()
+            if found is None:
+                return  # cannot look further: nothing counts as gone this time
+            window, theirs = wide, found
+            if not look_again:
+                ours, others = await entity.async_linked(
+                    foreign_id, now, end, wide=window, gone=False
+                )
+        else:
+            others = []
+
+        def compute(
+            ours: Sequence[Linked], others: Sequence[Linked]
+        ) -> tuple[list[Follow], dict[OccurrenceKey, datetime]]:
+            return plan(
+                ours,
+                theirs,
+                missing_since=missing_since,
+                now=now,
+                tz=tz,
+                others=others,
+            )
+
+        gone = look_again and window is not None
+        changes, still_missing = await self._hass.async_add_executor_job(
+            compute, ours, others
+        )
         if changes:
             # Computed again with the calendar locked, so a change made in
             # between is not overwritten.
             still_missing = await entity.async_follow(
-                foreign_id, now, end, compute, removed_reason(foreign_name)
+                foreign_id,
+                now,
+                end,
+                compute,
+                removed_reason(foreign_name),
+                wide=window,
+                gone=gone,
             )
         self._missing[key] = still_missing
 
