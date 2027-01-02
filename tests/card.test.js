@@ -2305,8 +2305,6 @@ describe('data sent', () => {
     expect(countNote(other, fewer, EDIT)).toBe('The 4 times count from this event on.');
     expect(countNote(other, fewer, de)).toBe('Die 4 Mal zählen ab diesem Termin.');
     expect(scopeChoices(monthly, other)).toEqual(['future']);
-    // A foreign calendar decides itself.
-    expect(countNote(kept, { ...initial, interval: 2 }, EDIT, { foreign: true })).toBe('The 10 times count from this event on.');
     // No count, no line.
     const endless = { ...initial, ends: 'never' };
     expect(countNote(updateChanges(initial, endless, monthly, EDIT), endless, EDIT)).toBe('');
@@ -7172,10 +7170,11 @@ describe('foreign calendars: change (#129)', () => {
       const later = { ...form, end: '2027-01-12 17:00:00' };
       expect(foreignUpdateEvent(later, event, ctx, 'future').rrule).toBe(stored);
       const every2 = { ...form, interval: 2 };
-      expect(foreignUpdateEvent(every2, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;INTERVAL=2;COUNT=5');
+      // A new repetition ends on the day of the 5th from here (issue #237): 12 September.
+      expect(foreignUpdateEvent(every2, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;INTERVAL=2;UNTIL=20270912T215959Z');
       const change = foreignChanges(form, every2, event, ctx);
       expect(foreignScopeChoices(event, change)).toEqual(['future']);
-      expect(countNote(change, every2, ctx, { foreign: true })).toBe('The 5 times count from this event on.');
+      expect(countNote(change, every2, ctx)).toBe('The 5 times count from this event on.');
       // A new start day takes the rule along: the second Wednesday.
       const nth = foreignSeries('FREQ=MONTHLY;BYDAY=2TU');
       const nthForm = foreignFormFromEvent(nth, ctx);
