@@ -1,5 +1,7 @@
 // Setup step by step and the first page (issue #199) in Node: no browser.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { textColorOn } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { contrastWithWhite } from '../custom_components/cunning_plan/frontend/cunning-plan-symbols.js';
 import { CunningPlanSettings, SETTINGS_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-settings.js';
 import {
   PERSON_COLORS,
@@ -186,6 +188,11 @@ describe('helpers', () => {
       ['Library', false],
       ['Meal', false],
     ]);
+    // Every preset gets a white symbol by the rule for chosen colors (#238).
+    for (const preset of PRESETS) {
+      expect(textColorOn(preset.color), preset.key).toBe('#ffffff');
+      expect(contrastWithWhite(preset.color), preset.key).toBeGreaterThanOrEqual(3);
+    }
     expect(PRESETS.map((preset) => preset.icon)).toEqual(['mdi:school', 'mdi:weather-night', 'mdi:piano', 'mdi:soccer', 'mdi:swim', 'mdi:bookshelf', 'mdi:silverware-fork-knife']);
     const some = presetRows(config({ types: { school: { key: 'school', name: 'School' } } }), 'en', newStepsState());
     expect(some.map((row) => [row.name, row.on, row.locked])).toEqual([
@@ -212,7 +219,7 @@ describe('helpers', () => {
       ],
     });
     const plain = presetRows(config(), 'de', { ...newStepsState(), types: { library: true, school: false, sleep: false, piano: false, football: false } });
-    expect(createTypesMessage(plain, 'de').types).toEqual([{ name: 'Bibliothek', icon: 'mdi:bookshelf', color: '#b26a00' }]);
+    expect(createTypesMessage(plain, 'de').types).toEqual([{ name: 'Bibliothek', icon: 'mdi:bookshelf', color: '#a15f00' }]);
   });
 
   it('sends only the settings of the page that changed', () => {

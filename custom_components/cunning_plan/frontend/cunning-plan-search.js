@@ -322,6 +322,7 @@ export const SEARCH_STYLES = `
     border: 1px solid var(--divider-color); border-radius: 22px; }
   .search-back:focus-visible, .search-input:focus-visible, .search-more:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .search-input:focus-visible { border-color: transparent; }
   .search-results { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;
     container-type: inline-size; padding-bottom: var(--cunning-plan-fab-space, 0px); }
   .search-more { display: block; min-height: 44px; margin: 4px 0; padding: 0 12px; border: none; background: none;

@@ -1163,6 +1163,7 @@ export const TITLE_MIN_CHARS = 4;
 // A block too narrow for TITLE_MIN_CHARS beside its icon shows the type's
 // symbol instead (issue #136): this big, with the first picture below it.
 export const BLOCK_SYMBOL_PX = 18;
+export const BLOCK_SYMBOL_MIN_PX = 12;
 const AXIS_PX = 32;
 // Room a classic scroll bar may take; an overlay scroll bar takes none.
 const SCROLLBAR_PX = 12;
@@ -1221,6 +1222,16 @@ export function fitPictures(free, count, size = PICTURE_PX) {
   return { pictures: slots - 1, more: count - slots + 1 };
 }
 
+/**
+ * The symbol of a block too narrow for a title, as big as the column asks
+ * for (`inner` px) up to BLOCK_SYMBOL_PX; below BLOCK_SYMBOL_MIN_PX it is left
+ * out (0), never cut off at the sides.
+ */
+export function symbolSize(inner) {
+  const size = Math.min(BLOCK_SYMBOL_PX, Math.floor(inner));
+  return size >= BLOCK_SYMBOL_MIN_PX ? size : 0;
+}
+
 const titleMinPx = (title) => Math.min(textPx(title), TITLE_MIN_CHARS * BLOCK_CHAR_PX);
 
 /**
@@ -1250,16 +1261,20 @@ export function blockContent({ height, width = null, title = '', start = '', end
   // Too narrow for a few letters of the title: the type's symbol alone, and
   // one picture below it as far as the height and width allow.
   if (symbol && lines >= 1 && inner < BLOCK_ICON_PX + titleMinPx(title)) {
-    const room = height - BLOCK_EDGE_PX - BLOCK_SYMBOL_PX >= PICTURE_PX && inner >= PICTURE_PX;
+    const symbolPx = symbolSize(inner);
+    // The pictures stand below each other (they overlap like the stack of a
+    // row); when they do not all fit in the height, the first and "+n".
+    const fit = inner >= PICTURE_PX ? fitPictures(height - BLOCK_EDGE_PX - symbolPx, people) : { pictures: 0, more: 0 };
     return {
       lines,
       titleLines: 1,
       time: null,
       inline: false,
-      pictures: room ? Math.min(1, people) : 0,
-      more: 0,
+      pictures: fit.pictures,
+      more: fit.more,
       sharePictures: false,
       symbol: true,
+      symbolPx,
     };
   }
   const range = `${start} – ${end}`;
@@ -2106,13 +2121,20 @@ export function renderGridBlock(doc, view, content, times) {
   if (content.symbol) {
     // Only the symbol and a picture; the label still names title, time and people.
     node.setAttribute('data-symbol', '');
-    const symbol = el(doc, 'ha-icon', 'block-icon block-symbol');
-    symbol.setAttribute('icon', view.icon);
-    node.appendChild(symbol);
+    if (content.symbolPx) {
+      const symbol = el(doc, 'ha-icon', 'block-icon block-symbol');
+      symbol.setAttribute('icon', view.icon);
+      if (content.symbolPx < BLOCK_SYMBOL_PX) symbol.style.setProperty?.('--mdc-icon-size', `${content.symbolPx}px`);
+      if (content.symbolPx < BLOCK_SYMBOL_PX) {
+        symbol.style.width = `${content.symbolPx}px`;
+        symbol.style.height = `${content.symbolPx}px`;
+      }
+      node.appendChild(symbol);
+    }
     const first = (view.people ?? []).slice(0, content.pictures);
-    if (first.length) {
+    if (first.length || content.more) {
       node.setAttribute('data-people', '');
-      node.appendChild(renderPeople(doc, first, 0));
+      node.appendChild(renderPeople(doc, first, content.more));
     }
     return node;
   }
@@ -6656,6 +6678,7 @@ export const STYLES = `
   .planned-time { color: var(--warning-color, #ff9800); }
   .detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .detail::before { content: '· '; }
+  .sub > .detail { margin-inline-start: -4px; } /* the gap and the space were two spaces */
   .state { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em;
     color: var(--secondary-text-color); }
   .state-icon { --mdc-icon-size: 16px; }
@@ -6674,6 +6697,7 @@ export const STYLES = `
     .event .sub { flex-wrap: wrap; }
     .event .detail { flex-basis: 100%; }
     .event .detail::before { content: none; }
+    .event .sub > .detail { margin-inline-start: 0; }
     .state-text { display: none; }
   }
   .empty, .message { color: var(--secondary-text-color); padding: 8px 0; }
@@ -6729,7 +6753,9 @@ export const STYLES = `
   .layout .toolbar button.search-button, .toolbar button.search-button { flex: none; width: ${SEARCH_BUTTON_PX}px;
     min-width: ${SEARCH_BUTTON_PX}px; height: ${SEARCH_BUTTON_PX}px; padding: 0; border-radius: ${SEARCH_BUTTON_PX / 2}px;
     --mdc-icon-size: 24px; }
-  /* The floating + (issue #97): a zero-height sticky wrapper, the button
+  /* Wide, the view symbols are 22 px svgs; a 24 px glyph looks larger (the tap area stays 44 px). */
+  .layout.wide .toolbar button.search-button { --mdc-icon-size: 20px; }
+  /* The floating +(issue #97): a zero-height sticky wrapper, the button
      catches the pointer; the card leaves room at its end. */
   :host(.has-fab) ha-card { margin-bottom: 80px; }
   .fab-box { position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); height: 0;
@@ -6840,7 +6866,9 @@ export const STYLES = `
   /* Must outweigh the scroll grid's block rule above to centre the symbol. */
   .grid.scroll .block[data-symbol]:not([data-compact]) { align-items: center; padding: 0; overflow: hidden; }
   .block-symbol { --mdc-icon-size: ${BLOCK_SYMBOL_PX}px; height: ${BLOCK_SYMBOL_PX}px; width: ${BLOCK_SYMBOL_PX}px; flex: none; }
-  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center; }
+  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center;
+    flex-direction: column; align-items: center; }
+  .grid.scroll .block[data-symbol] .avatar + .avatar { margin-left: 0; margin-top: ${PICTURE_STEP_PX - PICTURE_PX}px; }
   .block-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
   .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

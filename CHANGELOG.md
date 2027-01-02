@@ -17,6 +17,7 @@ release notes.
 
 ### Fixed
 
+- Looks: in a narrow week column the symbol is as small as the column asks for (at least 12 px) and is left out below that, never cut; events of several people show their pictures below each other, else the first and "+n"; the magnifier is as large as the view symbols on a wide screen; one space before "· place" in a result's line and one outline around the focused search field; the symbols of Library and Meal in Setup, step "Event types", are white like the others (their colors are a little darker). Frontend only (browser reload).
 - A save or delete cut off by a lost connection (for example while Home Assistant restarts) now says "No connection to Home Assistant. Check whether it was saved." instead of "Connection lost"; it is not sent again. The hint of **New type** in the card names Setup on the calendar page. Frontend only (browser reload).
 
 ### Added

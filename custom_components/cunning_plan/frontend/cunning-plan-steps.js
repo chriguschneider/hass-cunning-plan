@@ -41,8 +41,8 @@ export const PRESETS = Object.freeze([
   { key: 'piano', icon: 'mdi:piano', color: '#c2185b', on: true, daily: false, presence: 'away', fields: ['teacher'] },
   { key: 'football', icon: 'mdi:soccer', color: '#2e7d32', on: true, daily: false, presence: 'away', fields: [] },
   { key: 'swimming', icon: 'mdi:swim', color: '#00796b', on: false, daily: false, presence: 'away', fields: [] },
-  { key: 'library', icon: 'mdi:bookshelf', color: '#b26a00', on: false, daily: false, presence: null, fields: [] },
-  { key: 'meal', icon: 'mdi:silverware-fork-knife', color: '#d84315', on: false, daily: false, presence: null, fields: [] },
+  { key: 'library', icon: 'mdi:bookshelf', color: '#a15f00', on: false, daily: false, presence: null, fields: [] },
+  { key: 'meal', icon: 'mdi:silverware-fork-knife', color: '#cb3d10', on: false, daily: false, presence: null, fields: [] },
 ]);
 
 export const STEPS_TEXTS = {
