@@ -259,3 +259,24 @@ so that they always have a calendar. Decided by: owner's maintainer (#205).
   you.", and a button to `/calendar`.
 - Nothing of Home Assistant is patched for this, and `calendar` is never
   written into anybody's hidden pages. Cards on dashboards do not change.
+
+## Amendment 2027-01-02: the page deletes types and our own calendars (#218)
+
+Decided by: the owner (2027-01-02). This replaces "Deleting them stays on the
+integration page" in *Consequences*.
+
+- **The page deletes** event types and Cunning Plan's own calendars, for
+  administrators only, whatever `settings_access` says, after a question. The
+  server has two commands, `cunning_plan/type/delete` and
+  `cunning_plan/calendar/delete`. Without `confirm: true` they change nothing
+  and answer with what the deletion touches (the dry run is locked too); with
+  it they delete and the entry reloads once.
+- **Events are never touched** (ADR-0002). A deleted type stays in the
+  events' metadata; the key leaves every calendar's allowed types and
+  default type, except that the only allowed type of a calendar stays, so an
+  empty list does not widen the calendar.
+- **The `.ics` file of a deleted calendar stays** in `.storage` (ADR-0002: a
+  wrong click must not erase history); it goes when the integration is
+  removed. A new calendar does not pick it up again.
+- **Foreign calendars** are never deleted, only hidden. Deleting on the
+  integration page works as before.

@@ -320,6 +320,27 @@ class CunningPlanEntity(CalendarEntity):
         """Icon chosen for the calendar, if any (the entity's own icon is unset)."""
         return self._icon
 
+    async def async_count_events(self, event_type: str | None = None) -> int | None:
+        """Count distinct uids (a series counts once), off the event loop.
+
+        With ``event_type`` only events of that type; ``None`` if the file
+        could not be read.
+        """
+        if (calendar := self._store.calendar) is None:
+            return None
+
+        def count() -> int:
+            uids: set[str] = set()
+            for event in calendar.events:
+                if event_type is not None:
+                    metadata = read_metadata(event.extras)
+                    if metadata is None or metadata.event_type != event_type:
+                        continue
+                uids.add(event.uid)
+            return len(uids)
+
+        return await self.hass.async_add_executor_job(count)
+
     def stored_metadata(self, uid: str, recurrence_id: str | None) -> Metadata | None:
         """Return the metadata an edit of uid/recurrence_id starts from.
 
