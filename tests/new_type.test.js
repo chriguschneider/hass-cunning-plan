@@ -10,6 +10,8 @@ import {
   quickChange,
   quickModel,
   renderQuick,
+  errorText,
+  sendRetrying,
   typeSaveMessage,
   waitForType,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
@@ -187,5 +189,72 @@ describe('new type from the quick view', () => {
     const quick = { ...newQuick([ALEX, SAM], ctx, start), chosen: [ALEX, SAM] };
     expect(calendarsWithout(quick, 'mowing', ctx)).toEqual(['Sam']);
     expect(calendarsWithout(quick, 'sleep', ctx)).toEqual([]);
+  });
+});
+
+describe('sendRetrying (#222)', () => {
+  const NOT_LOADED = { code: 'not_found', message: 'Cunning Plan is not loaded' };
+  const fast = { sleep: async () => {}, interval: 1 };
+
+  function channel({ refusals = 1, error = NOT_LOADED, configAfter = 0 } = {}) {
+    const sent = [];
+    let asked = 0;
+    const send = async (msg) => {
+      sent.push(msg);
+      if (msg.type === 'cunning_plan/config') {
+        asked += 1;
+        if (asked <= configAfter) throw error;
+        return { settings: {} };
+      }
+      if (refusals > 0) {
+        refusals -= 1;
+        throw error;
+      }
+      return { ok: true };
+    };
+    return { send, sent };
+  }
+
+  it('waits for the config and sends the same message once more', async () => {
+    const ch = channel({ configAfter: 2 });
+    const message = { type: 'cunning_plan/type/save', name: 'Sport' };
+    await expect(sendRetrying(ch.send, message, fast)).resolves.toEqual({ ok: true });
+    expect(ch.sent.filter((m) => m === message)).toHaveLength(2);
+  });
+
+  it('gives up after a second refusal, and when the config does not come back', async () => {
+    const message = { type: 'cunning_plan/type/save' };
+    const twice = channel({ refusals: 9 });
+    await expect(sendRetrying(twice.send, message, fast)).rejects.toBe(NOT_LOADED);
+    expect(twice.sent.filter((m) => m === message)).toHaveLength(2);
+    let clock = 0;
+    const never = channel({ refusals: 9, configAfter: 99 });
+    await expect(
+      sendRetrying(never.send, message, {
+        sleep: async () => {
+          clock += 1000;
+        },
+        now: () => clock,
+      }),
+    ).rejects.toBe(NOT_LOADED);
+    expect(never.sent.filter((m) => m === message)).toHaveLength(1);
+  });
+
+  it('does not retry other refusals', async () => {
+    for (const error of [
+      { code: 'unauthorized', message: 'no' },
+      { code: 'unknown_type', message: 'No such type' },
+      { code: 'unknown_calendar', message: 'No such calendar' },
+      { code: 'not_found', message: 'No such thing' },
+    ]) {
+      const ch = channel({ error, refusals: 9 });
+      await expect(sendRetrying(ch.send, { type: 'x' }, fast)).rejects.toBe(error);
+      expect(ch.sent).toHaveLength(1);
+    }
+  });
+
+  it('words the refusal in en and de', () => {
+    expect(errorText(NOT_LOADED, 'en')).toBe('Cunning Plan is still loading. Try again in a moment.');
+    expect(errorText(NOT_LOADED, 'de')).toBe('Cunning Plan lädt noch. Versuch es gleich noch einmal.');
   });
 });
