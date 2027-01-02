@@ -1090,6 +1090,7 @@ export class CunningPlanSettings extends Base {
   connectedCallback() {
     if (!this._root) {
       this._root = this.attachShadow({ mode: 'open' });
+      this._root.addEventListener?.('keydown', lib.keepListKey);
       const style = document.createElement('style');
       style.textContent = DESIGN + SYMBOL_STYLES + SETTINGS_STYLE + TYPES_STYLE + CALENDARS_STYLE + LINKS_STYLE + STEPS_STYLE;
       this._content = document.createElement('div');
