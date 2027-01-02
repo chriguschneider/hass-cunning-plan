@@ -328,5 +328,5 @@ export const SEARCH_STYLES = `
   .search-more { display: block; min-height: 44px; margin: 4px 0; padding: 0 12px; border: none; background: none;
     font: inherit; font-weight: 500; color: var(--primary-color); cursor: pointer; }
   .sub > .time.with-repeats { flex: 0 1 auto; min-width: 0; white-space: normal; }
-  .time-text, .repeats { white-space: nowrap; }
+  .repeats { white-space: nowrap; }
 `;

@@ -11,7 +11,7 @@
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const symbols = await import(besideUrl(import.meta.url, 'cunning-plan-symbols.js'));
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
-const { errorText } = lib;
+const { refusedText } = lib;
 const { renderSymbolPicker, renderColorPicker } = symbols;
 const { el, icon, iconButton, textButton, problem, choiceGroup, textField, ring, calendarPictures, box, leadRow, settingRow, switchButton } = editorLib;
 export { ring };
@@ -417,7 +417,7 @@ export function calendarServerErrors(error, lang) {
   if (code === 'unknown_person') return { person: calendarText(lang, 'unknown_person') };
   if (code === 'unknown_type') return { types: calendarText(lang, 'unknown_type') };
   if (code === 'default_type_not_allowed') return { types: calendarText(lang, 'default_type_not_allowed') };
-  return { general: calendarText(lang, 'refused', { message: errorText(error, lang) }) };
+  return { general: refusedText(error, lang, (message) => calendarText(lang, 'refused', { message })) };
 }
 
 
