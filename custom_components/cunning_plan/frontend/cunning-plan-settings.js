@@ -8,7 +8,7 @@
 // address as the page loads it (`?v=`), so the browser runs the module it has.
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
 const { DESIGN } = await import(besideUrl(import.meta.url, 'cunning-plan-design.js'));
-const { displayContext, errorText, sendRetrying, serviceMessage, textColorOn } = lib;
+const { displayContext, refusedText, sendRetrying, serviceMessage, textColorOn } = lib;
 
 // A page command that is sent once more when the integration was reloading.
 const command = (hass, message) => sendRetrying((msg) => hass.callWS(msg), message);
@@ -1130,7 +1130,7 @@ export class CunningPlanSettings extends Base {
       this._note(key, settingsText(lang, 'denied'), true);
       this.onDenied?.();
     } else {
-      this._note(key, settingsText(lang, 'refused', { message: errorText(error, lang) }), true);
+      this._note(key, refusedText(error, lang, (message) => settingsText(lang, 'refused', { message })), true);
     }
   }
 
@@ -1585,7 +1585,7 @@ export class CunningPlanSettings extends Base {
   _stepFailed(error) {
     const state = this._stepsState;
     state.busy = false;
-    state.note = { text: refusalText(error, this._lang(), errorText), problem: true };
+    state.note = { text: refusalText(error, this._lang(), refusedText), problem: true };
     if (isDenied(error)) this.onDenied?.();
     this._render();
   }
@@ -1939,7 +1939,7 @@ export class CunningPlanSettings extends Base {
       return;
     }
     const denied = isDenied(error);
-    this._deleteNote(kind, { at: 'delete', path, problem: true, text: denied ? text('denied') : text('delete_failed', { message: errorText(error, lang) }) });
+    this._deleteNote(kind, { at: 'delete', path, problem: true, text: denied ? text('denied') : refusedText(error, lang, (message) => text('delete_failed', { message })) });
     if (denied) this.onDenied?.();
     this._render();
   }

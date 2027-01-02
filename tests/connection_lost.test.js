@@ -1,7 +1,7 @@
 // A lost connection, the first page's "Do it myself" and the pictures of
 // "Who sees the page" (issue #231).
 import { describe, expect, it, vi } from 'vitest';
-import { TEXTS, errorText, sendRetrying } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { TEXTS, errorText, refusedText, sendRetrying } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 import { sendCommand, viewerRows, renderViewers } from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 
 const EN = 'No connection to Home Assistant. Check whether it was saved.';
@@ -15,6 +15,12 @@ describe('a lost connection (#231)', () => {
     }
     expect(errorText(new Error('Something else'), 'en')).toBe('Something else');
     expect(errorText(4, 'en')).not.toBe(EN);
+  });
+
+  it('does not claim that nothing was saved', () => {
+    const wrap = (message) => `Not saved: ${message}`;
+    expect(refusedText(3, 'en', wrap)).toBe(EN);
+    expect(refusedText(new Error('Something else'), 'en', wrap)).toBe('Not saved: Something else');
   });
 
   it('is never sent again, by any command', async () => {

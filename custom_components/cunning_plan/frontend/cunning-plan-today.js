@@ -1055,7 +1055,7 @@ export const TODAY_STYLE = `
   /* The picture column is as wide as its pictures; the title and the time start at one edge. */
   .need .open { text-align: start; }
   .need .open > .people { flex: none; }
-  .need .open .text { align-items: flex-start; flex: 1 1 auto; }
+  .need .open .text { align-items: stretch; flex: 1 1 auto; min-width: 0; }
   .tomorrow .time { min-width: calc(var(--time-ch, 5) * 1ch); }
   .needs .more { width: 100%; min-height: var(--tap); margin-top: var(--s2); }
   .needs-list { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }

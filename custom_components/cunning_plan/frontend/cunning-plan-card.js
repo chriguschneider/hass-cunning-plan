@@ -5264,6 +5264,15 @@ export function errorText(err, lang) {
   return message || t(lang, 'error_unknown');
 }
 
+/**
+ * The message of a failed call behind "Not saved:" or "Not deleted:" (`wrap`).
+ * After a lost connection nobody knows that, so the message stands alone.
+ */
+export function refusedText(err, lang, wrap) {
+  const message = errorText(err, lang);
+  return isConnectionLost(err) ? message : wrap(message);
+}
+
 // What every page command answers, before it changes anything, while the
 // integration reloads (websocket_api.py `_not_loaded`). Sending it again is safe.
 export const NOT_LOADED_MESSAGE = 'Cunning Plan is not loaded';

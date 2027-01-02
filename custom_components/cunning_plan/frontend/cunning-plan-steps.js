@@ -975,9 +975,9 @@ export function renderSteps(doc, model, h = {}) {
 }
 
 /** A failed step: the server's words, or that the right is gone. */
-export function refusalText(error, lang, errorText) {
+export function refusalText(error, lang, refusedText) {
   if (error?.code === 'unauthorized') return stepsText(lang, 'denied');
-  return stepsText(lang, 'refused', { message: errorText(error, lang) });
+  return refusedText(error, lang, (message) => stepsText(lang, 'refused', { message }));
 }
 
 // Only what the steps need besides design.css (issue #199).

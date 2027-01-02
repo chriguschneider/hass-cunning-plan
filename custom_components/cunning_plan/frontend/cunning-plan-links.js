@@ -16,7 +16,7 @@ const {
   canControl,
   dayKey,
   displayContext,
-  errorText,
+  refusedText,
   eventTimeText,
   isRoutine,
   linkOffers,
@@ -337,7 +337,7 @@ export function linksKey(model) {
 
 /** A failed call as the words under its buttons. */
 export function linkFailure(error, lang) {
-  return linkText(lang, 'refused', { message: errorText(error, lang) });
+  return refusedText(error, lang, (message) => linkText(lang, 'refused', { message }));
 }
 
 // --- Drawing ------------------------------------------------------------------
