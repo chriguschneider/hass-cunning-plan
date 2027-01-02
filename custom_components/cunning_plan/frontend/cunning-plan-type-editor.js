@@ -213,13 +213,13 @@ export function calendarPictures(config, hass) {
  */
 export function limitedCalendars(config, key = null) {
   return Object.entries(config?.calendars ?? {})
-    .filter(([, calendar]) => (calendar.types ?? []).length > 0)
+    .filter(([, calendar]) => calendar.limited ?? (calendar.types ?? []).length > 0)
     .map(([entity, calendar]) => ({
       entity,
       name: calendar.name || entity,
       icon: calendar.icon || 'mdi:calendar',
       control: calendar.control !== false,
-      allowed: key != null && calendar.types.includes(key),
+      allowed: key != null && (calendar.types ?? []).includes(key),
     }));
 }
 

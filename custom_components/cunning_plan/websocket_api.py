@@ -65,6 +65,7 @@ from .const import (
 from .definitions import (
     ERROR_FIELD_KEY_CHANGED,
     calendar_data,
+    clean_allowed_types,
     event_type_data,
     field_key_changed,
     unique_key,
@@ -224,9 +225,13 @@ def ws_config(
     for entity_id, entity in sorted(hass.data.get(DATA_ENTITIES, {}).items()):
         if not permissions.check_entity(entity_id, POLICY_READ):
             continue
+        stored = entity.allowed_types
         calendars[entity_id] = {
             "name": entity.name,
-            "types": entity.allowed_types,
+            # Deleted types are not given out. An empty list with "limited"
+            # means no type is allowed, not every type.
+            "types": [key for key in stored if key in types],
+            "limited": bool(stored),
             "default_type": entity.default_type,
             "person": entity.person,
             "color": entity.color,
@@ -670,11 +675,16 @@ def _store_type(
     for calendar in calendars:
         # An empty list allows every type and stays without a limit.
         allowed = list(calendar.data.get(CONF_TYPES) or [])
-        if allowed and type_key not in allowed:
+        if not allowed:
+            continue
+        # Keys of deleted types go; this type is the one that is allowed now.
+        known = {sub.data.get(CONF_KEY) for sub in types.values()} | {type_key}
+        clean = [key for key in allowed if key in known]
+        if type_key not in clean:
+            clean.append(type_key)
+        if clean != allowed:
             changed |= hass.config_entries.async_update_subentry(
-                entry,
-                calendar,
-                data={**calendar.data, CONF_TYPES: [*allowed, type_key]},
+                entry, calendar, data={**calendar.data, CONF_TYPES: clean}
             )
     return type_key, changed
 
@@ -795,25 +805,41 @@ def ws_calendar_save(
     ):
         if key in msg:
             values[key] = msg[key]
-    data, error = calendar_data(values)
-    if error:
-        connection.send_error(msg["id"], error, f"Calendar refused: {error}")
-        return
-
     known = {
         sub.data.get(CONF_KEY)
         for sub in entry.subentries.values()
         if sub.subentry_type == SUBENTRY_EVENT_TYPE
     }
-    # Only what this message sets is checked: a type deleted earlier stays
-    # in a calendar's list until someone changes it (ADR-0003).
-    for key in (CONF_TYPES, CONF_DEFAULT_TYPE):
-        for type_key in _as_list(msg.get(key)):
-            if type_key not in known:
-                connection.send_error(
-                    msg["id"], ERR_UNKNOWN_TYPE, f"Unknown type: {type_key}"
-                )
-                return
+    if msg.get(CONF_TYPES):
+        # A type deleted earlier is dropped from the list; a key that was
+        # never stored here is left in, so it is refused below (ADR-0003).
+        stored = (subentry.data.get(CONF_TYPES) if subentry else None) or []
+        values[CONF_TYPES] = clean_allowed_types(msg[CONF_TYPES], stored, known)
+        if (
+            CONF_DEFAULT_TYPE not in msg
+            and (stale := values.get(CONF_DEFAULT_TYPE))
+            and stale not in known
+            and stale not in values[CONF_TYPES]
+        ):
+            del values[CONF_DEFAULT_TYPE]
+    data, error = calendar_data(values)
+    if error:
+        connection.send_error(msg["id"], error, f"Calendar refused: {error}")
+        return
+
+    # Only what this message sets is checked; keys of deleted types that the
+    # calendar kept (all of them gone) pass.
+    kept = set((subentry.data.get(CONF_TYPES) if subentry else None) or [])
+    checks = (
+        [k for k in _as_list(values.get(CONF_TYPES)) if k not in kept]
+        + _as_list(msg.get(CONF_DEFAULT_TYPE))
+    )
+    for type_key in checks:
+        if type_key not in known:
+            connection.send_error(
+                msg["id"], ERR_UNKNOWN_TYPE, f"Unknown type: {type_key}"
+            )
+            return
     if (person := msg.get(CONF_PERSON)) and (
         person.split(".", 1)[0] != "person" or hass.states.get(person) is None
     ):

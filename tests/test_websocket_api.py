@@ -133,6 +133,7 @@ async def test_config_returns_types_and_calendars(
         ALEX: {
             "name": "Alex",
             "types": ["sleep"],
+            "limited": True,
             "default_type": "sleep",
             "person": "person.alex",
             "color": "#ff8800",
@@ -142,6 +143,7 @@ async def test_config_returns_types_and_calendars(
         SAM: {
             "name": "Sam",
             "types": [],
+            "limited": False,
             "default_type": None,
             "person": None,
             "color": None,

@@ -69,6 +69,7 @@ from .const import (
 from .definitions import (
     ERROR_FIELD_KEY_CHANGED,
     calendar_data,
+    clean_allowed_types,
     event_type_data,
     field_key_changed,
     hex_to_rgb,
@@ -394,6 +395,17 @@ class CalendarSubentryFlow(ConfigSubentryFlow):
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = dict(user_input)
+            if user_input.get(CONF_TYPES):
+                user_input[CONF_TYPES] = clean_allowed_types(
+                    user_input[CONF_TYPES],
+                    subentry.data.get(CONF_TYPES) or [],
+                    {
+                        sub.data.get(CONF_KEY)
+                        for sub in self._get_entry().subentries.values()
+                        if sub.subentry_type == SUBENTRY_EVENT_TYPE
+                    },
+                )
             data, errors = _calendar_data(user_input)
             if not errors:
                 return self.async_update_and_abort(
