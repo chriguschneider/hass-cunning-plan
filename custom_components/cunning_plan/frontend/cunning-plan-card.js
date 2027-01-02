@@ -5230,6 +5230,13 @@ export function serviceMessage(service, entity, data) {
   return { type: 'call_service', domain: DOMAIN, service, service_data: data, target: { entity_id: entity } };
 }
 
+/** The title of the dialog: what it does, and whether for everyone. */
+export function editHeading(edit, lang) {
+  const action = edit.start === 'delete' ? 'delete' : edit.event ? 'edit_event' : 'new_event';
+  const text = t(lang, action);
+  return edit.targets.length > 1 ? t(lang, 'for_everyone', { action: text }) : text;
+}
+
 // ha-dialog of 2026.12 titles itself from `headerTitle`; older versions read
 // `heading`. Each ignores the other's name.
 export function dialogTitle(title) {
@@ -8133,9 +8140,7 @@ export class CunningPlanCard extends Base {
       this._dialog = dialog;
       dialog.open = true;
     }
-    let heading = t(lang, edit.event ? 'edit_event' : 'new_event');
-    if (edit.start === 'delete' && edit.foreign?.size) heading = t(lang, 'delete');
-    if (edit.targets.length > 1) heading = t(lang, 'for_everyone', { action: heading });
+    const heading = editHeading(edit, lang);
     for (const [name, value] of Object.entries(dialogTitle(heading))) this._dialog[name] = value;
     for (const [name, value] of Object.entries(dialogTitleAttributes(heading))) {
       this._dialog.setAttribute(name, value);
