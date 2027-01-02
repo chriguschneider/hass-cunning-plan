@@ -7356,6 +7356,10 @@ export class CunningPlanCard extends Base {
    */
   set search(value) {
     const open = Boolean(value) && Boolean(this._page);
+    // After a tap on a result the page may draw once more before its new
+    // address is there; that old "open" must not use up the kept search (#237).
+    if (!open) this._resultLeaving = false;
+    else if (this._resultLeaving) return;
     if (open === Boolean(this._searchOpen)) return;
     this._searchOpen = open;
     if (open) this._startSearch();
@@ -7375,6 +7379,7 @@ export class CunningPlanCard extends Base {
   /** The magnifier: a new search, loaded anew. */
   _askSearch() {
     this._searchState = null;
+    this._resultLeaving = false;
     this._tellSearch('open');
   }
 
@@ -7493,7 +7498,12 @@ export class CunningPlanCard extends Base {
       else if (more != null) selector = `[data-more="${more}"]`;
     }
     // The minute's redraw keeps where the results were scrolled to; new text starts at the top.
-    const scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    let scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    // Back from a result: where the list was, once its rows are there again.
+    if (state.scroll != null && !state.loading) {
+      scrollTop = state.scroll;
+      state.scroll = null;
+    }
     state.drawnText = state.text;
     view.results.replaceChildren(...module.renderSearchResults(document, model, ctx));
     view.results.scrollTop = scrollTop;
@@ -7534,7 +7544,10 @@ export class CunningPlanCard extends Base {
       this._storePage();
     }
     state.kept = true;
+    // Hidden, the list may forget where it was scrolled to.
+    state.scroll = this._searchView?.results?.scrollTop ?? null;
     this._searchOpen = false;
+    this._resultLeaving = true;
     this._tellSearch('result');
     this.openEvent({ entity, uid, recurrenceId, day: startDay });
   }

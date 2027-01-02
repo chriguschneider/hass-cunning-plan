@@ -444,6 +444,7 @@ describe('the card', () => {
     // Another result, a change meanwhile, Back: the same text, loaded again.
     card._openResult(0);
     card._searchDirty = true;
+    card.search = false;
     card.search = true;
     expect(card._searchState.text).toBe('piano');
     await vi.waitFor(() => expect(card._hass.callApi).toHaveBeenCalledTimes(6));
@@ -505,6 +506,17 @@ describe('the card', () => {
     expect(byClass(view.results.children, 'event')).toHaveLength(3);
     expect(view.input.focus).toHaveBeenCalledTimes(1);
     expect(card._hass.callApi).toHaveBeenCalledTimes(3);
+    // Back from a result: the list where it was, once (#237).
+    card._searchItems = search.searchModel(card._searchContext(ctx()), ctx()).items;
+    view.results.scrollTop = 180;
+    card._openResult(0);
+    expect(card._searchState.scroll).toBe(180);
+    view.results.scrollTop = 0;
+    card.search = false;
+    card.search = true;
+    card._renderSearch(ctx());
+    expect(view.results.scrollTop).toBe(180);
+    expect(card._searchState.scroll).toBeNull();
   });
 
   it('the magnifier asks for a new search', () => {
