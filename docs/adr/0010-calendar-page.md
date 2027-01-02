@@ -341,3 +341,25 @@ yet*.
   meanwhile. No index, no new dependency, no build step (ADR-0006); the module
   `frontend/cunning-plan-search.js` is loaded with `besideUrl` when the search
   first opens.
+
+## Amendment 2027-01-02: provisional events of other calendars (#226)
+
+Decided by: the owner (2027-01-02). Facts in `docs/upstream.md` ("The status
+of a foreign event").
+
+- **What is read.** `status` of an event of `GET /api/calendars`; only
+  `tentative` counts. `confirmed`, a missing and an unknown value change
+  nothing. Events of our own calendars do not change.
+- **Look.** A dotted 2 px line in the event's color and the surface of an
+  outline event, never filled, also once it is over (it is never drawn as
+  "happened"); in every view of the card, the opened event and Today. No
+  diagonal stripes: hatched means *unknown* in the shared design, and a solid
+  outline already means *planned*.
+- **Word.** "Provisional" / „Provisorisch“ in the opened event, as a small tag
+  in list and Today rows, and in the accessible name of blocks, chips and
+  month entries, so the line style never says it alone.
+- **Merged events** are provisional as a whole only if every member is.
+  Otherwise the event looks as before and, in the opened event, the row of the
+  provisional calendar says the word.
+- **Read only.** Setting or changing the status, invitations and replies are
+  out of scope (ADR-0008, ADR-0011).

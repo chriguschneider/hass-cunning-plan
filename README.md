@@ -201,6 +201,19 @@ does not answer gets one line; the others are shown. The search reads the
 calendars once when it opens, typing only filters. Cards on dashboards have
 no search.
 
+**Provisional events**: an event of another calendar that reports the status
+`tentative` is drawn with a **dotted** line in its color and no fill, in every
+view of the card and in Today, also once it is over: it is never shown as
+"happened". The word **Provisional** stands in the opened event, as a small tag
+in list and Today rows, and in the accessible name of blocks, chips and month
+entries. An event without a status or with `confirmed` looks as before, and so
+do the events of our own calendars. A merged event is provisional as a whole
+only if every calendar reports it so; otherwise it looks as before and the
+row of the provisional calendar in the opened event says the word. This is the
+status of the *event*, as Google or a Local Calendar file sets it, not your own
+"Maybe" to an invitation: Home Assistant does not pass that on. Nothing is
+written back; the card only shows the status.
+
 While there is **no calendar at all** (ours, others and hidden ones all count),
 Calendar and Today show a first page instead of their content, with no "New
 event" and no number on a tab: "No calendar yet" and, for an administrator,
