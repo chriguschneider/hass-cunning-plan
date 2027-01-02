@@ -68,6 +68,7 @@ export const TEXTS = {
     overrun: 'Running past its end',
     done: 'Done',
     skipped: 'Skipped',
+    provisional: 'Provisional',
     skipped_reason: 'Skipped: {reason}',
     not_recorded: 'Not recorded',
     planned_range: 'planned {range}',
@@ -270,6 +271,7 @@ export const TEXTS = {
     overrun: 'Läuft über das Ende hinaus',
     done: 'Erledigt',
     skipped: 'Übersprungen',
+    provisional: 'Provisorisch',
     skipped_reason: 'Übersprungen: {reason}',
     not_recorded: 'Nicht erfasst',
     planned_range: 'geplant {range}',
@@ -785,6 +787,9 @@ export function normalizeEvent(raw, entity, timeZone) {
     plannedStart: parseTime(raw.planned_start, timeZone)?.date ?? null,
     plannedEnd: parseTime(raw.planned_end, timeZone)?.date ?? null,
     description: raw.description ?? '',
+    // The event's own status of a foreign calendar; anything but `tentative`
+    // (confirmed, missing, unknown) changes nothing.
+    tentative: raw.status === 'tentative',
     location: typeof raw.location === 'string' ? raw.location : '',
     rrule: raw.rrule || null,
     // ADR-0008: the foreign event that leads, or the id shared by linked
@@ -1657,9 +1662,20 @@ export function isFilled(event, now, typeDef) {
 // States whose icon repeats what the round icon's outline or fill says.
 const ROUND_ICON_STATES = new Set(['planned', 'running', 'done']);
 
+/**
+ * Whether a shown event is provisional: every member is a foreign event whose
+ * calendar reports `tentative`. Of a merged event with one confirmed member
+ * only that member's row says it. Our own calendars report no status.
+ */
+export function isProvisional(event, looks) {
+  return membersOf(event).every((member) => member.tentative === true && looks?.[member.entity]?.typed !== true);
+}
+
 /** Everything one row shows, as plain data. */
 export function eventView(event, ctx) {
   const members = membersOf(event);
+  // Provisional is never drawn as happened, also once it is over.
+  const provisional = isProvisional(event, ctx.looks);
   const memberInfo = members.map((member) => {
     const def = typeInfo(member, ctx.types).def;
     return { member, state: progressState(member, ctx.now, def), filled: isFilled(member, ctx.now, def) };
@@ -1667,7 +1683,7 @@ export function eventView(event, ctx) {
   const active = memberInfo.filter((info) => info.state !== 'skipped');
   // Filled when every member that is not skipped is filled; struck through
   // only when all are skipped.
-  const filled = active.length > 0 && active.every((info) => info.filled);
+  const filled = !provisional && active.length > 0 && active.every((info) => info.filled);
   const type = typeInfo(event, ctx.types);
   let state = progressState(event, ctx.now, type.def);
   // A skipped lead does not make a block of others look skipped.
@@ -1678,7 +1694,7 @@ export function eventView(event, ctx) {
     stateText = t(ctx.lang, 'skipped_reason', { reason });
   }
   // Not by shape alone: events without progress still say planned or happened.
-  if (!stateText) stateText = t(ctx.lang, filled ? 'happened' : 'planned');
+  if (!stateText) stateText = provisional ? '' : t(ctx.lang, filled ? 'happened' : 'planned');
   const skippedAmong = active.length > 0 && active.length < memberInfo.length;
   const looks = members
     .map((member) => ctx.looks?.[member.entity])
@@ -1726,6 +1742,8 @@ export function eventView(event, ctx) {
     who,
     state,
     filled,
+    provisional,
+    provisionalText: provisional ? t(ctx.lang, 'provisional') : '',
     stateText,
     stateIcon: state ? PROGRESS_ICONS[state] : null,
     detail: rowDetail(event, fieldEntries(event, type.def, ctx.hass)),
@@ -1796,6 +1814,7 @@ export function renderEvent(doc, view, options = {}) {
     state.appendChild(el(doc, 'span', 'state-text', view.stateText));
     row.appendChild(state);
   }
+  if (view.provisional) row.appendChild(el(doc, 'span', 'chip-skipped tag-provisional', view.provisionalText));
   if (view.people?.length) row.appendChild(renderPeople(doc, view.people));
   return row;
 }
@@ -2014,7 +2033,9 @@ export function renderDays(doc, groups, ctx, open = new Set()) {
 export function eventLabel(view) {
   const type = view.typeName && view.typeName !== view.title ? view.typeName : '';
   const people = view.who ?? (view.people ?? []).map((person) => person.name).join(', ');
-  return [view.time, view.planned, view.title, type, view.detail, view.stateText, people].filter(Boolean).join(' · ');
+  return [view.time, view.planned, view.title, type, view.detail, view.stateText, view.provisionalText, people]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 // Progress is shown by an icon, not by color alone; planned and done need none.
@@ -2360,9 +2381,14 @@ const solidLayer = (color) => `linear-gradient(${color}, ${color})`;
  * clipping (`[data-fill="outline"]`); here are the two background layers.
  */
 export function outlineBackground(colors, angle) {
-  const tints = colors.map((color) => `color-mix(in srgb, ${color} ${OUTLINE_TINT}, var(--card-background-color, #fff))`);
   const layer = (list) => (list.length > 1 ? bandBackground(list, angle) : solidLayer(list[0]));
-  return `${layer(tints)}, ${layer(colors)}`;
+  return `${outlineTint(colors, angle)}, ${layer(colors)}`;
+}
+
+/** The tint layer of an outline alone: the surface inside the border. */
+export function outlineTint(colors, angle) {
+  const tints = colors.map((color) => `color-mix(in srgb, ${color} ${OUTLINE_TINT}, var(--card-background-color, #fff))`);
+  return tints.length > 1 ? bandBackground(tints, angle) : solidLayer(tints[0]);
 }
 
 /**
@@ -2374,6 +2400,15 @@ function paint(node, view, angle) {
   const bands = view.bands?.length > 1 ? view.bands : null;
   const color = view.color || 'var(--primary-color)';
   node.setAttribute('data-fill', view.filled ? 'filled' : 'outline');
+  if (view.provisional) {
+    // Dotted, so the border itself carries the color: a transparent dotted
+    // border over a solid layer would look solid. Only the tint is a background.
+    node.setAttribute('data-provisional', '');
+    node.style.backgroundImage = outlineTint(bands ?? [color], angle);
+    node.style.borderStyle = 'dotted';
+    node.style.borderColor = (bands ?? [color])[0];
+    return;
+  }
   if (!view.filled) {
     node.style.backgroundImage = outlineBackground(bands ?? [color], angle);
     return;
@@ -3372,6 +3407,8 @@ export function eventDetails(event, ctx, state = {}) {
           icon: look.icon || DEFAULT_CALENDAR_ICON,
           color: look.color ?? null,
           skipped: memberSkipped,
+          // Only where the block does not already say it for all.
+          provisional: !view.provisional && isProvisional(member, ctx.looks),
           reason: memberSkipped && !allSkipped ? member.reason || '' : '',
           summary,
           more,
@@ -3390,6 +3427,8 @@ export function eventDetails(event, ctx, state = {}) {
     color: view.color,
     bands: view.bands,
     filled: view.filled,
+    provisional: view.provisional,
+    provisionalText: view.provisionalText,
     date,
     time,
     // A foreign event alone names its calendar; merged, its row does.
@@ -3484,6 +3523,12 @@ export function renderDetails(doc, model, ctx) {
   block.appendChild(heading);
   box.appendChild(block);
 
+  if (model.provisional) {
+    const provisional = el(doc, 'div', 'details-skipped');
+    provisional.appendChild(el(doc, 'span', 'chip-skipped tag-provisional', model.provisionalText));
+    box.appendChild(provisional);
+  }
+
   if (model.skipped) {
     const skipped = el(doc, 'div', 'details-skipped');
     skipped.appendChild(el(doc, 'span', 'chip-skipped', model.skipped.text));
@@ -3539,6 +3584,7 @@ export function renderDetails(doc, model, ctx) {
       if (row.summary && !row.expanded) text.appendChild(el(doc, 'span', 'person-summary', row.summary));
       toggle.appendChild(text);
       if (row.skipped) toggle.appendChild(el(doc, 'span', 'chip-skipped', t(lang, 'skipped')));
+      if (row.provisional) toggle.appendChild(el(doc, 'span', 'chip-skipped tag-provisional', t(lang, 'provisional')));
       if (openable) {
         const chevron = el(doc, 'ha-icon', 'chevron');
         chevron.setAttribute('icon', row.expanded ? 'mdi:chevron-up' : 'mdi:chevron-down');

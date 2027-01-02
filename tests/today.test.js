@@ -1251,3 +1251,55 @@ describe('events added today', () => {
     expect(byClass(render(build([skippedOne])), 'new-badge')).toHaveLength(0);
   });
 });
+
+describe('provisional events of other calendars (#226)', () => {
+  const FOREIGN = { 'calendar.holidays': { name: 'Holidays', person: 'person.kim' } };
+  const at = (entity, summary, start, end, extra) =>
+    timed(entity, summary, `2027-01-13T${start}`, `2027-01-13T${end}`, extra);
+  const kim = (m) => m.tiles.find((item) => item.name === 'Kim');
+  const withKim = (language) => ({ ...hass({ language }), states: { ...hass().states, 'person.kim': person('Kim') } });
+  const buildKim = (events, language = 'en') =>
+    todayModel({
+      entities: [...ENTITIES, 'calendar.holidays'],
+      events,
+      calendars: CALENDARS,
+      foreign: FOREIGN,
+      types: TYPES,
+      hass: withKim(language),
+      now: NOW,
+    });
+
+  it('dots and words the event on now, never filled, in English and German', () => {
+    const events = [at('calendar.holidays', 'Dentist', '13:00', '15:00', { status: 'tentative' })];
+    for (const [language, word] of [
+      ['en', 'Provisional'],
+      ['de', 'Provisorisch'],
+    ]) {
+      const m = buildKim(events, language);
+      expect(kim(m).nowView).toMatchObject({ filled: false, provisional: true, provisionalText: word });
+      const [now] = byClass(render(m), 'provisional');
+      expect(now.className).toBe('now provisional');
+      expect(byClass(now, 'provisional-tag').map((n) => n.textContent)).toEqual([word]);
+    }
+  });
+
+  it('words the next event and the rows of tomorrow', () => {
+    const m = buildKim([at('calendar.holidays', 'Dentist', '16:00', '17:00', { status: 'tentative' })]);
+    expect(kim(m).nextView).toMatchObject({ provisional: true, provisionalText: 'Provisional' });
+    const nexts = byClass(render(m), 'next').filter((n) => byClass(n, 'provisional-tag').length);
+    expect(nexts).toHaveLength(1);
+    const trip = timed('calendar.holidays', 'Trip', '2027-01-14T09:00', '2027-01-14T10:00', { status: 'tentative' });
+    const t = buildKim([trip]);
+    expect(t.tomorrow.rows[0]).toMatchObject({ provisional: true, provisionalText: 'Provisional' });
+    expect(byClass(render(t), 'provisional-tag')).toHaveLength(1);
+  });
+
+  it('leaves confirmed, missing and own events as they are', () => {
+    const m = buildKim([
+      at('calendar.holidays', 'Dentist', '13:00', '15:00', { status: 'confirmed' }),
+      at('calendar.sam', 'Library', '13:15', '14:30', { event_type: 'library', status: 'tentative' }),
+    ]);
+    expect(JSON.stringify(m.tiles)).not.toContain('provisional');
+    expect(byClass(render(m), 'provisional-tag')).toHaveLength(0);
+  });
+});
