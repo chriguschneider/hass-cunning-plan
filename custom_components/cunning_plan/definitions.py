@@ -100,6 +100,23 @@ def clean_allowed_types(
     return kept if kept else types
 
 
+def without_type(data: Mapping[str, Any], key: str) -> tuple[dict[str, Any], bool]:
+    """A calendar's data after type ``key`` was deleted; whether it was the only type.
+
+    The key leaves ``types`` and is no longer the default. If it is the only
+    allowed type, ``types`` stays: an empty list would allow every type, and a
+    calendar must not widen by itself (#212).
+    """
+    result = dict(data)
+    types = list(result.get(CONF_TYPES) or [])
+    only = types == [key]
+    if key in types and not only:
+        result[CONF_TYPES] = [k for k in types if k != key]
+    if result.get(CONF_DEFAULT_TYPE) == key:
+        del result[CONF_DEFAULT_TYPE]
+    return result, only
+
+
 def field_key_changed(
     stored: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]
 ) -> bool:

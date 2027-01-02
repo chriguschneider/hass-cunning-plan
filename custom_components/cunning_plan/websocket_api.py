@@ -69,6 +69,7 @@ from .definitions import (
     event_type_data,
     field_key_changed,
     unique_key,
+    without_type,
 )
 from .model import TYPE_PRESENCE_VALUES
 from .viewers import (
@@ -87,6 +88,8 @@ WS_SETTINGS_SAVE = f"{DOMAIN}/settings/save"
 WS_SETTINGS_CALENDARS = f"{DOMAIN}/settings/calendars"
 WS_TYPE_SAVE = f"{DOMAIN}/type/save"
 WS_CALENDAR_SAVE = f"{DOMAIN}/calendar/save"
+WS_TYPE_DELETE = f"{DOMAIN}/type/delete"
+WS_CALENDAR_DELETE = f"{DOMAIN}/calendar/delete"
 WS_SETUP_SAVE = f"{DOMAIN}/setup/save"
 WS_SETUP_CREATE = f"{DOMAIN}/setup/create"
 
@@ -130,6 +133,8 @@ def async_setup_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_calendar_save)
     websocket_api.async_register_command(hass, ws_setup_save)
     websocket_api.async_register_command(hass, ws_setup_create)
+    websocket_api.async_register_command(hass, ws_type_delete)
+    websocket_api.async_register_command(hass, ws_calendar_delete)
     websocket_api.async_register_command(hass, ws_viewers)
     websocket_api.async_register_command(hass, ws_viewers_save)
     websocket_api.async_register_command(hass, ws_entry)
@@ -863,9 +868,8 @@ def ws_calendar_save(
     # Only what this message sets is checked; keys of deleted types that the
     # calendar kept (all of them gone) pass.
     kept = set((subentry.data.get(CONF_TYPES) if subentry else None) or [])
-    checks = (
-        [k for k in _as_list(values.get(CONF_TYPES)) if k not in kept]
-        + _as_list(msg.get(CONF_DEFAULT_TYPE))
+    checks = [k for k in _as_list(values.get(CONF_TYPES)) if k not in kept] + _as_list(
+        msg.get(CONF_DEFAULT_TYPE)
     )
     for type_key in checks:
         if type_key not in known:
@@ -903,6 +907,194 @@ def ws_calendar_save(
     if changed and not held:
         runtime.reloading = True
         hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+def _admin_entry(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> ConfigEntry | None:
+    """The loaded entry, or None once refused: administrators only (#218).
+
+    Whatever ``settings_access`` says, and the dry run is locked too.
+    """
+    if (entry := _loaded_entry(hass)) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Cunning Plan is not loaded"
+        )
+        return None
+    if not connection.user.is_admin:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed to change this"
+        )
+        return None
+    return entry
+
+
+def _calendar_entities(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> dict[str, tuple[ConfigSubentry, Any]]:
+    """Our calendar subentries with their entities, by entity id."""
+    own = hass.data.get(DATA_ENTITIES, {})
+    result: dict[str, tuple[ConfigSubentry, Any]] = {}
+    for entity_id, entity in own.items():
+        subentry = entry.subentries.get(entity.unique_id)
+        if subentry is not None and subentry.subentry_type == SUBENTRY_CALENDAR:
+            result[entity_id] = (subentry, entity)
+    return result
+
+
+async def _count(entities: list[Any], event_type: str | None = None) -> int | None:
+    """Distinct events over calendars; None if one of them cannot be read.
+
+    Several calendars may hold the same uid, so they are summed by calendar.
+    """
+    total = 0
+    for entity in entities:
+        if (count := await entity.async_count_events(event_type)) is None:
+            return None
+        total += count
+    return total
+
+
+def _finish_delete(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    change: Any,
+) -> None:
+    """Run ``change`` without awaiting, answer, then reload once."""
+    runtime = entry.runtime_data
+    held = runtime.reloading
+    # Each change starts the update listener at once; it must not reload
+    # before the last one is stored.
+    runtime.reloading = True
+    try:
+        changed = change()
+    finally:
+        runtime.reloading = held
+    connection.send_result(msg["id"], {})
+    if changed and not held:
+        runtime.reloading = True
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_TYPE_DELETE,
+        vol.Required(CONF_KEY): str,
+        vol.Optional("confirm"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_type_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Count what a type touches, or with ``confirm`` delete it (#218).
+
+    Events are not touched (ADR-0002): they keep their type and values. The
+    key leaves every calendar's ``types`` and ``default_type``, except that a
+    calendar whose only allowed type it is stays limited.
+    """
+    if (entry := _admin_entry(hass, connection, msg)) is None:
+        return
+    subentry = next(
+        (
+            sub
+            for sub in entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_EVENT_TYPE
+            and sub.data.get(CONF_KEY) == msg[CONF_KEY]
+        ),
+        None,
+    )
+    if subentry is None:
+        connection.send_error(
+            msg["id"], ERR_UNKNOWN_TYPE, f"Unknown type: {msg[CONF_KEY]}"
+        )
+        return
+    key = msg[CONF_KEY]
+    calendars = _calendar_entities(hass, entry)
+    cleaned = {
+        entity_id: without_type(sub.data, key)
+        for entity_id, (sub, _entity) in calendars.items()
+    }
+    if msg.get("confirm") is not True:
+        events = await _count([entity for _sub, entity in calendars.values()], key)
+        connection.send_result(
+            msg["id"],
+            {
+                "events": events,
+                "only_type_in": sorted(
+                    entity_id for entity_id, (_data, only) in cleaned.items() if only
+                ),
+            },
+        )
+        return
+
+    def change() -> bool:
+        changed = False
+        for entity_id, (sub, _entity) in calendars.items():
+            data, _only = cleaned[entity_id]
+            if data != dict(sub.data):
+                changed |= hass.config_entries.async_update_subentry(
+                    entry, sub, data=data
+                )
+        return (
+            hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
+            or changed
+        )
+
+    _finish_delete(hass, entry, connection, msg, change)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CALENDAR_DELETE,
+        vol.Required("entity_id"): str,
+        vol.Optional("confirm"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_calendar_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Count the events of one of our calendars, or with ``confirm`` delete it.
+
+    The ``.ics`` file stays in ``.storage`` (ADR-0002): a wrong click must not
+    erase history. A foreign calendar is never deleted, only hidden.
+    """
+    if (entry := _admin_entry(hass, connection, msg)) is None:
+        return
+    entity_id = msg["entity_id"]
+    found = _calendar_entities(hass, entry).get(entity_id)
+    if found is None:
+        connection.send_error(
+            msg["id"], ERR_UNKNOWN_CALENDAR, f"Unknown calendar: {entity_id}"
+        )
+        return
+    subentry, entity = found
+    if msg.get("confirm") is not True:
+        connection.send_result(msg["id"], {"events": await _count([entity])})
+        return
+
+    # The row is named by the registry id, which goes with the entity.
+    gone = {entity_id, _id_for(hass, entity_id)}
+
+    def change() -> bool:
+        options = dict(entry.options)
+        options[CONF_CALENDARS] = [
+            row
+            for row in options.get(CONF_CALENDARS) or []
+            if not (isinstance(row, dict) and row.get(CONF_ID) in gone)
+        ]
+        hass.config_entries.async_update_entry(entry, options=options)
+        hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
+        return True
+
+    _finish_delete(hass, entry, connection, msg, change)
 
 
 @websocket_api.websocket_command(
