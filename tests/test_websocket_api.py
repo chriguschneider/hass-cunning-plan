@@ -820,7 +820,7 @@ async def test_a_new_calendar_comes_after_the_listed_ones(
     assert result["order"] == [WORK, "calendar.abc", ALEX, HOLIDAYS, SAM]
 
 
-async def test_rows_of_vanished_calendars_are_kept_but_not_reported(
+async def test_rows_of_vanished_calendars_are_not_reported_and_go_on_save(
     hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
 ) -> None:
     _foreign_calendars(hass)
@@ -843,8 +843,63 @@ async def test_rows_of_vanished_calendars_are_kept_but_not_reported(
     assert "calendar.gone" not in result["foreign"]
 
     assert (await _calendars(client, {"entity_id": HOLIDAYS, "shown": True}))["success"]
-    kept = {"id": "calendar.gone", "shown": True, "name": "Gone"}
-    assert kept in _options(hass, config_entry)["calendars"]
+    # Neither in the registry nor with a state: gone for good.
+    assert _options(hass, config_entry)["calendars"] == [
+        {"id": HOLIDAYS, "shown": True}
+    ]
+
+
+async def test_looks_of_a_calendar_hidden_in_home_assistant_are_kept(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    registry = er.async_get(hass)
+    registry.async_update_entity(HIDDEN, hidden_by=None)
+    hass.states.async_set("person.alex", "home")
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+    looks = {
+        "person": "person.alex",
+        "color": "#aa0000",
+        "icon": "mdi:eye-off",
+        "name": "Secret",
+    }
+    assert (
+        await _calendars(
+            client,
+            {"entity_id": HIDDEN, "shown": True, **looks},
+            {"entity_id": WORK, "shown": True},
+        )
+    )["success"]
+    before = (await _config(hass, hass_ws_client))["foreign"][HIDDEN]
+
+    # Hidden in Home Assistant: the page no longer sends it.
+    registry.async_update_entity(HIDDEN, hidden_by=er.RegistryEntryHider.USER)
+    result = await _config(hass, hass_ws_client)
+    assert HIDDEN not in result["foreign"]
+    assert HIDDEN not in result["order"]
+    assert (
+        await _calendars(
+            client,
+            {"entity_id": ALEX, "shown": True},
+            {"entity_id": WORK, "shown": True},
+        )
+    )["success"]
+
+    # Shown again: the looks are as before.
+    registry.async_update_entity(HIDDEN, hidden_by=None)
+    result = await _config(hass, hass_ws_client)
+    assert result["foreign"][HIDDEN] == before
+    assert before["name"] == "Secret"
+    assert before["person"] == "person.alex"
+
+    # Removed from Home Assistant: the next save drops its row.
+    hidden_id = _registry_id(hass, HIDDEN)
+    registry.async_remove(HIDDEN)
+    hass.states.async_remove(HIDDEN)
+    assert (await _calendars(client, {"entity_id": WORK, "shown": True}))["success"]
+    stored = _options(hass, config_entry)["calendars"]
+    assert hidden_id not in {row["id"] for row in stored}
 
 
 async def test_foreign_calendars_and_control_per_user(

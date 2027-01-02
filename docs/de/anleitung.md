@@ -25,7 +25,7 @@ Von Hand: den Ordner `custom_components/cunning_plan/` nach
 
 ## Einrichtung
 
-Alles geschieht ohne YAML, im Tab **Setup** der
+Alles geschieht ohne YAML, im Reiter **Einrichten** der
 [Kalenderseite](#die-kalenderseite) oder auf der Seite der Integration
 (Einstellungen → Geräte & Dienste → Cunning Plan). Auf der Seite der
 Integration gibt es zwei Arten von Einträgen: Terminarten und Kalender.
@@ -163,6 +163,8 @@ Kalender, der nicht antwortet, bekommt eine Zeile; die anderen werden
 gezeigt. Die Suche liest die Kalender einmal beim Öffnen, Tippen filtert nur.
 Karten auf Dashboards haben keine Suche.
 
+![Suche nach «football»: die kommenden Termine mit ihrem Stand, darunter unter «Past» der nicht erfasste (Oberfläche auf Englisch)](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-search.png)
+
 **Provisorische Termine**: Ein Termin eines anderen Kalenders, der den Status
 `tentative` meldet, wird mit einer **gepunkteten** Linie in seiner Farbe und
 ohne Füllung gezeichnet, in jeder Ansicht der Karte und in Heute, auch wenn er
@@ -224,6 +226,8 @@ was eingestellt ist („Kalender, neben dem Standardkalender, alle ausser Alex�
 wenn jemand ausgeschaltet ist), und wie viele Schritte nicht gemacht wurden; **Ändern** oder
 **Nachholen** führt zu einem Schritt, **Ersten Termin eintragen** und **Zu
 Heute** gehen weiter.
+
+![Die Übersicht von Einrichten: links die Bereiche Terminarten, Kalender und Personen, verknüpfte Termine und Alltag, rechts der Kasten zur Seite selbst (Oberfläche auf Englisch)](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-setup.png)
 
 Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 ändern dürfen (siehe unten), und hat eine eigene Adresse,
@@ -811,9 +815,13 @@ angeboten; für die folgenden folgt die Regel dem neuen Tag. Wählst du bei
 einem späteren Termin neu monatlich oder jährlich, oder eine neue Anzahl,
 gilt das nur für „Diesen und die folgenden“. Bei einer Serie, die nach n Mal
 endet, sagt die Frage nach dem Umfang, wie die Zahl gilt: unverändert bleibt
-die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin
-(ein fremder Kalender entscheidet selbst). Im schnellen Formular eines neuen
-Termins hat die Liste Wiederholen alle fünf Einträge mit den Vorgaben; alle
+die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin.
+In einem fremden Kalender bleibt die Summe nur, solange die Wiederholung
+unverändert ist; ändert sich etwas daran, zählen die n Mal ab diesem Termin,
+und die Karte schickt den Tag des n-ten als letzten Tag, weil ein solcher
+Kalender eine Zahl als Summe der ganzen Serie lesen kann. Im schnellen
+Formular eines neuen Termins hat die Liste Wiederholen alle fünf Einträge mit
+den Vorgaben; alle
 n, monatlich am und das Ende stehen unter «Mehr».
 
 **Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-
@@ -853,7 +861,7 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   mit ausgeschaltetem Schalter ist die neue Terminart nicht erlaubt; die Karte
   nennt ihn, die Einschränkung bleibt. Felder und
   «gilt als erledigt, wenn er vorbei ist» stellst du danach auf der Seite der Art in
-  [Setup](#die-kalenderseite) oder auf der Seite der Integration ein.
+  [Einrichten](#die-kalenderseite) oder auf der Seite der Integration ein.
 - **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder
   gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
   Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser
@@ -913,10 +921,13 @@ Start, wenn sich dieser Kalender ändert, alle 15 Minuten und gleich nach dem
 Verknüpfen. Nur geplante Vorkommen verschieben sich; ein laufendes,
 erledigtes oder ausgelassenes bleibt, wie es erfasst ist. Die Vorkommen einer
 Serie folgen dem fremden Vorkommen am selben Tag, sonst dem nächstgelegenen,
-höchstens drei Tage entfernt. Fehlt der fremde Termin in zwei Abfragen, die
+höchstens drei Tage entfernt. Bevor ein fremder Termin als weg gilt, wird er
+von einem Jahr zurück bis zwei Jahre voraus gesucht; einem weit verschobenen
+folgt unserer dorthin. Fehlt der fremde Termin in zwei Abfragen, die
 mindestens 15 Minuten auseinanderliegen, wird unserer `skipped`, mit dem
 Grund „Removed in" und dem Namen des Kalenders und `source.missing` auf true;
-taucht er wieder auf, ist unserer wieder geplant, mit den neuen Zeiten.
+einmal am Tag wird er im selben Bereich wieder gesucht, und taucht er wieder
+auf, ist unserer wieder geplant, mit den neuen Zeiten.
 Solange der fremde Kalender nicht lesbar ist, ändert sich nichts, und im Log
 steht eine Warnung.
 

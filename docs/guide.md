@@ -172,6 +172,8 @@ does not answer gets one line; the others are shown. The search reads the
 calendars once when it opens, typing only filters. Cards on dashboards have
 no search.
 
+![A search for "football": the coming events with their state, and below them under Past the one not recorded](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-search.png)
+
 **Provisional events**: an event of another calendar that reports the status
 `tentative` is drawn with a **dotted** line in its color and no fill, in every
 view of the card and in Today, also once it is over: it is never shown as
@@ -227,6 +229,8 @@ The summary, **Cunning Plan is set up**, says what is set for each step and
 how many steps were left out ("Calendar, beside the standard calendar, all
 but Alex" when somebody is switched off); **Change** or **Catch up** goes to
 a step, and **Enter the first event** and **Go to Today** lead on.
+
+![The overview of Setup: the box Areas with event types, calendars and people, linked events and daily routine, and the box This page with one row per setting](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-setup.png)
 
 The last tab, **Setup**, is there for whoever may change the settings (see
 below) and has its own address, `/cunning_plan/setup`. It starts with an
@@ -763,8 +767,11 @@ following ones the rule follows the new day. A repetition newly chosen as
 monthly or yearly on a later occurrence, or a new number of times, applies to
 "This and future ones" only. For a series that ends after n times the scope
 question says how the number is read: unchanged, the total stays, earlier
-ones included; another number counts from this event on (a foreign calendar
-decides itself). In the quick form of a new event the Repeat list has all
+ones included; another number counts from this event on. In a calendar that
+is not ours the total stays only while the repetition is untouched; once
+anything of it changes, the n times count from this event on, and the card
+sends the day of the n-th one as the last day, because such a calendar may
+read a number as the total of the whole series. In the quick form of a new event the Repeat list has all
 five entries with the defaults; every n, the monthly kind and the end are
 under "More".
 
@@ -854,10 +861,13 @@ it, read inside Home Assistant for the next 60 days at start, when that
 calendar changes, every 15 minutes and right after linking. Only planned
 occurrences move; one that is running, done or skipped stays as recorded.
 The occurrences of a series follow the foreign occurrence of the same day,
-otherwise the nearest one at most three days apart. A foreign event gone in
-two reads at least 15 minutes apart makes ours `skipped`, with the reason
-"Removed in" and the calendar's name, and `source.missing` true; if it comes
-back, ours is planned again with the new times. While the foreign calendar
+otherwise the nearest one at most three days apart. Before a foreign event
+counts as gone it is looked for from one year back to two years ahead, so
+one moved far is followed there. A foreign event gone in two reads at least
+15 minutes apart makes ours `skipped`, with the reason "Removed in" and the
+calendar's name, and `source.missing` true; once a day it is looked for
+again in the same wide range, and if it comes back, ours is planned again
+with the new times. While the foreign calendar
 cannot be read, nothing changes and the log has one warning.
 
 ### Presence

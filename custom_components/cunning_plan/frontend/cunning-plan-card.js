@@ -180,6 +180,7 @@ export const TEXTS = {
     error_count: 'Number of times: a whole number from 1 to 999.',
     error_unknown: 'Home Assistant could not save the change.',
     error_not_loaded: 'Cunning Plan is still loading. Try again in a moment.',
+    error_connection_lost: 'No connection to Home Assistant. Check whether it was saved.',
     view_month: 'Month',
     view_week: 'Week',
     view_days: '{count} days',
@@ -257,7 +258,7 @@ export const TEXTS = {
     newtype_symbol: 'Symbol',
     newtype_allow: 'Also allow it for {name}',
     newtype_create: 'Create type',
-    newtype_hint: 'Fields and "counts as done when it is over" are set on the integration page.',
+    newtype_hint: 'Fields and "counts as done when it is over" are set in Setup on the calendar page.',
     newtype_waiting: 'Creating the type and reloading the calendars…',
     error_type_name: 'Enter a name for the type.',
     newtype_failed: 'The type could not be created: {error}',
@@ -383,6 +384,7 @@ export const TEXTS = {
     error_count: 'Anzahl Mal: eine ganze Zahl von 1 bis 999.',
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
     error_not_loaded: 'Cunning Plan lädt noch. Versuch es gleich noch einmal.',
+    error_connection_lost: 'Keine Verbindung zu Home Assistant. Schau nach, ob es gespeichert ist.',
     view_month: 'Monat',
     view_week: 'Woche',
     view_days: '{count} Tage',
@@ -460,7 +462,7 @@ export const TEXTS = {
     newtype_symbol: 'Symbol',
     newtype_allow: 'Auch für {name} erlauben',
     newtype_create: 'Terminart erstellen',
-    newtype_hint: 'Felder und "gilt als erledigt, wenn er vorbei ist" stellst du auf der Seite der Integration ein.',
+    newtype_hint: 'Felder und «gilt als erledigt, wenn er vorbei ist» stellst du auf der Kalenderseite unter «Einrichten» ein.',
     newtype_waiting: 'Die Terminart wird erstellt und die Kalender werden neu geladen…',
     error_type_name: 'Gib einen Namen für die Terminart ein.',
     newtype_failed: 'Die Terminart konnte nicht erstellt werden: {error}',
@@ -1161,6 +1163,7 @@ export const TITLE_MIN_CHARS = 4;
 // A block too narrow for TITLE_MIN_CHARS beside its icon shows the type's
 // symbol instead (issue #136): this big, with the first picture below it.
 export const BLOCK_SYMBOL_PX = 18;
+export const BLOCK_SYMBOL_MIN_PX = 12;
 const AXIS_PX = 32;
 // Room a classic scroll bar may take; an overlay scroll bar takes none.
 const SCROLLBAR_PX = 12;
@@ -1219,6 +1222,16 @@ export function fitPictures(free, count, size = PICTURE_PX) {
   return { pictures: slots - 1, more: count - slots + 1 };
 }
 
+/**
+ * The symbol of a block too narrow for a title, as big as the column asks
+ * for (`inner` px) up to BLOCK_SYMBOL_PX; below BLOCK_SYMBOL_MIN_PX it is left
+ * out (0), never cut off at the sides.
+ */
+export function symbolSize(inner) {
+  const size = Math.min(BLOCK_SYMBOL_PX, Math.floor(inner));
+  return size >= BLOCK_SYMBOL_MIN_PX ? size : 0;
+}
+
 const titleMinPx = (title) => Math.min(textPx(title), TITLE_MIN_CHARS * BLOCK_CHAR_PX);
 
 /**
@@ -1248,16 +1261,20 @@ export function blockContent({ height, width = null, title = '', start = '', end
   // Too narrow for a few letters of the title: the type's symbol alone, and
   // one picture below it as far as the height and width allow.
   if (symbol && lines >= 1 && inner < BLOCK_ICON_PX + titleMinPx(title)) {
-    const room = height - BLOCK_EDGE_PX - BLOCK_SYMBOL_PX >= PICTURE_PX && inner >= PICTURE_PX;
+    const symbolPx = symbolSize(inner);
+    // The pictures stand below each other (they overlap like the stack of a
+    // row); when they do not all fit in the height, the first and "+n".
+    const fit = inner >= PICTURE_PX ? fitPictures(height - BLOCK_EDGE_PX - symbolPx, people) : { pictures: 0, more: 0 };
     return {
       lines,
       titleLines: 1,
       time: null,
       inline: false,
-      pictures: room ? Math.min(1, people) : 0,
-      more: 0,
+      pictures: fit.pictures,
+      more: fit.more,
       sharePictures: false,
       symbol: true,
+      symbolPx,
     };
   }
   const range = `${start} – ${end}`;
@@ -2104,13 +2121,20 @@ export function renderGridBlock(doc, view, content, times) {
   if (content.symbol) {
     // Only the symbol and a picture; the label still names title, time and people.
     node.setAttribute('data-symbol', '');
-    const symbol = el(doc, 'ha-icon', 'block-icon block-symbol');
-    symbol.setAttribute('icon', view.icon);
-    node.appendChild(symbol);
+    if (content.symbolPx) {
+      const symbol = el(doc, 'ha-icon', 'block-icon block-symbol');
+      symbol.setAttribute('icon', view.icon);
+      if (content.symbolPx < BLOCK_SYMBOL_PX) symbol.style.setProperty?.('--mdc-icon-size', `${content.symbolPx}px`);
+      if (content.symbolPx < BLOCK_SYMBOL_PX) {
+        symbol.style.width = `${content.symbolPx}px`;
+        symbol.style.height = `${content.symbolPx}px`;
+      }
+      node.appendChild(symbol);
+    }
     const first = (view.people ?? []).slice(0, content.pictures);
-    if (first.length) {
+    if (first.length || content.more) {
       node.setAttribute('data-people', '');
-      node.appendChild(renderPeople(doc, first, 0));
+      node.appendChild(renderPeople(doc, first, content.more));
     }
     return node;
   }
@@ -4420,7 +4444,9 @@ function formStartDay(form) {
  * date or on the n-th or last weekday, or yearly; every n; ending never, on a
  * day or after n times. Anything else is `custom`; it is shown as text and
  * never rewritten. UNTIL is accepted as a date or as the end of a day in
- * floating time, which is what buildRrule writes; another time of day would
+ * floating time, which is what buildRrule writes, and, with `timeZone` (Home
+ * Assistant's, for a timed event), in UTC when it is exactly the end of a day
+ * in that zone, which is what foreignEvent writes. Another time of day would
  * change which occurrences fall on the last day if it were rewritten.
  *
  * `day` is the start day of the event the rule belongs to, `ruleDay` the day
@@ -4428,7 +4454,7 @@ function formStartDay(form) {
  * occurrence moved to another day, or a BYDAY of another weekday, is custom.
  * BYMONTHDAY equal to the start day (Google writes it) reads as the date.
  */
-export function parseRrule(rrule, { day = null, ruleDay = null } = {}) {
+export function parseRrule(rrule, { day = null, ruleDay = null, timeZone = null } = {}) {
   if (!rrule) return { repeat: 'never', ...NO_RULE };
   const custom = { repeat: 'custom', ...NO_RULE };
   const parts = {};
@@ -4445,9 +4471,10 @@ export function parseRrule(rrule, { day = null, ruleDay = null } = {}) {
   const rule = { repeat, ...NO_RULE, interval };
   if (UNTIL !== undefined) {
     const m = UNTIL.match(/^(\d{4})(\d{2})(\d{2})(T235959)?$/);
-    if (!m) return custom;
+    const last = m ? `${m[1]}-${m[2]}-${m[3]}` : timeZone ? untilDayOfUtc(UNTIL, timeZone) : null;
+    if (!last) return custom;
     rule.ends = 'until';
-    rule.until = `${m[1]}-${m[2]}-${m[3]}`;
+    rule.until = last;
   }
   if (COUNT !== undefined) {
     const count = /^\d+$/.test(COUNT) ? wholeNumber(COUNT, MAX_COUNT) : null;
@@ -4506,6 +4533,65 @@ export function buildRrule(form, allDay, day = formStartDay(form)) {
   return rule;
 }
 
+// Days "YYYY-MM-DD" from parts; null past the year 9999 (no calendar goes there).
+function dayOf(y, m, d) {
+  return y > 9999 ? null : `${String(y).padStart(4, '0')}-${pad2(m)}-${pad2(d)}`;
+}
+
+// The days of one period (week, month or year `index` periods after the
+// start's) that the form's rule gives, in order; before the start included.
+function periodDays(form, start, index) {
+  const [y, m, d] = start.split('-').map(Number);
+  if (form.repeat === 'weekly') {
+    const monday = addDays(start, -WEEKDAYS.indexOf(weekdayOf(start)) + 7 * index);
+    return WEEKDAYS.map((code, i) => (form.weekdays?.includes(code) ? addDays(monday, i) : null)).filter(Boolean);
+  }
+  if (form.repeat === 'yearly') {
+    const year = y + index;
+    // 29 February only in a leap year.
+    return d <= new Date(Date.UTC(year, m, 0)).getUTCDate() ? [dayOf(year, m, d)] : [];
+  }
+  const months = m - 1 + index;
+  const year = y + Math.floor(months / 12);
+  const month = (months % 12) + 1;
+  const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const kind = monthlyKind(form.monthly, start);
+  if (kind === 'date') return d <= length ? [dayOf(year, month, d)] : [];
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const want = WEEKDAYS.indexOf(weekdayOf(start));
+  const firstMatch = 1 + ((want - first + 7) % 7);
+  const date = kind === 'last' ? firstMatch + 7 * Math.floor((length - firstMatch) / 7) : firstMatch + 7 * (nthOf(start) - 1);
+  return [dayOf(year, month, date)];
+}
+
+/**
+ * The day "YYYY-MM-DD" of the `count`-th occurrence of the form's repetition
+ * from its start day on, the start being the first when the rule gives it
+ * (RFC 5545, 3.3.10: a day the rule does not give is not counted, as the
+ * `ical` library of Local Calendar does it). Months without the date and
+ * years without 29 February are skipped. Null when there is no such day.
+ */
+export function nthOccurrenceDay(form, count, start = formStartDay(form)) {
+  if (!REPEATING.has(form.repeat) || !normalizeDate(start) || !Number.isInteger(count) || count < 1) return null;
+  const interval = wholeNumber(form.interval ?? 1, MAX_INTERVAL) ?? 1;
+  if (form.repeat === 'daily') {
+    const day = addDays(start, (count - 1) * interval);
+    return /^\d{4}-/.test(day) ? day : null;
+  }
+  if (form.repeat === 'weekly' && !form.weekdays?.length) return null;
+  let left = count;
+  // A yearly 29 February comes every 4 years at least; 999 of them fit.
+  for (let index = 0; index <= 4 * MAX_COUNT * 8; index += interval) {
+    for (const day of periodDays(form, start, index)) {
+      if (day == null) return null;
+      if (day < start) continue;
+      left -= 1;
+      if (!left) return day;
+    }
+  }
+  return null;
+}
+
 // The day a recurrence id names, in `timeZone` when it is in UTC.
 function ridDay(recurrenceId, timeZone) {
   const m = String(recurrenceId ?? '').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
@@ -4525,6 +4611,8 @@ export function eventRule(event, ctx) {
   return parseRrule(event?.rrule, {
     day: event ? eventDay(event, ctx.timeZone) : null,
     ruleDay: ridDay(event?.recurrenceId, ctx.timeZone),
+    // Only a timed series ends in UTC (RFC 5545, 3.3.10).
+    timeZone: event && !event.allDay ? zoneName(ctx.timeZone) : null,
   });
 }
 
@@ -5045,14 +5133,14 @@ function countLine(initial, form) {
 }
 
 /**
- * The gray line at the scope question when a new rule ends after n times:
- * the stored count keeps the total, another one counts from this event. A
- * foreign calendar decides itself, so it always hears the second.
+ * The gray line at the scope question when a rule ends after n times: the
+ * stored count keeps the total, another one counts from this event. For a
+ * foreign calendar foreignChanges decides which one is true.
  */
-export function countNote(change, form, ctx, { foreign = false } = {}) {
+export function countNote(change, form, ctx) {
   if (!change?.count) return '';
   const count = wholeNumber(form.count, MAX_COUNT) ?? form.count;
-  const key = change.count === 'total' && !foreign ? 'count_total' : 'count_from_here';
+  const key = change.count === 'total' ? 'count_total' : 'count_from_here';
   return t(ctx.lang, key, { count });
 }
 
@@ -5062,6 +5150,17 @@ export function countNote(change, form, ctx, { foreign = false } = {}) {
  * start. "Only this one" cannot take a new repetition, and a rule taken from
  * this occurrence's day (`futureOnly`) only applies from here.
  */
+/**
+ * The event whose series decides the scope question of an edit or deletion:
+ * the first target that is an occurrence, else the opened event. A merged
+ * event may open on a single event while another calendar's member repeats;
+ * without a scope that member's call would carry no `recurrence_id` and
+ * change its whole series.
+ */
+export function scopeEvent(event, targets = []) {
+  return targets.find((target) => target?.recurrenceId) ?? event;
+}
+
 export function scopeChoices(event, { timesChanged = false, repeatChanged = false, futureOnly = false } = {}) {
   if (!event?.recurrenceId) return [];
   if (futureOnly) return [SCOPE_FUTURE];
@@ -5155,6 +5254,7 @@ export function buttonAttributes({ primary = false, danger = false, plain = fals
 /** The message of a failed call, as Home Assistant phrased it. */
 export function errorText(err, lang) {
   if (isNotLoaded(err)) return t(lang, 'error_not_loaded');
+  if (isConnectionLost(err)) return t(lang, 'error_connection_lost');
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
   return message || t(lang, 'error_unknown');
 }
@@ -5162,6 +5262,17 @@ export function errorText(err, lang) {
 // What every page command answers, before it changes anything, while the
 // integration reloads (websocket_api.py `_not_loaded`). Sending it again is safe.
 export const NOT_LOADED_MESSAGE = 'Cunning Plan is not loaded';
+
+// home-assistant-js-websocket rejects a command cut off by a lost connection
+// with this number (ERR_CONNECTION_LOST); some paths use an Error with the
+// text. The command may already have run, so it is never sent again.
+export const ERR_CONNECTION_LOST = 3;
+
+export function isConnectionLost(err) {
+  if (err === ERR_CONNECTION_LOST) return true;
+  const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
+  return message === 'Connection lost';
+}
 
 export function isNotLoaded(err) {
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
@@ -5379,12 +5490,25 @@ export function foreignUpdateEvent(form, event, ctx, scope = null) {
   }
   if (!REPEATING.has(form.repeat)) return data;
   const stored = event?.rrule ? formFromEvent(event, ctx) : null;
+  const changed = !stored || repetitionChanged(stored, form);
   const untouched =
-    stored &&
-    !repetitionChanged(stored, form) &&
-    (formStartDay(form) === formStartDay(stored) || (form.repeat !== 'monthly' && form.repeat !== 'yearly'));
-  data.rrule = untouched ? event.rrule : foreignEvent(form, ctx).rrule;
+    !changed && (formStartDay(form) === formStartDay(stored) || (form.repeat !== 'monthly' && form.repeat !== 'yearly'));
+  // A rule that only follows a new start day keeps its count, like the stored one.
+  data.rrule = untouched ? event.rrule : foreignEvent(changed ? foreignCountForm(form, scope) : form, ctx).rrule;
   return data;
+}
+
+/**
+ * A new repetition for "this and future ones" of a foreign series that ends
+ * after n times ends on the day of the n-th one from this event on instead.
+ * Local Calendar takes COUNT of such a split as the total of the whole series
+ * (`ical`'s store subtracts the earlier ones), another calendar may not: a
+ * last day means the same to all of them (issue #237).
+ */
+function foreignCountForm(form, scope) {
+  if (scope !== SCOPE_FUTURE || endsOf(form) !== 'count') return form;
+  const last = nthOccurrenceDay(form, wholeNumber(form.count, MAX_COUNT) ?? DEFAULT_COUNT);
+  return last ? { ...form, ends: 'until', until: last } : form;
 }
 
 /** The calls that change the foreign `targets` with the form; `scope` for a series. */
@@ -5411,7 +5535,15 @@ export function foreignScopeChoices(event, change) {
 export function foreignChanges(initial, form, event, ctx) {
   const change = updateChanges(initial, form, event, ctx);
   const place = (clean(form.location) ?? '') !== (clean(initial.location) ?? '');
-  return { ...change, changed: place || Object.keys(change.data).length > 0 };
+  const result = { ...change, changed: place || Object.keys(change.data).length > 0 };
+  // A new repetition counts from this event on (foreignCountForm); an
+  // untouched one is sent as stored, and Home Assistant keeps its total.
+  delete result.count;
+  if (REPEATING.has(form.repeat) && endsOf(form) === 'count') {
+    if (change.repeatChanged) result.count = 'from_here';
+    else if (endsOf(initial) === 'count') result.count = 'total';
+  }
+  return result;
 }
 
 /** The members of a shown event Delete may act on: ours that we may change, and deletable foreign ones. */
@@ -5790,6 +5922,21 @@ export function withOffset(local, timeZone) {
   return `${local.replace(' ', 'T')}${offsetText(zonedInstant(local, zone), zone)}`;
 }
 
+/** The UNTIL of a timed foreign series ending on `day`: the end of that day in the zone, in UTC. */
+function utcUntil(day, timeZone) {
+  const last = zonedInstant(`${day} 23:59:59`, zoneName(timeZone));
+  return `${last.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
+}
+
+/** The last day of a UTC UNTIL, if it is exactly what utcUntil writes for it; else null. */
+function untilDayOfUtc(until, timeZone) {
+  const m = until.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  if (!m) return null;
+  const instant = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  const day = localDateTime(instant, zoneName(timeZone)).slice(0, 10);
+  return utcUntil(day, timeZone) === until ? day : null;
+}
+
 /**
  * The `event` of `calendar/event/create` for the form (docs/upstream.md:
  * dtstart, dtend, summary, description, location, rrule). A timed event
@@ -5810,9 +5957,7 @@ export function foreignEvent(form, ctx) {
   if (REPEATING.has(form.repeat)) {
     let rule = buildRrule(form, form.all_day);
     if (!form.all_day && form.until) {
-      const zone = zoneName(ctx.timeZone);
-      const last = zonedInstant(`${form.until} 23:59:59`, zone);
-      rule = rule.replace(/UNTIL=[^;]*/, `UNTIL=${last.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`);
+      rule = rule.replace(/UNTIL=[^;]*/, `UNTIL=${utcUntil(form.until, ctx.timeZone)}`);
     }
     event.rrule = rule;
   }
@@ -6533,6 +6678,7 @@ export const STYLES = `
   .planned-time { color: var(--warning-color, #ff9800); }
   .detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .detail::before { content: '· '; }
+  .sub > .detail { margin-inline-start: -4px; } /* the gap and the space were two spaces */
   .state { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em;
     color: var(--secondary-text-color); }
   .state-icon { --mdc-icon-size: 16px; }
@@ -6551,6 +6697,7 @@ export const STYLES = `
     .event .sub { flex-wrap: wrap; }
     .event .detail { flex-basis: 100%; }
     .event .detail::before { content: none; }
+    .event .sub > .detail { margin-inline-start: 0; }
     .state-text { display: none; }
   }
   .empty, .message { color: var(--secondary-text-color); padding: 8px 0; }
@@ -6606,7 +6753,9 @@ export const STYLES = `
   .layout .toolbar button.search-button, .toolbar button.search-button { flex: none; width: ${SEARCH_BUTTON_PX}px;
     min-width: ${SEARCH_BUTTON_PX}px; height: ${SEARCH_BUTTON_PX}px; padding: 0; border-radius: ${SEARCH_BUTTON_PX / 2}px;
     --mdc-icon-size: 24px; }
-  /* The floating + (issue #97): a zero-height sticky wrapper, the button
+  /* Wide, the view symbols are 22 px svgs; a 24 px glyph looks larger (the tap area stays 44 px). */
+  .layout.wide .toolbar button.search-button { --mdc-icon-size: 20px; }
+  /* The floating +(issue #97): a zero-height sticky wrapper, the button
      catches the pointer; the card leaves room at its end. */
   :host(.has-fab) ha-card { margin-bottom: 80px; }
   .fab-box { position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); height: 0;
@@ -6717,7 +6866,9 @@ export const STYLES = `
   /* Must outweigh the scroll grid's block rule above to centre the symbol. */
   .grid.scroll .block[data-symbol]:not([data-compact]) { align-items: center; padding: 0; overflow: hidden; }
   .block-symbol { --mdc-icon-size: ${BLOCK_SYMBOL_PX}px; height: ${BLOCK_SYMBOL_PX}px; width: ${BLOCK_SYMBOL_PX}px; flex: none; }
-  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center; }
+  .grid.scroll .block[data-symbol][data-people] .people { position: static; justify-content: center;
+    flex-direction: column; align-items: center; }
+  .grid.scroll .block[data-symbol] .avatar + .avatar { margin-left: 0; margin-top: ${PICTURE_STEP_PX - PICTURE_PX}px; }
   .block-head { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .block-head .block-icon, .block-head .block-state { align-self: flex-start; height: ${BLOCK_LINE_PX}px; }
   .block-time { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -7233,6 +7384,10 @@ export class CunningPlanCard extends Base {
    */
   set search(value) {
     const open = Boolean(value) && Boolean(this._page);
+    // After a tap on a result the page may draw once more before its new
+    // address is there; that old "open" must not use up the kept search (#237).
+    if (!open) this._resultLeaving = false;
+    else if (this._resultLeaving) return;
     if (open === Boolean(this._searchOpen)) return;
     this._searchOpen = open;
     if (open) this._startSearch();
@@ -7252,6 +7407,7 @@ export class CunningPlanCard extends Base {
   /** The magnifier: a new search, loaded anew. */
   _askSearch() {
     this._searchState = null;
+    this._resultLeaving = false;
     this._tellSearch('open');
   }
 
@@ -7370,7 +7526,12 @@ export class CunningPlanCard extends Base {
       else if (more != null) selector = `[data-more="${more}"]`;
     }
     // The minute's redraw keeps where the results were scrolled to; new text starts at the top.
-    const scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    let scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    // Back from a result: where the list was, once its rows are there again.
+    if (state.scroll != null && !state.loading) {
+      scrollTop = state.scroll;
+      state.scroll = null;
+    }
     state.drawnText = state.text;
     view.results.replaceChildren(...module.renderSearchResults(document, model, ctx));
     view.results.scrollTop = scrollTop;
@@ -7411,7 +7572,10 @@ export class CunningPlanCard extends Base {
       this._storePage();
     }
     state.kept = true;
+    // Hidden, the list may forget where it was scrolled to.
+    state.scroll = this._searchView?.results?.scrollTop ?? null;
     this._searchOpen = false;
+    this._resultLeaving = true;
     this._tellSearch('result');
     this.openEvent({ entity, uid, recurrenceId, day: startDay });
   }
@@ -8036,9 +8200,9 @@ export class CunningPlanCard extends Base {
         this._closeDialog();
         return;
       }
-      const scopes = foreignScopeChoices(edit.event, foreignChange);
+      const scopes = foreignScopeChoices(scopeEvent(edit.event, edit.targets), foreignChange);
       if (scopes.length) {
-        const note = countNote(foreignChange, edit.form, ctx, { foreign: true });
+        const note = countNote(foreignChange, edit.form, ctx);
         edit.pending = { kind: 'save', data: {}, scopes, note };
         this._setMode('scope');
         return;
@@ -8051,7 +8215,7 @@ export class CunningPlanCard extends Base {
       this._closeDialog();
       return;
     }
-    const scopes = scopeChoices(edit.event, change);
+    const scopes = scopeChoices(scopeEvent(edit.event, edit.targets), change);
     if (scopes.length) {
       const note = countNote(change, edit.form, ctx);
       edit.pending = { kind: 'save', data: change.data, scopes, note, follow: change.follow };
@@ -8105,7 +8269,7 @@ export class CunningPlanCard extends Base {
 
   _delete() {
     const edit = this._edit;
-    const scopes = scopeChoices(edit.targets.find((target) => target.recurrenceId) ?? edit.event);
+    const scopes = scopeChoices(scopeEvent(edit.event, edit.targets));
     if (scopes.length) {
       edit.pending = { kind: 'delete', data: {}, scopes };
       this._setMode('scope');

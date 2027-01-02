@@ -39,7 +39,7 @@ import {
   stepsUrl,
   todayUrl,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-panel.js';
-import { PAGE_CHANGED_EVENT, SEARCH_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { CunningPlanCard, PAGE_CHANGED_EVENT, SEARCH_EVENT } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 import { DESIGN } from '../custom_components/cunning_plan/frontend/cunning-plan-design.js';
 import * as stepsLib from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 import { TODAY_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
@@ -898,6 +898,56 @@ describe('the search of the Calendar tab (#225)', () => {
     expect(card.search).toBe(true);
   });
 
+  it('comes back from a result to the same search, with the real card (#237)', async () => {
+    const stub = history(null);
+    const card = new CunningPlanCard();
+    card._render = vi.fn();
+    card._load = vi.fn();
+    card._storePage = vi.fn();
+    card.openEvent = vi.fn(async () => {});
+    card.listeners = {};
+    card.addEventListener = (type, fn) => (card.listeners[type] = fn);
+    card.removeEventListener = () => {};
+    card.dispatchEvent = (ev) => card.listeners[ev.type]?.(ev);
+    const lesson = { uid: 'uid-1', summary: 'Piano lesson', start: { dateTime: '2027-01-14T10:00:00+01:00' }, end: { dateTime: '2027-01-14T11:00:00+01:00' } };
+    const callApi = vi.fn(async () => [lesson]);
+    const prefix = '/cunning_plan';
+    const { panel } = page({ tabs: TWO, prefix, path: '/calendar', card, hassExtra: { callApi, config: { time_zone: 'Europe/Zurich' } } });
+    await vi.waitFor(() => expect(card._config).toBeTruthy());
+    // The magnifier, then Home Assistant sets the search's address.
+    card._askSearch();
+    expect(stub.pushState).toHaveBeenLastCalledWith(SEARCH_STATE, '', `${prefix}/calendar/search`);
+    panel.route = { prefix, path: '/calendar/search' };
+    await vi.waitFor(() => expect(card._searchState?.events?.length).toBeGreaterThan(0));
+    const reads = callApi.mock.calls.length;
+    card._searchState.text = 'piano';
+    const results = card._searchState.events;
+    card._searchItems = [{ event: results[0] }];
+    card._searchView = { results: { scrollTop: 240 } };
+    // A result: the card asks for the calendar, and the event opens.
+    card._openResult(0);
+    expect(stub.pushState).toHaveBeenLastCalledWith(null, '', `${prefix}/calendar`);
+    expect(card.openEvent).toHaveBeenCalledTimes(1);
+    // While it opens, the page draws once more with the old address still there.
+    panel.route = { prefix, path: '/calendar/search' };
+    panel.hass = hass({ callApi, config: { time_zone: 'Europe/Zurich' } });
+    expect(card.search).toBe(false);
+    // Then the new address; later Back of the browser.
+    panel.route = { prefix, path: '/calendar' };
+    expect(card.search).toBe(false);
+    panel.route = { prefix, path: '/calendar/search' };
+    expect(card.search).toBe(true);
+    expect(card._searchState.text).toBe('piano');
+    expect(card._searchState.events).toBe(results);
+    expect(card._searchState.scroll).toBe(240);
+    expect(callApi).toHaveBeenCalledTimes(reads);
+    // The magnifier afterwards starts anew.
+    panel.route = { prefix, path: '/calendar' };
+    card._askSearch();
+    panel.route = { prefix, path: '/calendar/search' };
+    expect(card._searchState.text).toBe('');
+  });
+
   it('gives nothing of it to a user switched off for the page', async () => {
     history();
     const callWS = vi.fn(async () => ({ calendars: {}, settings: { page: false, can_edit: false } }));
@@ -1037,8 +1087,8 @@ describe('page colors', () => {
 // The common design (issue #159). A newer one is copied whole, with its commit
 // and its hash here.
 describe('design.css', () => {
-  const COMMIT = '799b4f9';
-  const SHA256 = '178b3d998af473f4a9864ea29bc4d753dde7c2611d71f9a1bc7a4eb4463aca76';
+  const COMMIT = '6892710';
+  const SHA256 = 'f0bf7438899495ff2ece0e8e10539caa53ad7eec116b34b7a01f38a86bdbcf47';
 
   it('has the way back, the steps, the ways, a setting and a select', () => {
     for (const part of ['.way-back {', '.steps {', '.ways {', '.setting {', '.select {']) {

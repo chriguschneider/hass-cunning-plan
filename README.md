@@ -42,7 +42,7 @@ Home Assistant's calendar knows titles and times. Cunning Plan adds calendars wh
 
 The calendars also appear in Home Assistant's own calendar. Everything stays on your system.
 
-![A week in the card, and next to it the list with planned and actual times](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-week-and-list.png)
+![The calendar page with the week of four people and the garden, and beside it the tab Today on a phone](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-beta.2.png)
 
 > **Beta:** everything below works, but few people have used it yet. Have a backup, and tell me in the [issues](https://github.com/chriguschneider/hass-cunning-plan/issues) what goes wrong.
 
@@ -67,9 +67,17 @@ Open **Calendar** with the Cunning Plan symbol in the sidebar. As long as there 
 
 Every step is saved at once (step 4 with **Finish**), and you can stop at any time. Everything can be changed later on the tab **Setup**, including your own event types and fields. [More on setting up](docs/guide.md#configuration)
 
+![Step 3 of 4 of Step by step: event types such as School, Sleep and Football, each with a switch](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-steps.png)
+
 ## The calendar page
 
 The page has three tabs: **Calendar** (your calendars first, then the others, with a search), **Today** (the day at a glance, and "Did this happen?" for events nobody reported) and **Setup** (for administrators, or everyone who may change events if you allow it). An administrator can rename it, let it replace the standard calendar or keep it from single users. [The calendar page in detail](docs/guide.md#the-calendar-page)
+
+![The tab Calendar: a week with the events of all calendars, and at the left what runs now, a small month and a switch per calendar](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-calendar.png)
+
+![The tab Today: the next event, the question whether football practice took place, one tile per person and the events of tomorrow](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-today.png)
+
+![Three phone screens of the page: the week in Calendar, Today and the overview of Setup](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-phone.png)
 
 ## The card
 

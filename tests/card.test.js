@@ -83,6 +83,7 @@ import {
   parseRrule,
   repeatChoices,
   scopeChoices,
+  scopeEvent,
   serviceMessage,
   updateChanges,
   weekdayOf,
@@ -103,6 +104,7 @@ import {
   BLOCK_MIN_PX,
   GRID_START_MINUTES,
   blockContent,
+  symbolSize,
   blockMinMinutes,
   columnWidth,
   gridScale,
@@ -113,6 +115,8 @@ import {
   picturesBesideTitle,
   picturesThatFit,
   picturesWidth,
+  BLOCK_EDGE_PX,
+  BLOCK_SYMBOL_PX,
   monthDayEvents,
   monthWeeks,
   MONTH_ROUTINE_ICONS,
@@ -192,6 +196,7 @@ import {
   foreignScopeChoices,
   foreignEditTarget,
   foreignFormFromEvent,
+  foreignEvent,
   foreignLimit,
   foreignUpdateCalls,
   foreignUpdateEvent,
@@ -2303,8 +2308,6 @@ describe('data sent', () => {
     expect(countNote(other, fewer, EDIT)).toBe('The 4 times count from this event on.');
     expect(countNote(other, fewer, de)).toBe('Die 4 Mal zählen ab diesem Termin.');
     expect(scopeChoices(monthly, other)).toEqual(['future']);
-    // A foreign calendar decides itself.
-    expect(countNote(kept, { ...initial, interval: 2 }, EDIT, { foreign: true })).toBe('The 10 times count from this event on.');
     // No count, no line.
     const endless = { ...initial, ends: 'never' };
     expect(countNote(updateChanges(initial, endless, monthly, EDIT), endless, EDIT)).toBe('');
@@ -3286,7 +3289,8 @@ describe('grid with a panel: drawing', () => {
     const small = narrow.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
     expect(small.attributes).toHaveProperty('data-symbol');
     expect(walk(small).some((n) => n.className === 'block-time')).toBe(false);
-    expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThan(3);
+    // The pictures stand below each other where the height allows (#238).
+    expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThanOrEqual(3);
     for (const name of ['Alex', 'Sam', 'Kim']) expect(small.attributes['aria-label']).toContain(name);
     // A one-line block in the day view has its time behind the title.
     const wake = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('Wake up'));
@@ -3296,11 +3300,34 @@ describe('grid with a panel: drawing', () => {
     expect(head.children.at(-1).text).toBe('06:45 – 07:00');
   });
 
+  it('sizes the symbol to the column, at least 12 px, and leaves it out below (#238)', () => {
+    const times = { start: '08:20', end: '11:50' };
+    expect(symbolSize(39)).toBe(18);
+    expect(symbolSize(15.9)).toBe(15);
+    expect(symbolSize(12)).toBe(12);
+    expect(symbolSize(11.9)).toBe(0);
+    const block = { height: 46, title: 'Swimming', ...times, people: 1, symbol: true };
+    expect(blockContent({ ...block, width: 11 + 14 })).toMatchObject({ symbol: true, symbolPx: 14, pictures: 0 });
+    expect(blockContent({ ...block, width: 11 + 10 })).toMatchObject({ symbol: true, symbolPx: 0 });
+  });
+
+  it('stacks the pictures of several people below the symbol, else the first and "+n" (#238)', () => {
+    const times = { start: '08:20', end: '11:50' };
+    const block = { title: 'Swimming', ...times, symbol: true, width: 50 };
+    // Symbol 18 px and the edge, then 16 px for the first picture, 12 px for each further one.
+    const room = (pictures) => BLOCK_EDGE_PX + BLOCK_SYMBOL_PX + picturesWidth(pictures);
+    expect(blockContent({ ...block, height: room(3), people: 3 })).toMatchObject({ pictures: 3, more: 0 });
+    expect(blockContent({ ...block, height: room(2), people: 3 })).toMatchObject({ pictures: 1, more: 2 });
+    expect(blockContent({ ...block, height: room(1), people: 3 })).toMatchObject({ pictures: 0, more: 3 });
+    expect(blockContent({ ...block, height: room(1) - 1, people: 3 })).toMatchObject({ pictures: 0, more: 0 });
+    expect(blockContent({ ...block, width: 25, height: room(3), people: 3 })).toMatchObject({ pictures: 0, more: 0 });
+  });
+
   it('draws three events at the same time as symbols that keep the whole label (#136)', () => {
     const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
     const titles = ['Swimming', 'Piano', 'Football'];
     const events = indexAll(titles.map((summary) => on(ALEX, '2027-01-12T15:00', '2027-01-12T16:30', { summary })));
-    const nodes = walk(renderTimeGrid(fakeDocument(), week, events, { ...ctx, grid: gridScale('narrow', 390) }));
+    const nodes = walk(renderTimeGrid(fakeDocument(), week, events, { ...ctx, grid: gridScale('narrow', 600) }));
     const blocks = nodes.filter((n) => n.className === 'block');
     expect(blocks).toHaveLength(3);
     for (const title of titles) {
@@ -7145,7 +7172,9 @@ describe('foreign calendars: change (#129)', () => {
         'FREQ=MONTHLY;BYDAY=TU;BYSETPOS=2',
         'FREQ=YEARLY;BYMONTH=1',
         'FREQ=WEEKLY;BYDAY=TU;WKST=SU',
-        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T225959Z',
+        // In UTC, but not the end of a day in Zurich.
+        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T230000Z',
+        'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T215959Z',
         'FREQ=MONTHLY;BYDAY=3TU',
       ]) {
         const event = foreignSeries(rrule);
@@ -7168,10 +7197,11 @@ describe('foreign calendars: change (#129)', () => {
       const later = { ...form, end: '2027-01-12 17:00:00' };
       expect(foreignUpdateEvent(later, event, ctx, 'future').rrule).toBe(stored);
       const every2 = { ...form, interval: 2 };
-      expect(foreignUpdateEvent(every2, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;INTERVAL=2;COUNT=5');
+      // A new repetition ends on the day of the 5th from here (issue #237): 12 September.
+      expect(foreignUpdateEvent(every2, event, ctx, 'future').rrule).toBe('FREQ=MONTHLY;INTERVAL=2;UNTIL=20270912T215959Z');
       const change = foreignChanges(form, every2, event, ctx);
       expect(foreignScopeChoices(event, change)).toEqual(['future']);
-      expect(countNote(change, every2, ctx, { foreign: true })).toBe('The 5 times count from this event on.');
+      expect(countNote(change, every2, ctx)).toBe('The 5 times count from this event on.');
       // A new start day takes the rule along: the second Wednesday.
       const nth = foreignSeries('FREQ=MONTHLY;BYDAY=2TU');
       const nthForm = foreignFormFromEvent(nth, ctx);
@@ -7179,6 +7209,44 @@ describe('foreign calendars: change (#129)', () => {
       expect(foreignUpdateEvent(moved, nth, ctx, 'future').rrule).toBe('FREQ=MONTHLY;BYDAY=2WE');
       expect(foreignUpdateEvent(moved, nth, ctx, 'this').rrule).toBeUndefined();
       expect(foreignScopeChoices(nth, foreignChanges(nthForm, moved, nth, ctx))).toEqual(['this', 'future']);
+    });
+
+    it('reads a last day in UTC as the card writes it, in Zurich, Los Angeles and Auckland', () => {
+      const form = { all_day: false, start: '2027-01-12 15:00:00', end: '2027-01-12 16:00:00', summary: 'Dance', repeat: 'weekly', weekdays: ['TU'], ends: 'until' };
+      // Days around each zone's clock changes of 2027, and an ordinary one.
+      const days = ['2027-03-13', '2027-03-14', '2027-03-27', '2027-03-28', '2027-04-03', '2027-04-04', '2027-09-25', '2027-09-26', '2027-10-30', '2027-10-31', '2027-11-06', '2027-11-07', '2027-06-15'];
+      for (const timeZone of ['Europe/Zurich', 'America/Los_Angeles', 'Pacific/Auckland']) {
+        for (const until of days) {
+          const rrule = foreignEvent({ ...form, until }, { timeZone }).rrule;
+          expect(rrule, `${timeZone} ${until}`).toMatch(/;UNTIL=\d{8}T\d{6}Z$/);
+          expect(parseRrule(rrule, { day: '2027-01-12', timeZone }), `${timeZone} ${until}`).toMatchObject({
+            repeat: 'weekly',
+            ends: 'until',
+            until,
+          });
+        }
+      }
+      // Zurich on 28 March 2027 ends at 23:59:59+02:00, on 27 March at +01:00.
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270328T215959Z', { timeZone: TZ }).until).toBe('2027-03-28');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270327T225959Z', { timeZone: TZ }).until).toBe('2027-03-27');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270328T225959Z', { timeZone: TZ }).repeat).toBe('custom');
+      // Another time of day stays custom; without a zone (all day) too.
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270131T120000Z', { timeZone: TZ }).repeat).toBe('custom');
+      expect(parseRrule('FREQ=DAILY;UNTIL=20270226T225959Z').repeat).toBe('custom');
+    });
+
+    it('shows and edits the last day of a foreign series; saving something else sends the stored rule', () => {
+      const stored = 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226T225959Z';
+      const event = foreignSeries(stored);
+      const form = foreignFormFromEvent(event, ctx);
+      expect(form).toMatchObject({ repeat: 'weekly', ends: 'until', until: '2027-02-26' });
+      expect(repeatText(event, ctx)).not.toBe(stored);
+      expect(repeatText(event, ctx)).toContain('until');
+      expect(foreignUpdateEvent({ ...form, summary: 'Dance' }, event, ctx, 'future').rrule).toBe(stored);
+      const later = { ...form, until: '2027-03-30' };
+      expect(foreignUpdateEvent(later, event, ctx, 'future').rrule).toBe('FREQ=WEEKLY;BYDAY=TU;UNTIL=20270330T215959Z');
+      // An all-day series keeps a UTC last day as it is.
+      expect(eventRule({ ...event, allDay: true, startDay: '2027-01-12' }, ctx).repeat).toBe('custom');
     });
 
     it('offers no repetition for an occurrence that comes without a rule', () => {
@@ -7247,5 +7315,80 @@ describe('Groundhog Day', () => {
     expect(quips('2027-01-13', false, { quips: true })).toEqual([]);
     // A card on a dashboard never gets `quips`.
     expect(quips('2027-01-12', true, {})).toEqual([]);
+  });
+});
+
+describe('saving a merged event with a series among its targets (#234)', () => {
+  const RID = '20270112T090000';
+  const single = (uid = 'a', entity = ALEX) => ({
+    ...event({ uid, summary: 'Football', description: 'Front lawn' }),
+    entity,
+  });
+  const occurrence = () => ({
+    ...event({ uid: 's', recurrence_id: RID, rrule: 'FREQ=DAILY', summary: 'Football', description: 'Front lawn' }),
+    entity: SAM,
+  });
+  // A card without a DOM, its dialog opened on `targets[0]` for everyone.
+  const editing = (targets, change) => {
+    const card = new CunningPlanCard();
+    card._renderDialog = vi.fn();
+    card._closeDialog = vi.fn();
+    card._callTargets = vi.fn();
+    card._editContext = () => EDIT;
+    const initial = formFromEvent(targets[0], EDIT);
+    card._edit = { event: targets[0], targets, initial, form: { ...initial, ...change }, picked: new Set() };
+    return card;
+  };
+  const sent = (card) => card._callTargets.mock.calls.at(-1)[0];
+  const moved = { start: '2027-01-12 09:30:00', end: '2027-01-12 10:30:00' };
+
+  it('picks the occurrence of a series, else the opened event', () => {
+    expect(scopeEvent(single(), [single(), occurrence()]).uid).toBe('s');
+    expect(scopeEvent(single(), [single()]).uid).toBe('a');
+    expect(scopeEvent(single()).uid).toBe('a');
+  });
+
+  it('asks the scope when only the second target repeats, and "only this one" names the occurrence', () => {
+    const card = editing([single(), occurrence()], { description: 'Back lawn' });
+    card._save();
+    expect(card._edit.mode).toBe('scope');
+    expect(card._edit.pending.scopes).toEqual(['this', 'future', 'all']);
+    expect(card._callTargets).not.toHaveBeenCalled();
+    card._applyScope('this');
+    expect(sent(card)).toEqual([
+      { entity: ALEX, service: 'update_event', data: { uid: 'a', description: 'Back lawn' } },
+      { entity: SAM, service: 'update_event', data: { uid: 's', recurrence_id: RID, description: 'Back lawn' } },
+    ]);
+  });
+
+  it('offers no "all" for new times, and no series call goes out without its occurrence', () => {
+    for (const scope of ['this', 'future']) {
+      const card = editing([single(), occurrence()], moved);
+      card._save();
+      expect(card._edit.pending.scopes).toEqual(['this', 'future']);
+      card._applyScope(scope);
+      const series = sent(card).find((call) => call.entity === SAM);
+      expect(series.data).toMatchObject({ uid: 's', recurrence_id: RID, start_date_time: moved.start });
+    }
+  });
+
+  it('still asks with the series first, and saves merged single events without a question', () => {
+    const first = editing([occurrence(), single()], { description: 'Back lawn' });
+    first._save();
+    expect(first._edit.pending.scopes).toEqual(['this', 'future', 'all']);
+    first._applyScope('future');
+    expect(sent(first)[0].data).toEqual({
+      uid: 's',
+      recurrence_id: RID,
+      recurrence_range: 'THISANDFUTURE',
+      description: 'Back lawn',
+    });
+    const singles = editing([single(), single('b', SAM)], { description: 'Back lawn' });
+    singles._save();
+    expect(singles._edit.mode).toBeUndefined();
+    expect(sent(singles)).toEqual([
+      { entity: ALEX, service: 'update_event', data: { uid: 'a', description: 'Back lawn' } },
+      { entity: SAM, service: 'update_event', data: { uid: 'b', description: 'Back lawn' } },
+    ]);
   });
 });

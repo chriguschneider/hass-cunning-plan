@@ -33,6 +33,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.cunning_plan.const import DOMAIN
 from custom_components.cunning_plan.follower import (
+    FOLLOW_AHEAD,
     MISSING_AFTER,
     FollowKind,
     ForeignEvent,
@@ -297,6 +298,32 @@ def test_plan_returns_what_was_skipped_as_gone() -> None:
     assert [(c.kind, c.start) for c in changes] == [(FollowKind.RETURN, _at(11, 9))]
 
 
+def test_plan_others_keep_their_partners() -> None:
+    """Read wide, a deleted occurrence is not taken for its neighbour's."""
+    gone = _linked(_at(13, 9), progress="skipped", missing=True)
+    others = [_linked(_at(day, 9), progress="done") for day in (12, 14)]
+    theirs = [_foreign(_at(12, 9)), _foreign(_at(14, 9))]
+    changes, _ = plan([gone], theirs, missing_since={}, now=_at(20, 0), tz=UTC)
+    assert [c.kind for c in changes] == [FollowKind.RETURN]  # the neighbour
+    changes, _ = plan(
+        [gone], theirs, missing_since={}, now=_at(20, 0), tz=UTC, others=others
+    )
+    assert changes == []
+
+
+def test_pair_a_series_read_over_years() -> None:
+    """Three years of a daily series pair day by day, and quickly."""
+    start = datetime.datetime(2027, 1, 1, 9, tzinfo=UTC)
+    days = [start + datetime.timedelta(days=n) for n in range(3 * 365)]
+    ours = [_linked(day) for day in days]
+    theirs = [_foreign(day + datetime.timedelta(hours=2)) for day in days]
+    result = pair(ours, theirs, UTC)
+    assert len(result) == len(ours)
+    assert all(
+        result[o.key].start == o.start + datetime.timedelta(hours=2) for o in ours
+    )
+
+
 # --- with Home Assistant -----------------------------------------------------
 
 ALEX = "calendar.alex"
@@ -316,6 +343,7 @@ class FakeCalendar(CalendarEntity):
         self.events: list[CalendarEvent] = []
         self.error: Exception | None = None
         self.reads = 0
+        self.windows: list[tuple[datetime.datetime, datetime.datetime]] = []
 
     @property
     def event(self) -> CalendarEvent | None:
@@ -328,6 +356,7 @@ class FakeCalendar(CalendarEntity):
         end_date: datetime.datetime,
     ) -> list[CalendarEvent]:
         self.reads += 1
+        self.windows.append((start_date, end_date))
         if self.error is not None:
             raise self.error
         return [
@@ -671,6 +700,139 @@ async def test_gone_once_twice_and_back(
     [metadata] = [read_metadata(e.extras) for e in _file(hass).events]
     assert metadata.reason is None
     assert metadata.planned_start is None
+
+
+def _wide_reads(fake: FakeCalendar) -> int:
+    """Reads over more than the 60 days ahead."""
+    return sum(end - start > FOLLOW_AHEAD for start, end in fake.windows)
+
+
+async def _ours_all(hass: HomeAssistant) -> list[dict[str, Any]]:
+    response = await _call(
+        hass,
+        "get_events",
+        start_date_time="2026-01-01 00:00:00",
+        end_date_time="2029-01-01 00:00:00",
+    )
+    return response[ALEX]["events"]
+
+
+def _other_event() -> CalendarEvent:
+    """Someone else's event, so a read within 60 days is never empty."""
+    other = _event(
+        _utc("2027-01-20T09:00:00+00:00"),
+        _utc("2027-01-20T10:00:00+00:00"),
+        recurrence_id="g7x_other",
+    )
+    other.uid = "someone-else"
+    return other
+
+
+async def test_moved_far_is_followed_and_never_gone(
+    hass: HomeAssistant, family: FakeCalendar, freezer
+) -> None:
+    other = _other_event()
+    family.events = [
+        _event(_utc("2027-01-13T09:00:00+00:00"), _utc("2027-01-13T10:00:00+00:00")),
+        other,
+    ]
+    uid = await _mowing(hass, "2027-01-13 09:00:00", "2027-01-13 10:00:00")
+    await _link(hass, uid)
+    progress = await _attach(hass, "progress_changed")
+    assert _wide_reads(family) == 0
+
+    # 100 days later: beyond the 60 days read every 15 minutes.
+    family.events = [
+        _event(_utc("2027-04-23T09:00:00+00:00"), _utc("2027-04-23T10:00:00+00:00")),
+        other,
+    ]
+    await _later(hass, freezer)
+    [event] = await _ours_all(hass)
+    assert event["start"] == "2027-04-23T09:00:00+00:00"
+    assert event["progress"] == "planned"
+    assert event["source"]["missing"] is False
+    assert _wide_reads(family) == 1
+
+    for _ in range(3):
+        await _later(hass, freezer)
+    [event] = await _ours_all(hass)
+    assert event["progress"] == "planned"
+    assert event["start"] == "2027-04-23T09:00:00+00:00"
+    assert progress == []
+    assert _wide_reads(family) == 1
+
+
+async def test_deleted_is_gone_and_comes_back_when_found_far(
+    hass: HomeAssistant, family: FakeCalendar, freezer
+) -> None:
+    other = _other_event()
+    family.events = [
+        _event(_utc("2027-01-13T09:00:00+00:00"), _utc("2027-01-13T10:00:00+00:00")),
+        other,
+    ]
+    uid = await _mowing(hass, "2027-01-13 09:00:00", "2027-01-13 10:00:00")
+    await _link(hass, uid)
+
+    # Really deleted: looked for far away in both reads, then gone.
+    family.events = [other]
+    await _later(hass, freezer)
+    assert _wide_reads(family) == 1
+    await _later(hass, freezer)
+    [event] = await _ours_all(hass)
+    assert event["progress"] == "skipped"
+    assert event["source"]["missing"] is True
+    assert _wide_reads(family) == 2
+
+    # Gone already: not looked for far away every 15 minutes.
+    for _ in range(4):
+        await _later(hass, freezer)
+    assert _wide_reads(family) == 2
+
+    # Back, far away, after our own day is over: found in the daily look.
+    family.events = [
+        _event(_utc("2027-04-23T09:00:00+00:00"), _utc("2027-04-23T10:00:00+00:00")),
+        other,
+    ]
+    await _later(hass, freezer, minutes=25 * 60)
+    assert dt_util.utcnow() > _utc("2027-01-13T10:00:00+00:00")
+    [event] = await _ours_all(hass)
+    assert event["progress"] == "planned"
+    assert event["source"]["missing"] is False
+    assert event["reason"] is None
+    assert event["start"] == "2027-04-23T09:00:00+00:00"
+    assert _wide_reads(family) == 3
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["read error", "empty answer"])
+async def test_wide_read_fails_nothing_counts_as_gone(
+    hass: HomeAssistant, family: FakeCalendar, freezer, empty: bool
+) -> None:
+    other = _other_event()
+    family.events = [
+        _event(_utc("2027-01-13T09:00:00+00:00"), _utc("2027-01-13T10:00:00+00:00")),
+        other,
+    ]
+    uid = await _mowing(hass, "2027-01-13 09:00:00", "2027-01-13 10:00:00")
+    await _link(hass, uid)
+    family.events = [other]
+
+    narrow = FakeCalendar.async_get_events
+
+    async def fail_wide(self, hass, start_date, end_date):
+        if end_date - start_date > FOLLOW_AHEAD:
+            self.windows.append((start_date, end_date))
+            if empty:
+                return []
+            raise HomeAssistantError("timeout")
+        return await narrow(self, hass, start_date, end_date)
+
+    family.async_get_events = fail_wide.__get__(family)
+    for _ in range(3):
+        await _later(hass, freezer)
+    [event] = await _ours_all(hass)
+    assert event["progress"] == "planned"
+    assert event["source"]["missing"] is False
+    assert _wide_reads(family) == 3
 
 
 async def test_skipped_by_the_user_does_not_return(

@@ -230,7 +230,16 @@ export function renderResult(doc, item, index, ctx) {
   view.index = index;
   const row = renderEvent(doc, view);
   if (item.repeats) {
-    findByClass(row, 'sub')?.appendChild(el(doc, 'span', 'repeats', searchText(ctx.lang, 'repeats')));
+    const repeats = el(doc, 'span', 'repeats', searchText(ctx.lang, 'repeats'));
+    const time = findByClass(row, 'time');
+    if (time) {
+      // The dot stays with the time before it: a narrow line breaks only
+      // after it, never with the dot first on the new line (#237).
+      time.className = 'time with-repeats';
+      time.replaceChildren(el(doc, 'span', 'time-text', `${view.time}\u00a0·`), el(doc, 'span', 'gap', ' '), repeats);
+    } else {
+      findByClass(row, 'sub')?.appendChild(repeats);
+    }
     row.setAttribute('aria-label', `${eventLabel(view)} · ${searchText(ctx.lang, 'repeats')}`);
   }
   return row;
@@ -313,10 +322,11 @@ export const SEARCH_STYLES = `
     border: 1px solid var(--divider-color); border-radius: 22px; }
   .search-back:focus-visible, .search-input:focus-visible, .search-more:focus-visible {
     outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .search-input:focus-visible { border-color: transparent; }
   .search-results { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;
     container-type: inline-size; padding-bottom: var(--cunning-plan-fab-space, 0px); }
   .search-more { display: block; min-height: 44px; margin: 4px 0; padding: 0 12px; border: none; background: none;
     font: inherit; font-weight: 500; color: var(--primary-color); cursor: pointer; }
-  .repeats { flex: none; }
-  .repeats::before { content: '· '; }
+  .sub > .time.with-repeats { flex: 0 1 auto; min-width: 0; white-space: normal; }
+  .time-text, .repeats { white-space: nowrap; }
 `;

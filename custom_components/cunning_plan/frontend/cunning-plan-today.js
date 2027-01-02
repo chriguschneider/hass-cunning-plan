@@ -922,6 +922,11 @@ function renderRow(doc, tile, model, open) {
   return row;
 }
 
+/** Width of the time column of Tomorrow in characters: the widest time ("8:30 PM", "All day"), no more. */
+export function timeColumnChars(rows) {
+  return Math.max(0, ...rows.map((row) => String(row.time ?? '').length));
+}
+
 function renderTomorrow(doc, model, open) {
   const box = el(doc, 'section', 'box tomorrow wide');
   const head = el(doc, 'div', 'top');
@@ -931,6 +936,7 @@ function renderTomorrow(doc, model, open) {
     box.append(el(doc, 'p', 'muted', todayText(model.ctx.lang, 'nothing_planned')));
     return box;
   }
+  box.style?.setProperty?.('--time-ch', String(timeColumnChars(model.tomorrow.rows)));
   for (const row of model.tomorrow.rows) {
     const line = tapTarget(doc, 'button', row.skipped ? 'row skipped' : 'row', openTarget(row.block, model.ctx.span.tomorrow), open);
     line.append(
@@ -1044,9 +1050,13 @@ export const TODAY_STYLE = `
   .top > .needs-heading + .small { margin-left: var(--s2); }
   .title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .when-line { overflow-wrap: anywhere; }
-  .title-line > .symbol { flex: none; width: 24px; justify-content: center; }
-  /* Narrow: room for three overlapping pictures (24 + 2 × 18 px), so every title starts at the same place. */
-  .need.narrow .open > .people { width: 60px; overflow: hidden; }
+  /* The symbol stands at the left edge of the title line, so the time below it starts at the same place. */
+  .title-line > .symbol { flex: none; width: 24px; justify-content: flex-start; }
+  /* The picture column is as wide as its pictures; the title and the time start at one edge. */
+  .need .open { text-align: start; }
+  .need .open > .people { flex: none; }
+  .need .open .text { align-items: flex-start; flex: 1 1 auto; }
+  .tomorrow .time { min-width: calc(var(--time-ch, 5) * 1ch); }
   .needs .more { width: 100%; min-height: var(--tap); margin-top: var(--s2); }
   .needs-list { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
   .need { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }

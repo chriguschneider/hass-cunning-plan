@@ -1,0 +1,100 @@
+{
+  "time_zone": "Europe/Zurich",
+  "cases": [
+    {
+      "name": "monthly on the date, 10 times, the 3rd changed to 5 (issue #237)",
+      "all_day": false,
+      "series_start": "2026-11-15 10:00:00",
+      "start": "2027-01-15 10:00:00",
+      "end": "2027-01-15 11:00:00",
+      "recurrence_id": "20270115T100000",
+      "stored": "FREQ=MONTHLY;COUNT=10",
+      "change": { "count": 5 },
+      "sent": "FREQ=MONTHLY;UNTIL=20270515T215959Z",
+      "days": ["2027-01-15", "2027-02-15", "2027-03-15", "2027-04-15", "2027-05-15"]
+    },
+    {
+      "name": "daily every 3 days over the clock change in March",
+      "all_day": false,
+      "series_start": "2027-03-18 07:00:00",
+      "start": "2027-03-20 07:00:00",
+      "end": "2027-03-20 07:30:00",
+      "recurrence_id": "20270320T070000",
+      "stored": "FREQ=DAILY;COUNT=10",
+      "change": { "interval": 3, "count": 5 },
+      "sent": "FREQ=DAILY;INTERVAL=3;UNTIL=20270401T215959Z",
+      "days": ["2027-03-20", "2027-03-23", "2027-03-26", "2027-03-29", "2027-04-01"]
+    },
+    {
+      "name": "weekly on two days every 2 weeks, late in the evening, over the clock change in October",
+      "all_day": false,
+      "series_start": "2027-10-07 23:30:00",
+      "start": "2027-10-21 23:30:00",
+      "end": "2027-10-21 23:45:00",
+      "recurrence_id": "20271021T233000",
+      "stored": "FREQ=WEEKLY;BYDAY=TH;COUNT=10",
+      "change": { "interval": 2, "weekdays": ["MO", "TH"], "count": 5 },
+      "sent": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;UNTIL=20271118T225959Z",
+      "days": ["2027-10-21", "2027-11-01", "2027-11-04", "2027-11-15", "2027-11-18"]
+    },
+    {
+      "name": "monthly on the 31st, all day: months without it are skipped",
+      "all_day": true,
+      "series_start": "2026-10-31",
+      "start": "2027-01-31",
+      "end": "2027-01-31",
+      "recurrence_id": "20270131",
+      "stored": "FREQ=MONTHLY;COUNT=10",
+      "change": { "count": 4 },
+      "sent": "FREQ=MONTHLY;UNTIL=20270731",
+      "days": ["2027-01-31", "2027-03-31", "2027-05-31", "2027-07-31"]
+    },
+    {
+      "name": "monthly on the second Tuesday every 2 months",
+      "all_day": false,
+      "series_start": "2026-11-10 15:00:00",
+      "start": "2027-01-12 15:00:00",
+      "end": "2027-01-12 16:00:00",
+      "recurrence_id": "20270112T150000",
+      "stored": "FREQ=MONTHLY;BYDAY=2TU;COUNT=10",
+      "change": { "interval": 2, "count": 3 },
+      "sent": "FREQ=MONTHLY;INTERVAL=2;BYDAY=2TU;UNTIL=20270511T215959Z",
+      "days": ["2027-01-12", "2027-03-09", "2027-05-11"]
+    },
+    {
+      "name": "monthly on the last Friday, all day",
+      "all_day": true,
+      "series_start": "2026-11-27",
+      "start": "2027-01-29",
+      "end": "2027-01-29",
+      "recurrence_id": "20270129",
+      "stored": "FREQ=MONTHLY;BYDAY=-1FR;COUNT=10",
+      "change": { "count": 4 },
+      "sent": "FREQ=MONTHLY;BYDAY=-1FR;UNTIL=20270430",
+      "days": ["2027-01-29", "2027-02-26", "2027-03-26", "2027-04-30"]
+    },
+    {
+      "name": "yearly on 29 February every 2 years, all day",
+      "all_day": true,
+      "series_start": "2020-02-29",
+      "start": "2028-02-29",
+      "end": "2028-02-29",
+      "recurrence_id": "20280229",
+      "stored": "FREQ=YEARLY;COUNT=10",
+      "change": { "interval": 2, "count": 3 },
+      "sent": "FREQ=YEARLY;INTERVAL=2;UNTIL=20360229",
+      "days": ["2028-02-29", "2032-02-29", "2036-02-29"]
+    }
+  ],
+  "untouched": {
+    "name": "only the title changed: the stored rule goes, the total stays",
+    "all_day": false,
+    "series_start": "2026-11-15 10:00:00",
+    "start": "2027-01-15 10:00:00",
+    "end": "2027-01-15 11:00:00",
+    "recurrence_id": "20270115T100000",
+    "stored": "FREQ=MONTHLY;COUNT=10",
+    "total": 10,
+    "before": 2
+  }
+}
