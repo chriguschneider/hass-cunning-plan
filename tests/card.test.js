@@ -83,6 +83,7 @@ import {
   parseRrule,
   repeatChoices,
   scopeChoices,
+  scopeEvent,
   serviceMessage,
   updateChanges,
   weekdayOf,
@@ -7247,5 +7248,80 @@ describe('Groundhog Day', () => {
     expect(quips('2027-01-13', false, { quips: true })).toEqual([]);
     // A card on a dashboard never gets `quips`.
     expect(quips('2027-01-12', true, {})).toEqual([]);
+  });
+});
+
+describe('saving a merged event with a series among its targets (#234)', () => {
+  const RID = '20270112T090000';
+  const single = (uid = 'a', entity = ALEX) => ({
+    ...event({ uid, summary: 'Football', description: 'Front lawn' }),
+    entity,
+  });
+  const occurrence = () => ({
+    ...event({ uid: 's', recurrence_id: RID, rrule: 'FREQ=DAILY', summary: 'Football', description: 'Front lawn' }),
+    entity: SAM,
+  });
+  // A card without a DOM, its dialog opened on `targets[0]` for everyone.
+  const editing = (targets, change) => {
+    const card = new CunningPlanCard();
+    card._renderDialog = vi.fn();
+    card._closeDialog = vi.fn();
+    card._callTargets = vi.fn();
+    card._editContext = () => EDIT;
+    const initial = formFromEvent(targets[0], EDIT);
+    card._edit = { event: targets[0], targets, initial, form: { ...initial, ...change }, picked: new Set() };
+    return card;
+  };
+  const sent = (card) => card._callTargets.mock.calls.at(-1)[0];
+  const moved = { start: '2027-01-12 09:30:00', end: '2027-01-12 10:30:00' };
+
+  it('picks the occurrence of a series, else the opened event', () => {
+    expect(scopeEvent(single(), [single(), occurrence()]).uid).toBe('s');
+    expect(scopeEvent(single(), [single()]).uid).toBe('a');
+    expect(scopeEvent(single()).uid).toBe('a');
+  });
+
+  it('asks the scope when only the second target repeats, and "only this one" names the occurrence', () => {
+    const card = editing([single(), occurrence()], { description: 'Back lawn' });
+    card._save();
+    expect(card._edit.mode).toBe('scope');
+    expect(card._edit.pending.scopes).toEqual(['this', 'future', 'all']);
+    expect(card._callTargets).not.toHaveBeenCalled();
+    card._applyScope('this');
+    expect(sent(card)).toEqual([
+      { entity: ALEX, service: 'update_event', data: { uid: 'a', description: 'Back lawn' } },
+      { entity: SAM, service: 'update_event', data: { uid: 's', recurrence_id: RID, description: 'Back lawn' } },
+    ]);
+  });
+
+  it('offers no "all" for new times, and no series call goes out without its occurrence', () => {
+    for (const scope of ['this', 'future']) {
+      const card = editing([single(), occurrence()], moved);
+      card._save();
+      expect(card._edit.pending.scopes).toEqual(['this', 'future']);
+      card._applyScope(scope);
+      const series = sent(card).find((call) => call.entity === SAM);
+      expect(series.data).toMatchObject({ uid: 's', recurrence_id: RID, start_date_time: moved.start });
+    }
+  });
+
+  it('still asks with the series first, and saves merged single events without a question', () => {
+    const first = editing([occurrence(), single()], { description: 'Back lawn' });
+    first._save();
+    expect(first._edit.pending.scopes).toEqual(['this', 'future', 'all']);
+    first._applyScope('future');
+    expect(sent(first)[0].data).toEqual({
+      uid: 's',
+      recurrence_id: RID,
+      recurrence_range: 'THISANDFUTURE',
+      description: 'Back lawn',
+    });
+    const singles = editing([single(), single('b', SAM)], { description: 'Back lawn' });
+    singles._save();
+    expect(singles._edit.mode).toBeUndefined();
+    expect(sent(singles)).toEqual([
+      { entity: ALEX, service: 'update_event', data: { uid: 'a', description: 'Back lawn' } },
+      { entity: SAM, service: 'update_event', data: { uid: 'b', description: 'Back lawn' } },
+    ]);
   });
 });

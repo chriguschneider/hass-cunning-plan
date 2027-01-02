@@ -5064,6 +5064,17 @@ export function countNote(change, form, ctx, { foreign = false } = {}) {
  * start. "Only this one" cannot take a new repetition, and a rule taken from
  * this occurrence's day (`futureOnly`) only applies from here.
  */
+/**
+ * The event whose series decides the scope question of an edit or deletion:
+ * the first target that is an occurrence, else the opened event. A merged
+ * event may open on a single event while another calendar's member repeats;
+ * without a scope that member's call would carry no `recurrence_id` and
+ * change its whole series.
+ */
+export function scopeEvent(event, targets = []) {
+  return targets.find((target) => target?.recurrenceId) ?? event;
+}
+
 export function scopeChoices(event, { timesChanged = false, repeatChanged = false, futureOnly = false } = {}) {
   if (!event?.recurrenceId) return [];
   if (futureOnly) return [SCOPE_FUTURE];
@@ -8050,7 +8061,7 @@ export class CunningPlanCard extends Base {
         this._closeDialog();
         return;
       }
-      const scopes = foreignScopeChoices(edit.event, foreignChange);
+      const scopes = foreignScopeChoices(scopeEvent(edit.event, edit.targets), foreignChange);
       if (scopes.length) {
         const note = countNote(foreignChange, edit.form, ctx, { foreign: true });
         edit.pending = { kind: 'save', data: {}, scopes, note };
@@ -8065,7 +8076,7 @@ export class CunningPlanCard extends Base {
       this._closeDialog();
       return;
     }
-    const scopes = scopeChoices(edit.event, change);
+    const scopes = scopeChoices(scopeEvent(edit.event, edit.targets), change);
     if (scopes.length) {
       const note = countNote(change, edit.form, ctx);
       edit.pending = { kind: 'save', data: change.data, scopes, note, follow: change.follow };
@@ -8119,7 +8130,7 @@ export class CunningPlanCard extends Base {
 
   _delete() {
     const edit = this._edit;
-    const scopes = scopeChoices(edit.targets.find((target) => target.recurrenceId) ?? edit.event);
+    const scopes = scopeChoices(scopeEvent(edit.event, edit.targets));
     if (scopes.length) {
       edit.pending = { kind: 'delete', data: {}, scopes };
       this._setMode('scope');
