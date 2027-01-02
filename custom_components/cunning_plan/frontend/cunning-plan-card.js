@@ -4258,7 +4258,8 @@ export function buildRrule({ repeat, weekdays = [], until = '' }, allDay) {
 export function calendarTypes(calendarId, ctx) {
   const types = ctx.types ?? {};
   const allowed = ctx.calendars?.[calendarId]?.types;
-  return (allowed?.length ? allowed : Object.keys(types)).filter((key) => key in types);
+  const limited = ctx.calendars?.[calendarId]?.limited ?? Boolean(allowed?.length);
+  return (limited ? allowed ?? [] : Object.keys(types)).filter((key) => key in types);
 }
 
 function presetType(calendarId, ctx) {
@@ -5378,7 +5379,7 @@ export const NEW_TYPE_COLOR = '#3f51b5';
 
 /** The chosen calendars that limit their types: each gets a switch. */
 export function limitedCalendars(quick, ctx) {
-  return quick.chosen.filter((id) => (ctx.calendars?.[id]?.types ?? []).length > 0);
+  return quick.chosen.filter((id) => ctx.calendars?.[id]?.limited ?? (ctx.calendars?.[id]?.types ?? []).length > 0);
 }
 
 /** The switches of the form: limited calendars, with their names, on unless turned off. */

@@ -65,6 +65,7 @@ export const CALENDAR_TEXTS = {
     types_allowed: 'Which ones are allowed',
     types_all: 'All',
     types_some: 'Only certain ones',
+    types_none: 'No type is allowed here. Switch one on to add events.',
     default_type: 'For events from Home Assistant’s own dialog',
     default_note: 'Which type they get',
     default_none: 'None',
@@ -122,6 +123,7 @@ export const CALENDAR_TEXTS = {
     types_allowed: 'Welche erlaubt sind',
     types_all: 'Alle',
     types_some: 'Nur bestimmte',
+    types_none: 'Hier ist kein Typ erlaubt. Schalte einen ein, um Termine anzulegen.',
     default_type: 'Für Termine aus dem Dialog von Home Assistant',
     default_note: 'Welche Art sie bekommen',
     default_none: 'Keine',
@@ -267,7 +269,8 @@ export function draftFromCalendar(entity, config, hass) {
     person: data.person ?? '',
     color: data.color ?? '',
     icon: data.icon ?? '',
-    limit: types.length > 0,
+    // `limited` with no type left: only deleted types were allowed, nothing is.
+    limit: data.limited ?? types.length > 0,
     types,
     default_type: data.own ? data.default_type ?? '' : '',
   };
@@ -301,7 +304,9 @@ export function calendarSaveMessage(draft, original) {
   if (!fresh) {
     const types = draft.limit ? draft.types : [];
     const before = original.limit ? original.types : [];
-    if (!sameSet(types, before)) message.types = [...types];
+    // Lifting a limit that no type is left in changes nothing in the lists.
+    const lifted = original.limit && !draft.limit && !before.length;
+    if (lifted || !sameSet(types, before)) message.types = [...types];
     // A default that the new list does not allow would be refused: it goes with the type.
     const gone = types.length > 0 && !types.includes(draft.default_type);
     const def = gone ? '' : draft.default_type || '';
@@ -319,6 +324,7 @@ export function calendarMatches(calendar, message) {
     if (prop in message && (calendar[prop] || null) !== (message[prop] || null)) return false;
   }
   if ('types' in message && !sameSet(calendar.types ?? [], message.types)) return false;
+  if ('types' in message && (calendar.limited ?? (calendar.types ?? []).length > 0) !== message.types.length > 0) return false;
   return true;
 }
 
@@ -722,6 +728,8 @@ function renderCalendar(doc, model, h) {
         chips.append(chip);
       }
       types.append(chips);
+      // Only deleted types were left: the calendar stays limited until one is chosen.
+      if (!draft.types.length) types.append(el(doc, 'p', 'note', text('types_none')));
     }
     const allowed = draft.limit ? cal.types.filter((type) => draft.types.includes(type.key)) : cal.types;
     types.append(

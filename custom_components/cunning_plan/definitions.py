@@ -86,6 +86,20 @@ def calendar_data(values: Mapping[str, Any]) -> tuple[dict[str, Any], str | None
     return data, None
 
 
+def clean_allowed_types(
+    types: Iterable[str], stored: Iterable[str], known: Iterable[str]
+) -> list[str]:
+    """Drop keys of deleted types that the calendar stored until now (ADR-0003).
+
+    A key that is neither known nor stored stays, so the caller can refuse it.
+    If only deleted keys are left the list stays as it is: an empty list would
+    allow every type, and a calendar must not widen by itself.
+    """
+    types, stored, known = list(types), set(stored), set(known)
+    kept = [key for key in types if key in known or key not in stored]
+    return kept if kept else types
+
+
 def field_key_changed(
     stored: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]
 ) -> bool:

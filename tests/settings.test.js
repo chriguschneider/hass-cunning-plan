@@ -33,6 +33,7 @@ import {
   newDraft,
   newForm,
   parentPath,
+  limitedCalendars,
   removalMessages,
   renderTypes,
   resolveTypePage,
@@ -1185,6 +1186,23 @@ describe('what a save sends', () => {
     const was = draftFromType(SPORT, other);
     allowed.allow['calendar.school'] = true;
     expect(typeSaveMessage(allowed, was)).toEqual({ type: 'cunning_plan/type/save', key: 'sport', allow_in: ['calendar.school'] });
+  });
+
+  it('never puts a key into a message that the config does not have', () => {
+    // The server gives out only types that exist, so a deleted key cannot come back.
+    const cfg = typesConfig();
+    const known = new Set(Object.keys(cfg.types));
+    const draft = draftFromType(PLAIN, cfg);
+    const original = draftFromType(PLAIN, cfg);
+    for (const entity of Object.keys(draft.allow)) draft.allow[entity] = false;
+    for (const message of removalMessages(draft, original, cfg)) {
+      expect(message.types.every((key) => known.has(key))).toBe(true);
+    }
+  });
+
+  it('counts a calendar with only deleted types as limited', () => {
+    const cfg = typesConfig({ 'calendar.old': { name: 'Old', types: [], limited: true, control: true } });
+    expect(limitedCalendars(cfg, 'sport').find((row) => row.entity === 'calendar.old')).toMatchObject({ allowed: false });
   });
 
   it('refuses to take out the only type of a limited calendar, or its default type', () => {

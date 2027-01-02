@@ -388,3 +388,117 @@ async def test_calendar_the_user_cannot_read_is_not_named(
     _error(
         await _save(hass, client, entity_id=ALEX, color="#010203"), "unknown_calendar"
     )
+
+
+# --- a deleted type in the allowed types (#212) -----------------------------
+
+
+async def _delete_type(
+    hass: HomeAssistant, entry: MockConfigEntry, subentry_id: str
+) -> None:
+    hass.config_entries.async_remove_subentry(entry, subentry_id)
+    await hass.async_block_till_done()
+
+
+async def _calendar_config(client, entity_id: str) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": "cunning_plan/config"})
+    response = await client.receive_json()
+    assert response["success"], response
+    return response["result"]["calendars"][entity_id]
+
+
+async def test_deleted_type_does_not_block_saving(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    """The old key is not given out, and leaves with the next save."""
+    client = await _client(hass, hass_ws_client)
+    await _delete_type(hass, entry, "type_school")
+    assert _data(entry, "cal_alex")["types"] == ["sleep", "school"]
+
+    config = await _calendar_config(client, ALEX)
+    assert config["types"] == ["sleep"]
+    assert config["limited"] is True
+    # Only reading stored nothing.
+    assert _data(entry, "cal_alex")["types"] == ["sleep", "school"]
+
+    # An old page still sends the deleted key.
+    _ok(await _save(hass, client, entity_id=ALEX, types=["sleep", "school"]))
+    assert _data(entry, "cal_alex")["types"] == ["sleep"]
+
+
+async def test_type_save_allow_in_drops_deleted_type(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    client = await _client(hass, hass_ws_client)
+    await _delete_type(hass, entry, "type_school")
+
+    await client.send_json_auto_id(
+        {"type": "cunning_plan/type/save", "name": "Piano", "allow_in": [ALEX]}
+    )
+    response = await client.receive_json()
+    await hass.async_block_till_done()
+
+    assert response["success"], response
+    assert _data(entry, "cal_alex")["types"] == ["sleep", "piano"]
+
+
+async def test_switching_a_type_off_with_a_deleted_one_stored(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    client = await _client(hass, hass_ws_client)
+    await _delete_type(hass, entry, "type_school")
+
+    config = await _calendar_config(client, ALEX)
+    assert config["types"] == ["sleep"]
+    # Allowing a second type and switching it off again.
+    await client.send_json_auto_id(
+        {"type": "cunning_plan/type/save", "name": "Piano", "allow_in": [ALEX]}
+    )
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    _ok(await _save(hass, client, entity_id=ALEX, types=["sleep"]))
+
+    assert _data(entry, "cal_alex")["types"] == ["sleep"]
+
+
+async def test_calendar_with_only_deleted_types_stays_limited(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    client = await _client(hass, hass_ws_client)
+    hass.config_entries.async_update_subentry(
+        entry,
+        entry.subentries["cal_alex"],
+        data={"name": "Alex", "types": ["school"], "person": "person.alex"},
+    )
+    await hass.async_block_till_done()
+    await _delete_type(hass, entry, "type_school")
+
+    config = await _calendar_config(client, ALEX)
+    assert config["types"] == []
+    assert config["limited"] is True
+
+    # Saving something else, or the list as an old page has it, stays limited.
+    _ok(await _save(hass, client, entity_id=ALEX, name="Alex B"))
+    _ok(await _save(hass, client, entity_id=ALEX, types=["school"]))
+    assert _data(entry, "cal_alex")["types"] == ["school"]
+    assert (await _calendar_config(client, ALEX))["limited"] is True
+
+    # The next real choice stores a clean list.
+    _ok(await _save(hass, client, entity_id=ALEX, types=["sleep"]))
+    assert _data(entry, "cal_alex")["types"] == ["sleep"]
+
+
+async def test_unknown_type_never_stored_is_still_refused(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    client = await _client(hass, hass_ws_client)
+    await _delete_type(hass, entry, "type_school")
+
+    _error(
+        await _save(hass, client, entity_id=ALEX, types=["sleep", "ghost"]),
+        "unknown_type",
+    )
+    _error(
+        await _save(hass, client, entity_id=SAM, types=["school"]), "unknown_type"
+    )
+    assert _data(entry, "cal_alex")["types"] == ["sleep", "school"]

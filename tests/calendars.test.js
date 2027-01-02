@@ -428,6 +428,16 @@ describe('the messages', () => {
     });
   });
 
+  it('keeps a calendar limited whose allowed types are all deleted, and lifts it on request', () => {
+    const base = config();
+    const gone = config({ calendars: { ...base.calendars, 'calendar.alex_plan': { ...base.calendars['calendar.alex_plan'], types: [], limited: true, default_type: null } } });
+    const original = draftFromCalendar('calendar.alex_plan', gone, hass());
+    expect(original).toMatchObject({ limit: true, types: [] });
+    expect(calendarSaveMessage({ ...original }, original)).toBe(null);
+    expect(calendarSaveMessage({ ...original, types: ['sport'] }, original)).toMatchObject({ types: ['sport'] });
+    expect(calendarSaveMessage({ ...original, limit: false }, original)).toMatchObject({ types: [] });
+  });
+
   it('clears person and color with null', () => {
     const original = draftFromCalendar('calendar.alex_plan', config(), hass());
     expect(calendarSaveMessage({ ...original, person: '', color: '' }, original)).toEqual({

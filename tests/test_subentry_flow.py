@@ -641,6 +641,33 @@ async def test_calendar_keeps_a_deleted_type(
     assert result["reason"] == "reconfigure_successful"
 
 
+async def test_calendar_dialog_drops_deleted_type_next_to_a_known_one(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """The dialog offers the old key; saving it unchanged cleans the list (#212)."""
+    await _add_type(hass, entry, "Sleep")
+    school = await _add_type(hass, entry, "School")
+    await _add(
+        hass,
+        entry,
+        SUBENTRY_CALENDAR,
+        {"name": "Alex", "types": ["sleep", "school"]},
+    )
+    sub = _subentry(entry, SUBENTRY_CALENDAR, "Alex")
+    hass.config_entries.async_remove_subentry(entry, school.subentry_id)
+    await hass.async_block_till_done()
+
+    result = await _reconfigure(
+        hass,
+        entry,
+        SUBENTRY_CALENDAR,
+        sub.subentry_id,
+        {"name": "Alex", "types": ["sleep", "school"]},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert _subentry(entry, SUBENTRY_CALENDAR, "Alex").data["types"] == ["sleep"]
+
+
 # --- kind labels -----------------------------------------------------------
 
 
