@@ -21,6 +21,7 @@ import {
   navigateTo,
   noCalendarAtAll,
   orderTabs,
+  pageAccess,
   pageCalendars,
   pageConfig,
   pageWidth,
@@ -59,6 +60,8 @@ function hass(extra = {}) {
       'calendar.school': { entity_id: 'calendar.school', hidden: false },
     },
     callWS: vi.fn(async () => ({ calendars: OWN, settings: {} })),
+    // An administrator sees the page at once; the others wait for the server (#205).
+    user: { is_admin: true },
     ...extra,
   };
 }
@@ -535,7 +538,7 @@ function addCard(canAdd = true) {
 }
 
 /** A page in Node: shadow root, class list and `tabs` given. */
-function page({ tabs, narrow = false, path = '', prefix = '/cunning_plan', card = addCard(), language = 'en' } = {}) {
+function page({ tabs, narrow = false, path = '', prefix = '/cunning_plan', card = addCard(), language = 'en', hassExtra = {} } = {}) {
   vi.stubGlobal('document', { createElement: fakeNode, createElementNS: (ns, tag) => fakeNode(tag) });
   const panel = new CunningPlanPanel();
   panel.classList = fakeClassList();
@@ -548,7 +551,7 @@ function page({ tabs, narrow = false, path = '', prefix = '/cunning_plan', card 
   if (tabs) panel.tabs = tabs;
   panel.route = { prefix, path };
   panel.narrow = narrow;
-  panel.hass = hass({ language });
+  panel.hass = hass({ language, ...hassExtra });
   panel.connectedCallback();
   // Seen once design.css has loaded; the tests here do not wait for it.
   shell(panel.shadow).hidden = false;
@@ -1093,5 +1096,125 @@ describe('the first page', () => {
     const viewer = firstPage({ config: { calendars: {}, foreign: {}, settings: { ...SETTINGS, can_edit: false } }, user: { is_admin: false } });
     expect(all(firstBox(viewer.root), (n) => n.tagName === 'button')).toHaveLength(0);
     expect(firstBox(viewer.root).textContent).toContain('An administrator sets this up.');
+  });
+});
+
+describe('who sees the page (#205)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const panels = (root) => all(root, (n) => n.attributes?.role === 'tabpanel');
+  const offBox = (root) => byClass(root, 'off')[0];
+  const OFF = { calendars: OWN, foreign: {}, settings: { page: false, can_edit: false, can_edit_access: false } };
+
+  /** A page for Alex, who is no administrator; the server answers when `answer` is called. */
+  function alexPage({ path = '/calendar', prefix = '/cunning_plan', narrow = true, language = 'en' } = {}) {
+    let answer;
+    const reply = new Promise((resolve) => (answer = resolve));
+    const callWS = vi.fn(() => reply);
+    const opened = page({ tabs: TWO, path, prefix, narrow, language, hassExtra: { user: { is_admin: false }, callWS } });
+    return { ...opened, answer: async (config) => {
+      answer(config);
+      await vi.waitFor(() => expect(opened.panel._config).not.toBe(null));
+    } };
+  }
+
+  it('is on for administrators at once and for everyone the server does not switch off', () => {
+    const admin = { user: { is_admin: true } };
+    expect(pageAccess(null, admin)).toBe('on');
+    expect(pageAccess(OFF, admin)).toBe('on');
+    const alex = { user: { is_admin: false } };
+    expect(pageAccess(null, alex)).toBe('wait');
+    expect(pageAccess({ calendars: {} }, alex)).toBe('wait');
+    expect(pageAccess({ settings: {} }, alex)).toBe('on');
+    expect(pageAccess({ settings: { page: true } }, alex)).toBe('on');
+    expect(pageAccess(OFF, alex)).toBe('off');
+    // Before Home Assistant knows the user, nothing is shown either.
+    expect(pageAccess(null, {})).toBe('wait');
+  });
+
+  it('builds nothing for someone who is no administrator before the answer: only the head with the menu', async () => {
+    delete built.calendar;
+    const { root, answer } = alexPage();
+    expect(panels(root)).toHaveLength(0);
+    expect(built.calendar).toBeUndefined();
+    expect(shown(tablist(root))).toBe(false);
+    expect(shown(action(root))).toBe(false);
+    expect(shown(byTag(header(root), 'ha-menu-button')[0])).toBe(true);
+    expect(byTag(header(root), 'h1')[0].textContent).toBe('Cunning Plan');
+    // `page` missing: as today.
+    await answer({ calendars: OWN, foreign: {}, settings: { can_edit: false } });
+    expect(panels(root).some((section) => shown(section))).toBe(true);
+    expect(shown(tablist(root))).toBe(true);
+    expect(offBox(root)).toBeUndefined();
+  });
+
+  it('is as today with page true', async () => {
+    const { root, answer } = alexPage({ narrow: false });
+    await answer({ calendars: OWN, foreign: {}, settings: { page: true } });
+    expect(panels(root).some((section) => shown(section))).toBe(true);
+    expect(shown(action(root))).toBe(true);
+  });
+
+  it('builds the content of an administrator at once', () => {
+    const { root } = page({ tabs: TWO, path: '/calendar' });
+    expect(panels(root).some((section) => shown(section))).toBe(true);
+  });
+
+  it('switched off at /calendar, goes on to the standard calendar with replace and keeps the query', async () => {
+    const replaceState = vi.fn();
+    const pushState = vi.fn();
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState, state: null });
+    vi.stubGlobal('dispatchEvent', dispatchEvent);
+    vi.stubGlobal('location', { pathname: '/calendar/today', search: '?day=2027-01-05' });
+    delete built.calendar;
+    const { root, answer } = alexPage({ prefix: '/calendar', path: '/today' });
+    await answer(OFF);
+    expect(replaceState).toHaveBeenCalledTimes(1);
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/cunning-plan-standard?day=2027-01-05');
+    expect(pushState).not.toHaveBeenCalled();
+    expect(dispatchEvent.mock.calls.at(-1)[0].detail).toEqual({ replace: true });
+    // Nothing of the page is built.
+    expect(panels(root)).toHaveLength(0);
+    expect(built.calendar).toBeUndefined();
+    expect(shown(frame(root))).toBe(false);
+    expect(offBox(root)).toBeUndefined();
+  });
+
+  it('switched off at /cunning_plan, shows only the notice, which leads to the calendar', async () => {
+    const pushState = vi.fn();
+    const replaceState = vi.fn();
+    vi.stubGlobal('history', { pushState, replaceState, state: null });
+    vi.stubGlobal('dispatchEvent', vi.fn());
+    delete built.calendar;
+    const { root, answer } = alexPage({ path: '/setup' });
+    await answer(OFF);
+    expect(panels(root)).toHaveLength(0);
+    expect(shown(tablist(root))).toBe(false);
+    expect(shown(action(root))).toBe(false);
+    expect(shown(offBox(root))).toBe(true);
+    expect(all(offBox(root), (n) => n.tagName === 'p')[0].textContent).toBe('This page is not switched on for you.');
+    const button = all(offBox(root), (n) => n.tagName === 'button')[0];
+    expect(button.textContent).toBe('Open the calendar');
+    // The address stays as it is, the tab Setup is not asked for.
+    expect(replaceState).not.toHaveBeenCalled();
+    button.fire('click');
+    expect(pushState).toHaveBeenLastCalledWith(null, '', '/calendar');
+    const german = alexPage({ language: 'de' });
+    await german.answer(OFF);
+    expect(all(offBox(german.root), (n) => n.tagName === 'p')[0].textContent).toBe('Diese Seite ist für dich nicht eingeschaltet.');
+    expect(all(offBox(german.root), (n) => n.tagName === 'button')[0].textContent).toBe('Kalender öffnen');
+  });
+
+  it('hides what was built when the page is switched off while open, and shows it again when on', async () => {
+    const { panel, root, answer } = alexPage();
+    await answer({ calendars: OWN, foreign: {}, settings: {} });
+    expect(panels(root).some((section) => shown(section))).toBe(true);
+    panel._applyConfig(OFF);
+    expect(panels(root).every((section) => !shown(section))).toBe(true);
+    expect(shown(offBox(root))).toBe(true);
+    panel._applyConfig({ calendars: OWN, foreign: {}, settings: { page: true } });
+    expect(panels(root).some((section) => shown(section))).toBe(true);
+    expect(shown(offBox(root))).toBe(false);
   });
 });

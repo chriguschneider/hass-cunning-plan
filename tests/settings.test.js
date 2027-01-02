@@ -45,6 +45,7 @@ import {
   typesSectionSummary,
   validateDraft,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-type-editor.js';
+import { viewerColor, viewerSummary } from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 
 // Invented household types.
 const TYPES = {
@@ -329,20 +330,22 @@ describe('drawing', () => {
     const rows = byClass(box, 'row').filter((n) => !String(n.className).includes('humour'));
     expect(rows.map((row) => row.children[0].children[0].text)).toEqual([
       'Show in the sidebar',
+      'Who sees the page',
       'Name in the sidebar',
       'Replace the standard calendar',
       'Opens with',
       'Who may change the settings',
       'More in Home Assistant',
     ]);
-    expect(rows.map((row) => row.className)).toEqual(['row setting', 'row', 'row setting', 'row setting', 'row setting', 'row']);
+    expect(rows.map((row) => row.className)).toEqual(['row setting', 'row', 'row', 'row setting', 'row setting', 'row setting', 'row']);
     // Sidebar on: no note; the name row says the name or Calendar.
     expect(byClass(rows[0], 'small')).toHaveLength(0);
-    expect(byClass(rows[1], 'small')[0].textContent).toBe('Calendar');
-    expect(byClass(rows[2], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
-    expect(byClass(rows[4], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
-    expect(byClass(rows[5], 'small')[0].textContent).toBe('Delete, import');
-    expect(rows[1].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
+    expect(rows[1].attributes['data-focus']).toBe('who');
+    expect(byClass(rows[2], 'small')[0].textContent).toBe('Calendar');
+    expect(byClass(rows[3], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
+    expect(byClass(rows[5], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
+    expect(byClass(rows[6], 'small')[0].textContent).toBe('Delete, import');
+    expect(rows[2].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
     expect(box.children.at(-2)).toBe(byClass(box, 'humour')[0]);
     const groups = byRole(box, 'radiogroup');
     expect(groups.map((node) => node.attributes['aria-label'])).toEqual(['Opens with', 'Who may change the settings']);
@@ -1212,6 +1215,8 @@ describe('the event types in the element', () => {
     const state = { stored: structuredClone(initial), refuse: null, sent: [] };
     state.callWS = vi.fn(async (msg) => {
       if (msg.type === 'cunning_plan/config') return structuredClone(state.stored);
+      // Read with the overview (#205); it changes nothing.
+      if (msg.type === 'cunning_plan/viewers') return { users: [] };
       state.sent.push(msg);
       if (state.refuse) throw state.refuse;
       const stored = state.stored;
@@ -1693,5 +1698,190 @@ describe('the switch "I have no sense of humour"', () => {
     expect(row(node.shadow).children[0].attributes['data-state']).toBe('open');
     expect(node.shadow.textContent).toContain('Not saved: No.');
     node.disconnectedCallback();
+  });
+});
+
+describe('who sees the page (#205)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Invented users: one administrator and three others.
+  const user = (id, name, extra = {}) => ({ id, name, admin: false, sees: true, pending: false, ...extra });
+  const ROBIN = { id: 'u-robin', name: 'Robin', admin: true, sees: true, pending: false };
+  const USERS = [ROBIN, user('u-alex', 'Alex'), user('u-sam', 'Sam'), user('u-mia', 'Mia')];
+  const off = (...ids) => USERS.map((item) => (ids.includes(item.id) ? { ...item, sees: false } : item));
+  const pageBox = (out) => all(out, (n) => n.attributes?.['aria-labelledby'] === 'page-title')[0];
+  const whoRow = (out) => all(pageBox(out), (n) => n.attributes?.['data-focus'] === 'who')[0];
+  const draw = (cfg, extra = {}, handlers = {}, hassExtra = {}) =>
+    renderSettings(doc, settingsModel({ config: cfg, hass: hass(hassExtra), ...extra }), handlers);
+
+  it('sums up who is switched off, in English and German', () => {
+    const cases = [
+      [USERS, 'Everyone', 'Alle'],
+      [off('u-alex'), 'All but Alex', 'Alle ausser Alex'],
+      [off('u-alex', 'u-sam'), 'All but Alex and Sam', 'Alle ausser Alex und Sam'],
+      [[...off('u-alex', 'u-sam', 'u-mia'), user('u-lou', 'Lou')], 'All but 3', 'Alle ausser 3'],
+      [off('u-alex', 'u-sam', 'u-mia'), 'Administrators only', 'Nur Admins'],
+      [[ROBIN, user('u-alex', 'Alex', { sees: false })], 'Administrators only', 'Nur Admins'],
+    ];
+    for (const [users, en, de] of cases) {
+      expect(viewerSummary(users, 'en')).toBe(en);
+      expect(viewerSummary(users, 'de')).toBe(de);
+    }
+    // Only an administrator: nobody to switch off.
+    expect(viewerSummary([ROBIN], 'en')).toBe('Everyone');
+    expect(viewerSummary(null, 'en')).toBe(null);
+    expect(viewerSummary(off('u-alex'), 'en', { lower: true })).toBe('all but Alex');
+    expect(viewerSummary(USERS, 'en', { lower: true })).toBe(null);
+  });
+
+  it('has the row directly below "Show in the sidebar", with the summary, and opens its page', () => {
+    const open = vi.fn();
+    const out = draw(config(), { viewers: off('u-alex', 'u-sam') }, { open });
+    const rows = byClass(pageBox(out), 'row');
+    expect(byClass(rows[0], 'switch')[0].attributes['data-focus']).toBe('sidebar');
+    expect(rows[1]).toBe(whoRow(out));
+    expect(whoRow(out).tagName).toBe('button');
+    expect(whoRow(out).children[0].children[0].text).toBe('Who sees the page');
+    expect(byClass(whoRow(out), 'small')[0].textContent).toBe('All but Alex and Sam');
+    expect(whoRow(out).children.at(-1).attributes.icon).toBe('mdi:chevron-right');
+    whoRow(out).fire('click');
+    expect(open).toHaveBeenCalledWith('who');
+    const german = draw(config(), { viewers: USERS }, {}, { language: 'de', locale: { language: 'de' } });
+    expect(whoRow(german).children[0].children[0].text).toBe('Wer die Seite sieht');
+    expect(byClass(whoRow(german), 'small')[0].textContent).toBe('Alle');
+  });
+
+  it('is not shown to someone who is not an administrator, nor its page', () => {
+    const out = draw(config(), { viewers: USERS }, {}, { user: { is_admin: false } });
+    expect(whoRow(out)).toBeUndefined();
+    const page = draw(config(), { section: 'who', viewers: USERS }, {}, { user: { is_admin: false } });
+    expect(all(page, (n) => n.attributes?.role === 'switch')).toHaveLength(0);
+    expect(sectionFromRoute({ path: '/setup/who' })).toBe('who');
+  });
+
+  const STATES = {
+    'person.alex': { state: 'home', attributes: { friendly_name: 'Alex', user_id: 'u-alex' } },
+    'person.sam': { state: 'home', attributes: { friendly_name: 'Sam', user_id: 'u-sam' } },
+  };
+  const CAL_CONFIG = () => ({ ...config(), calendars: { 'calendar.alex': { name: 'Alex', person: 'person.alex', color: '#c2185b' } } });
+
+  it('has one row per user on /setup/who: the letter, an administrator without switch, the others with one', () => {
+    const viewer = vi.fn();
+    const back = vi.fn();
+    const users = [ROBIN, user('u-alex', 'Alex'), user('u-sam', 'Sam', { sees: false, pending: true })];
+    const out = draw(CAL_CONFIG(), { section: 'who', viewers: users }, { viewer, back }, { states: STATES });
+    const head = byClass(out, 'way-back')[0];
+    expect(all(head, (n) => n.tagName === 'h2')[0].textContent).toBe('Who sees the page');
+    all(head, (n) => n.tagName === 'button')[0].fire('click');
+    expect(back).toHaveBeenCalled();
+    const box = all(out, (n) => n.tagName === 'section' && n.className === 'box wide')[0];
+    const rows = box.children.filter((n) => String(n.className).split(' ').includes('row'));
+    expect(rows.map((row) => row.className)).toEqual(['row', 'row setting', 'row setting']);
+    // The administrator: "Administrator" below the name and "always" at the end.
+    expect(byClass(rows[0], 'small')[0].textContent).toBe('Administrator');
+    expect(rows[0].children.at(-1).className).toBe('value');
+    expect(rows[0].children.at(-1).textContent).toBe('always');
+    expect(all(rows[0], (n) => n.attributes?.role === 'switch')).toHaveLength(0);
+    // The letters: Alex in the color of their calendar, Sam without one in gray, Robin without a person too.
+    const letters = rows.map((row) => byClass(row, 'ring')[0]);
+    expect(letters.map((node) => byClass(node, 'initial')[0].textContent)).toEqual(['R', 'A', 'S']);
+    expect(viewerColor('u-alex', CAL_CONFIG(), { states: STATES })).toBe('#c2185b');
+    expect(viewerColor('u-sam', CAL_CONFIG(), { states: STATES })).toBe('#546e7a');
+    expect(viewerColor('u-robin', CAL_CONFIG(), { states: STATES })).toBe('#546e7a');
+    // The switches are named after the users; Sam is not out of the sidebar yet.
+    const switches = all(box, (n) => n.attributes?.role === 'switch');
+    expect(switches.map((node) => [node.attributes['aria-label'], node.attributes['aria-checked']])).toEqual([
+      ['Alex', 'true'],
+      ['Sam', 'false'],
+    ]);
+    expect(byClass(rows[1], 'small')).toHaveLength(0);
+    expect(byClass(rows[2], 'small')[0].textContent).toBe('Not in their sidebar yet: that happens when they next open Home Assistant.');
+    switches[0].fire('click');
+    expect(viewer).toHaveBeenCalledWith('u-alex', false);
+    // The sentence, exactly, at the end of the box; and the answer below the box.
+    expect(box.children.at(-1).className).toBe('small');
+    expect(box.children.at(-1).textContent).toBe(
+      'Who is switched off does not get this page: not in the sidebar and not by its address. Cards on dashboards stay as they are, and so does what Home Assistant lets this person see and change in the calendars themselves.',
+    );
+    expect(out.children.at(-1).attributes.role).toBe('status');
+  });
+
+  it('adds where their entry leads when the page replaces the standard calendar, and says it in German', () => {
+    const replaced = draw(config({ sidebar: true, replace_calendar: true }), { section: 'who', viewers: USERS });
+    expect(replaced.textContent).toContain('and change in the calendars themselves. Their calendar entry in the sidebar stays and opens the standard calendar.');
+    // Without the sidebar nothing is replaced.
+    const hidden = draw(config({ sidebar: false, replace_calendar: true }), { section: 'who', viewers: USERS });
+    expect(hidden.textContent).not.toContain('Their calendar entry');
+    // The switches stay usable with the sidebar off.
+    expect(all(hidden, (n) => n.attributes?.role === 'switch').every((node) => node.attributes['aria-disabled'] === undefined)).toBe(true);
+    const german = draw(config({ sidebar: true, replace_calendar: true }), { section: 'who', viewers: [ROBIN, user('u-alex', 'Alex', { sees: false, pending: true })] }, {}, { language: 'de', locale: { language: 'de' } });
+    expect(german.textContent).toContain(
+      'Wer ausgeschaltet ist, bekommt diese Seite nicht: nicht in der Seitenleiste und nicht über die Adresse. Karten auf Dashboards bleiben, wie sie sind, ebenso das, was Home Assistant dieser Person in den Kalendern selbst zu sehen und zu ändern erlaubt. Ihr Kalender-Eintrag in der Seitenleiste bleibt und öffnet den bisherigen Kalender.',
+    );
+    expect(german.textContent).toContain('Noch in der Seitenleiste: Das ändert sich, wenn diese Person Home Assistant das nächste Mal öffnet.');
+    expect(german.textContent).toContain('Administrator');
+    expect(german.textContent).toContain('immer');
+    expect(all(german, (n) => n.tagName === 'h2')[0].textContent).toBe('Wer die Seite sieht');
+  });
+
+  function element(callWS, path = '/setup/who') {
+    vi.stubGlobal('document', doc);
+    const node = new CunningPlanSettings();
+    node.attachShadow = () => (node.shadow = fakeNode('#shadow'));
+    node.onNavigate = vi.fn();
+    node.onDenied = vi.fn();
+    node.connectedCallback();
+    node.route = { prefix: '/cunning_plan', path };
+    node.hass = hass({ callWS });
+    node.config = config();
+    return node;
+  }
+  const later = async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+  const switchOf = (node, id) => all(node._content, (n) => n.attributes?.['data-focus'] === `viewer-${id}`)[0];
+
+  it('reads the users with the page and saves a switch at once, with this one change', async () => {
+    let users = [ROBIN, user('u-alex', 'Alex')];
+    const callWS = vi.fn(async (msg) => {
+      if (msg.type === 'cunning_plan/viewers') return { users };
+      if (msg.type === 'cunning_plan/viewers/save') {
+        users = users.map((item) => (item.id === msg.changes[0].user_id ? { ...item, sees: msg.changes[0].sees, pending: true } : item));
+        return { users };
+      }
+      throw new Error(`unexpected ${msg.type}`);
+    });
+    const node = element(callWS);
+    await later();
+    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/viewers' });
+    switchOf(node, 'u-alex').fire('click');
+    await later();
+    expect(callWS).toHaveBeenCalledWith({ type: 'cunning_plan/viewers/save', changes: [{ user_id: 'u-alex', sees: false }] });
+    expect(switchOf(node, 'u-alex').attributes['aria-checked']).toBe('false');
+    expect(node._content.textContent).toContain('Not in their sidebar yet');
+    const answer = all(node._content, (n) => n.attributes?.role === 'status').at(-1);
+    expect(answer.textContent).toContain('Saved');
+  });
+
+  it('puts the switch back and says why when the server refuses', async () => {
+    const callWS = vi.fn(async (msg) => {
+      if (msg.type === 'cunning_plan/viewers') return { users: [ROBIN, user('u-alex', 'Alex')] };
+      throw { code: 'invalid_format', message: 'Unknown user: u-alex' };
+    });
+    const node = element(callWS);
+    await later();
+    switchOf(node, 'u-alex').fire('click');
+    await later();
+    expect(switchOf(node, 'u-alex').attributes['aria-checked']).toBe('true');
+    expect(byClass(node._content, 'problem')[0].textContent).toBe('Not saved: Unknown user: u-alex');
+  });
+
+  it('reads the users with the overview, for the summary of the row', async () => {
+    const callWS = vi.fn(async () => ({ users: [ROBIN, user('u-alex', 'Alex', { sees: false })] }));
+    const node = element(callWS, '/setup/overview');
+    await later();
+    expect(byClass(whoRow(node._content), 'small')[0].textContent).toBe('Administrators only');
   });
 });

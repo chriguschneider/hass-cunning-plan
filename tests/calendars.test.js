@@ -567,6 +567,8 @@ describe('the calendars in the element', () => {
         if (state.reload) throw { code: 'unknown_command', message: 'gone' };
         return structuredClone(state.stored);
       }
+      // Read with the overview (#205); it changes nothing.
+      if (msg.type === 'cunning_plan/viewers') return { users: [] };
       state.sent.push(msg);
       if (state.refuse) throw state.refuse;
       const stored = state.stored;

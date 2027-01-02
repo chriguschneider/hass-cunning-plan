@@ -29,6 +29,8 @@ const TEXTS = {
     setup: 'Setup',
     new_event: 'New event',
     tabs: 'Pages',
+    off_text: 'This page is not switched on for you.',
+    open_calendar: 'Open the calendar',
   },
   de: {
     calendar: 'Kalender',
@@ -36,8 +38,27 @@ const TEXTS = {
     setup: 'Einrichten',
     new_event: 'Neuer Termin',
     tabs: 'Seiten',
+    off_text: 'Diese Seite ist für dich nicht eingeschaltet.',
+    open_calendar: 'Kalender öffnen',
   },
 };
+
+// Where the standard calendar stays while this page replaces it (ADR-0010).
+export const STANDARD_PATH = '/cunning-plan-standard';
+// Where the notice of a switched-off user leads: the standard calendar, or
+// the same address again when this page replaces it (then it goes on there).
+const CALENDAR_PATH = '/calendar';
+
+/**
+ * Whether this user gets the page (issue #205): `on`, `off` (the server says
+ * `settings.page: false`) or `wait` until cunning_plan/config has answered
+ * with settings. Administrators always get it, at once.
+ */
+export function pageAccess(config, hass) {
+  if (hass?.user?.is_admin === true) return 'on';
+  if (!config?.settings) return 'wait';
+  return config.settings.page === false ? 'off' : 'on';
+}
 
 /** German or English, from the user's Home Assistant language. */
 export function panelLanguage(hass) {
@@ -456,6 +477,8 @@ export class CunningPlanPanel extends Base {
   /** Set by Home Assistant: `{ prefix, path }`; the path names the tab. */
   set route(value) {
     this._route = value;
+    // Each address of a switched-off user at /calendar is sent on once.
+    this._leftForStandard = false;
     this._syncTabs();
     this._active = tabFromRoute(value, this._tabs, this._firstTab);
     this._update();
@@ -540,7 +563,9 @@ export class CunningPlanPanel extends Base {
       // No expressions before the server has said that they are wanted.
       this._quips = result.settings?.no_humor === false;
       this._syncTabs();
-      if (!this._tabs.some((tab) => tab.key === this._active)) {
+      if (pageAccess(this._config, this._hass) !== 'on') {
+        // Switched off: no tab, and the address stays as it is (its query too).
+      } else if (!this._tabs.some((tab) => tab.key === this._active)) {
         // The right was taken away while Setup was open: the tab goes.
         this._active = tabFromRoute(this._route, this._tabs, this._firstTab);
         navigateTo(tabPath(this._route?.prefix, this._active), { replace: true });
@@ -864,14 +889,70 @@ export class CunningPlanPanel extends Base {
    * it), then the frame.
    */
   _update() {
-    if (this._root) this._renderPanels();
+    // A user who is not an administrator gets no content before the server
+    // said that the page is on for them: no flash of the calendar.
+    const access = pageAccess(this._config, this._hass);
+    if (this._root) {
+      if (access === 'on') this._renderPanels();
+      else this._hidePanels();
+    }
     // Worked out once: it keeps track of calendars that went away.
     const calendars = this._hass && this._own !== null ? this._calendars() : null;
     this._updateCard(calendars);
     this._updateToday(calendars);
     this._updateSetup();
-    this._updateFirst();
+    this._updateFirst(access === 'on');
+    this._updateOff(access);
     this._renderFrame();
+  }
+
+  /** Nothing of the tabs shows: the page waits for the server, or is switched off. */
+  _hidePanels() {
+    for (const section of this._panels.values()) section.hidden = true;
+    this._main.className = 'content';
+  }
+
+  /** Whether the page is switched off for this user and stands in for the standard calendar. */
+  _offAtCalendar(access = pageAccess(this._config, this._hass)) {
+    return access === 'off' && this._route?.prefix === CALENDAR_PATH;
+  }
+
+  /**
+   * Switched off: at /calendar the standard calendar is opened in its place;
+   * at /cunning_plan one box says so and leads to the calendar.
+   */
+  _updateOff(access) {
+    if (this._offAtCalendar(access)) {
+      if (!this._leftForStandard) {
+        this._leftForStandard = true;
+        navigateTo(`${STANDARD_PATH}${globalThis.location?.search ?? ''}`, { replace: true });
+      }
+    }
+    const show = access === 'off' && !this._offAtCalendar(access);
+    if (!this._root || (!show && !this._offBox)) return;
+    if (!this._offBox) {
+      this._offBox = document.createElement('div');
+      this._offBox.className = 'off wide';
+      this._main.append(this._offBox);
+    }
+    this._offBox.hidden = !show;
+    const lang = panelLanguage(this._hass);
+    if (!show || this._offLang === lang) return;
+    this._offLang = lang;
+    const box = document.createElement('section');
+    box.className = 'box wide empty';
+    const text = document.createElement('p');
+    text.textContent = panelText(lang, 'off_text');
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button main';
+    button.textContent = panelText(lang, 'open_calendar');
+    button.addEventListener('click', () => navigateTo(CALENDAR_PATH));
+    actions.append(button);
+    box.append(text, actions);
+    this._offBox.replaceChildren(box);
   }
 
   /** The first page stands in for Calendar and Today while there is no calendar at all. */
@@ -894,14 +975,14 @@ export class CunningPlanPanel extends Base {
   }
 
   /** Draw the first page when it is due; the module of the steps is loaded only then. */
-  _updateFirst() {
+  _updateFirst(allowed = true) {
     if (!this._root || !this._hass) return;
     if (!this._firstBox) {
       this._firstBox = document.createElement('div');
       this._firstBox.className = 'first wide';
       this._main.append(this._firstBox);
     }
-    const show = this._firstShown();
+    const show = allowed && this._firstShown();
     this._firstBox.hidden = !show;
     if (!show) return;
     if (!this._stepsLib) {
@@ -955,10 +1036,12 @@ export class CunningPlanPanel extends Base {
   _renderFrame() {
     const lang = panelLanguage(this._hass);
     // No "New event" and no number on a tab while there is no calendar at all.
-    const canAdd = Boolean(this._card?.canAdd) && !noCalendarAtAll(this._config);
+    // Waiting or switched off: the head with the menu button, nothing else.
+    const open = pageAccess(this._config, this._hass) === 'on';
+    const canAdd = open && Boolean(this._card?.canAdd) && !noCalendarAtAll(this._config);
     const layout = frameLayout({
       narrow: this._narrow,
-      tabs: this._tabs,
+      tabs: open ? this._tabs : [],
       active: this._active,
       canAdd,
       covering: Boolean(this._card?.covering),
@@ -972,6 +1055,8 @@ export class CunningPlanPanel extends Base {
     ]
       .filter(Boolean)
       .join(' ');
+    // On its way to the standard calendar nothing of this page shows.
+    this._frame.hidden = this._offAtCalendar();
     // One value for head and content, so both change together with the tab.
     this._frame.style?.setProperty?.('--page-width', pageWidth(this._tabs, this._active));
     this._menu.hass = this._hass;

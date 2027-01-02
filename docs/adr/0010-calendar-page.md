@@ -240,3 +240,22 @@ page itself follows in the next task. Decided by: owner's maintainer (#204).
   `hiddenPanels` are not promised to stay (docs/upstream.md). After every
   bigger Home Assistant update the sidebar part must be tried again; the lock
   does not depend on it.
+
+## Amendment 2027-01-01: where a switched-off user lands (#205)
+
+The page offers the switch (#204) and decides what a switched-off user gets,
+so that they always have a calendar. Decided by: owner's maintainer (#205).
+
+- **Nothing before the answer.** For a user who is not an administrator the
+  page builds no content until `cunning_plan/config` has answered with
+  `settings`; only the head with the menu button is there. Administrators see
+  it at once.
+- **At `/calendar`** (the page replaces the standard calendar) a switched-off
+  user is sent on to `/cunning-plan-standard` with the same query, replacing
+  the history entry, so Back does not loop. Their one calendar entry stays,
+  with the name and symbol of the page, which Home Assistant cannot set per
+  user.
+- **At `/cunning_plan`** they get one box, "This page is not switched on for
+  you.", and a button to `/calendar`.
+- Nothing of Home Assistant is patched for this, and `calendar` is never
+  written into anybody's hidden pages. Cards on dashboards do not change.

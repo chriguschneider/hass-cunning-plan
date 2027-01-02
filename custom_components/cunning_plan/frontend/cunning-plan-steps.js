@@ -118,6 +118,20 @@ export const STEPS_TEXTS = {
     first_steps: 'Step by step',
     first_myself: 'Do it myself',
     first_admin: 'An administrator sets this up.',
+    who_name: 'Who sees the page',
+    who_title: 'Who sees the page?',
+    who_everyone: 'Everyone',
+    who_but: 'All but {names}',
+    who_but_lower: 'all but {names}',
+    who_admins: 'Administrators only',
+    who_admins_lower: 'administrators only',
+    and: 'and',
+    administrator: 'Administrator',
+    always: 'always',
+    who_pending: 'Not in their sidebar yet: that happens when they next open Home Assistant.',
+    who_note:
+      'Who is switched off does not get this page: not in the sidebar and not by its address. Cards on dashboards stay as they are, and so does what Home Assistant lets this person see and change in the calendars themselves.',
+    who_replace: 'Their calendar entry in the sidebar stays and opens the standard calendar.',
   },
   de: {
     ways_label: 'Einrichten',
@@ -194,6 +208,20 @@ export const STEPS_TEXTS = {
     first_steps: 'Schritt für Schritt',
     first_myself: 'Selber einrichten',
     first_admin: 'Das richtet ein Administrator ein.',
+    who_name: 'Wer die Seite sieht',
+    who_title: 'Wer sieht die Seite?',
+    who_everyone: 'Alle',
+    who_but: 'Alle ausser {names}',
+    who_but_lower: 'alle ausser {names}',
+    who_admins: 'Nur Admins',
+    who_admins_lower: 'nur Admins',
+    and: 'und',
+    administrator: 'Administrator',
+    always: 'immer',
+    who_pending: 'Noch in der Seitenleiste: Das ändert sich, wenn diese Person Home Assistant das nächste Mal öffnet.',
+    who_note:
+      'Wer ausgeschaltet ist, bekommt diese Seite nicht: nicht in der Seitenleiste und nicht über die Adresse. Karten auf Dashboards bleiben, wie sie sind, ebenso das, was Home Assistant dieser Person in den Kalendern selbst zu sehen und zu ändern erlaubt.',
+    who_replace: 'Ihr Kalender-Eintrag in der Seitenleiste bleibt und öffnet den bisherigen Kalender.',
   },
 };
 
@@ -305,7 +333,98 @@ export function afterStepPath(step) {
 
 /** What the user changed in the steps; nothing is sent before a main button. */
 export function newStepsState() {
-  return { people: {}, colors: {}, picker: null, family: null, foreign: {}, types: {}, title: null, replace: null, busy: false, note: null };
+  return { people: {}, colors: {}, picker: null, family: null, foreign: {}, types: {}, title: null, replace: null, viewers: {}, busy: false, note: null };
+}
+
+// --- Who sees the page (issue #205) -----------------------------------------
+
+/**
+ * The line below "Who sees the page", from the users of cunning_plan/viewers:
+ * "Everyone", "All but Alex and Sam", "All but 3", "Administrators only".
+ * `lower` is the form after a comma in the summary, and null while nobody is
+ * switched off. Null too until the users are known.
+ */
+export function viewerSummary(users, lang, { lower = false } = {}) {
+  if (!Array.isArray(users)) return null;
+  const others = users.filter((user) => !user.admin);
+  const off = others.filter((user) => user.sees === false);
+  if (!off.length) return lower ? null : stepsText(lang, 'who_everyone');
+  if (off.length === others.length) return stepsText(lang, lower ? 'who_admins_lower' : 'who_admins');
+  const names = off.length <= 2 ? off.map((user) => user.name || user.id).join(` ${stepsText(lang, 'and')} `) : String(off.length);
+  return stepsText(lang, lower ? 'who_but_lower' : 'who_but', { names });
+}
+
+/**
+ * The color of a user's letter: that of the own calendar of their person (the
+ * `person.*` state whose `user_id` is theirs), else the gray of "Family".
+ */
+export function viewerColor(userId, config, hass) {
+  const person = Object.entries(hass?.states ?? {}).find(([id, state]) => id.startsWith('person.') && state?.attributes?.user_id === userId)?.[0];
+  if (!person) return FAMILY_COLOR;
+  const of = (calendars) => Object.values(calendars ?? {}).find((calendar) => calendar?.person === person && calendar.color)?.color;
+  return of(config?.calendars) || of(config?.foreign) || FAMILY_COLOR;
+}
+
+/**
+ * One row per user in the order of the server. `changes` are switches moved
+ * but not sent yet (`{ user_id: sees }`); an administrator always sees it.
+ */
+export function viewerRows(users, config, hass, changes = {}) {
+  return (users ?? []).map((user) => {
+    const admin = Boolean(user.admin);
+    const sees = admin || (user.id in changes ? Boolean(changes[user.id]) : user.sees !== false);
+    const name = user.name || user.id;
+    return {
+      id: user.id,
+      name,
+      initial: firstLetter(name),
+      color: viewerColor(user.id, config, hass),
+      admin,
+      sees,
+      pending: !admin && !sees && user.pending === true,
+    };
+  });
+}
+
+/** The cunning_plan/viewers/save message of the switches that differ from the server, or null. */
+export function viewersMessage(users, changes = {}) {
+  const list = (users ?? [])
+    .filter((user) => !user.admin && user.id in changes && Boolean(changes[user.id]) !== (user.sees !== false))
+    .map((user) => ({ user_id: user.id, sees: Boolean(changes[user.id]) }));
+  return list.length ? { type: `${DOMAIN}/viewers/save`, changes: list } : null;
+}
+
+/** Whether a switch is to be offered at all: there is a user who is not an administrator. */
+export function hasViewerSwitch(users) {
+  return Array.isArray(users) && users.some((user) => !user.admin);
+}
+
+/** The sentence below the rows; with the standard calendar replaced it says where their entry leads. */
+export function viewersNote(lang, { replace = false } = {}) {
+  const text = stepsText(lang, 'who_note');
+  return replace ? `${text} ${stepsText(lang, 'who_replace')}` : text;
+}
+
+/**
+ * The rows of the users and the sentence, as nodes: the letter, an
+ * administrator with "always", everyone else with a switch.
+ * `toggle(userId, sees)`.
+ */
+export function renderViewers(doc, { lang, rows, replace = false, busy = false }, toggle) {
+  const nodes = rows.map((row) => {
+    const mark = ring(doc, { color: row.color, initial: row.initial });
+    if (row.admin) {
+      const line = el(doc, 'div', 'row');
+      const words = el(doc, 'span', 'text');
+      words.append(el(doc, 'span', null, row.name), el(doc, 'span', 'small', stepsText(lang, 'administrator')));
+      line.append(mark, words, el(doc, 'span', 'value', stepsText(lang, 'always')));
+      return line;
+    }
+    const control = switchButton(doc, { label: row.name, on: row.sees, disabled: busy, focus: `viewer-${row.id}`, toggle: (on) => toggle?.(row.id, on) });
+    return settingRow(doc, row.name, row.pending ? stepsText(lang, 'who_pending') : '', control, mark);
+  });
+  nodes.push(el(doc, 'p', 'small', viewersNote(lang, { replace })));
+  return nodes;
 }
 
 function firstLetter(text) {
@@ -452,7 +571,8 @@ function namesOf(items) {
 }
 
 /** The summary: one row per step with what is set. */
-export function summaryRows(config, hass, lang) {
+export function summaryRows(config, hass, lang, users = null) {
+  const who = viewerSummary(users, lang, { lower: true });
   const setup = setupState(config);
   const settings = config?.settings ?? {};
   const own = Object.values(config?.calendars ?? {}).map((calendar) => calendar.name);
@@ -471,7 +591,7 @@ export function summaryRows(config, hass, lang) {
     {
       icon: 'mdi:page-layout-header',
       name: stepsText(lang, 'name_page'),
-      text: stepsText(lang, settings.replace_calendar === true ? 'page_replaces' : 'page_beside', { name: title }),
+      text: stepsText(lang, settings.replace_calendar === true ? 'page_replaces' : 'page_beside', { name: title }) + (who ? `, ${who}` : ''),
     },
   ];
   return lines.map((line, at) => ({ ...line, step: at + 1, leftOut: setup.leftOut.includes(at + 1) }));
@@ -479,9 +599,10 @@ export function summaryRows(config, hass, lang) {
 
 /**
  * Everything the steps page shows, as plain data. `step` is 1 to 4 or
- * `'done'`; `state` is newStepsState().
+ * `'done'`; `state` is newStepsState(); `users` the answer of
+ * cunning_plan/viewers (null until it came).
  */
-export function stepsModel({ config, hass, step, state, prefix = null }) {
+export function stepsModel({ config, hass, step, state, prefix = null, users = null }) {
   const lang = displayContext(hass).lang;
   const setup = setupState(config);
   const settings = config?.settings ?? {};
@@ -499,7 +620,7 @@ export function stepsModel({ config, hass, step, state, prefix = null }) {
     })),
   };
   if (step === 'done') {
-    const rows = summaryRows(config, hass, lang);
+    const rows = summaryRows(config, hass, lang, users);
     return { ...model, summary: { rows, left: rows.filter((row) => row.leftOut).length } };
   }
   if (step === 1) {
@@ -515,14 +636,17 @@ export function stepsModel({ config, hass, step, state, prefix = null }) {
     return { ...model, rows, count: createTypesMessage(rows, lang)?.types.length ?? 0 };
   }
   const sidebar = settings.sidebar !== false;
+  const replace = sidebar && (state.replace ?? settings.replace_calendar === true);
   return {
     ...model,
     page: {
       sidebar,
       title: state.title ?? settings.sidebar_title ?? '',
-      replace: sidebar && (state.replace ?? settings.replace_calendar === true),
+      replace,
       replaced: prefix === '/calendar',
     },
+    // Without a user who is not an administrator there is nothing to switch.
+    viewers: hasViewerSwitch(users) ? { rows: viewerRows(users, config, hass, state.viewers), replace } : null,
   };
 }
 
@@ -775,6 +899,14 @@ function renderPage(doc, model, h) {
       stepsText(lang, page.sidebar ? 'replace_note' : 'replace_needs_sidebar'),
       switchButton(doc, { label: stepsText(lang, 'replace'), on: page.replace, disabled: !page.sidebar || model.busy, focus: 'replace', toggle: (on) => h.replace?.(on) }),
     ),
+  );
+  if (model.viewers) {
+    box.append(
+      el(doc, 'h3', 'who', stepsText(lang, 'who_title')),
+      ...renderViewers(doc, { lang, rows: model.viewers.rows, replace: model.viewers.replace, busy: model.busy }, (id, on) => h.viewer?.(id, on)),
+    );
+  }
+  box.append(
     noteNode(doc, model),
     renderActions(doc, model, { main: stepsText(lang, 'finish'), h }),
   );
@@ -850,4 +982,5 @@ export const STEPS_STYLE = `
   .ways { margin-bottom: var(--s3); }
   .steps { margin-bottom: var(--s3); }
   .summary { display: grid; gap: var(--s3); }
+  h3.who { margin: var(--s3) 0 var(--s1); }
 `;

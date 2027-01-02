@@ -18,6 +18,7 @@ import {
   stepFromRoute,
   stepTarget,
   stepsText,
+  summaryRows,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-steps.js';
 
 function fakeNode(tag) {
@@ -228,14 +229,24 @@ describe('element', () => {
   });
 
   // Answers as the server does: what is created shows after the reload.
-  function server(cfg, { created } = {}) {
+  function server(cfg, { created, users = [], refuseViewers = null } = {}) {
     let current = cfg;
+    let viewers = structuredClone(users);
     const calls = [];
     const callWS = vi.fn(async (msg) => {
       calls.push(msg);
       switch (msg.type) {
         case 'cunning_plan/config':
           return current;
+        case 'cunning_plan/viewers':
+          return { users: viewers };
+        case 'cunning_plan/viewers/save':
+          if (refuseViewers) throw refuseViewers;
+          viewers = viewers.map((user) => {
+            const change = msg.changes.find((item) => item.user_id === user.id);
+            return change ? { ...user, sees: change.sees, pending: !change.sees } : user;
+          });
+          return { users: viewers };
         case 'cunning_plan/setup/create':
           current = created ? created(current, msg) : current;
           return { calendars: (msg.calendars ?? []).map((_, i) => `c${i}`), types: (msg.types ?? []).map((_, i) => `t${i}`) };
@@ -255,7 +266,8 @@ describe('element', () => {
           throw new Error(`unexpected ${msg.type}`);
       }
     });
-    return { callWS, calls: () => calls.filter((msg) => msg.type !== 'cunning_plan/config') };
+    // The reads change nothing; the tests look at what is sent.
+    return { callWS, calls: () => calls.filter((msg) => msg.type !== 'cunning_plan/config' && msg.type !== 'cunning_plan/viewers') };
   }
 
   function start(cfg, { path, user = { is_admin: true }, prefix = '/cunning_plan', srv = server(cfg) } = {}) {
@@ -530,6 +542,118 @@ describe('element', () => {
     await later();
     expect(srv.calls()).toEqual([{ type: 'cunning_plan/setup/save', step: 5, left_out: [4], done: true }]);
     expect(element.onNavigate).toHaveBeenLastCalledWith('steps/done');
+  });
+
+  describe('who sees the page in step 4 (#205)', () => {
+    // Invented users: one administrator, Alex on, Sam switched off.
+    const USERS = [
+      { id: 'u-robin', name: 'Robin', admin: true, sees: true, pending: false },
+      { id: 'u-alex', name: 'Alex', admin: false, sees: true, pending: false },
+      { id: 'u-sam', name: 'Sam', admin: false, sees: false, pending: true },
+    ];
+    const step4 = (extra = {}, settings = {}) => {
+      const cfg = config({ setupState: setup({ step: 4 }), settings });
+      return start(cfg, { path: '/setup/steps/4', srv: server(cfg, { users: USERS, ...extra }) });
+    };
+
+    it('has the heading, one row per user and the sentence below "Replace the standard calendar"', async () => {
+      const { element } = step4();
+      await later();
+      const box = byClass(content(element), 'box')[0];
+      const heading = all(box, (n) => n.tagName === 'h3')[0];
+      expect(heading.textContent).toBe('Who sees the page?');
+      // After the replace switch, before the note and the buttons.
+      const replaceRow = box.children.findIndex((child) => all(child, (n) => n.attributes?.['data-focus'] === 'replace').length > 0);
+      expect(box.children.indexOf(heading)).toBe(replaceRow + 1);
+      const labels = switches(element).map((node) => node.attributes['aria-label']);
+      expect(labels).toEqual(['Replace the standard calendar', 'Alex', 'Sam']);
+      expect(box.textContent).toContain('Administrator');
+      expect(box.textContent).toContain('always');
+      expect(box.textContent).toContain('Not in their sidebar yet: that happens when they next open Home Assistant.');
+      expect(box.textContent).toContain(stepsText('en', 'who_note'));
+      expect(box.textContent).not.toContain(stepsText('en', 'who_replace'));
+      // Switched on here, the replacement adds where their entry leads.
+      press(element, 'replace').fire('click');
+      expect(byClass(content(element), 'box')[0].textContent).toContain(stepsText('en', 'who_replace'));
+    });
+
+    it('sends the switches only with Finish, as one viewers/save before setup/save', async () => {
+      const { element, srv } = step4();
+      await later();
+      press(element, 'viewer-u-alex').fire('click');
+      press(element, 'viewer-u-sam').fire('click');
+      await later();
+      expect(srv.calls()).toEqual([]);
+      expect(press(element, 'viewer-u-alex').attributes['aria-checked']).toBe('false');
+      press(element, 'main').fire('click');
+      await later();
+      expect(srv.calls()).toEqual([
+        {
+          type: 'cunning_plan/viewers/save',
+          changes: [
+            { user_id: 'u-alex', sees: false },
+            { user_id: 'u-sam', sees: true },
+          ],
+        },
+        { type: 'cunning_plan/setup/save', step: 5, left_out: [], done: true },
+      ]);
+      expect(element.onNavigate).toHaveBeenCalledWith('steps/done');
+    });
+
+    it('sends only what changed: a switch moved back sends nothing', async () => {
+      const { element, srv } = step4();
+      await later();
+      press(element, 'viewer-u-alex').fire('click');
+      press(element, 'viewer-u-alex').fire('click');
+      press(element, 'main').fire('click');
+      await later();
+      expect(srv.calls().map((msg) => msg.type)).toEqual(['cunning_plan/setup/save']);
+    });
+
+    it('"Leave out", Back and the indicator send nothing', async () => {
+      const { element, srv } = step4();
+      await later();
+      press(element, 'viewer-u-alex').fire('click');
+      press(element, 'back').fire('click');
+      expect(srv.calls()).toEqual([]);
+      press(element, 'leave-out').fire('click');
+      await later();
+      expect(srv.calls()).toEqual([{ type: 'cunning_plan/setup/save', step: 5, left_out: [4], done: true }]);
+    });
+
+    it('stays on the step when viewers/save is refused, and stores nothing', async () => {
+      const { element, srv } = step4({ refuseViewers: { code: 'invalid_format', message: 'Unknown user: u-alex' } });
+      await later();
+      press(element, 'viewer-u-alex').fire('click');
+      press(element, 'main').fire('click');
+      await later();
+      expect(srv.calls().map((msg) => msg.type)).toEqual(['cunning_plan/viewers/save']);
+      expect(byClass(content(element), 'problem')[0].textContent).toContain('Not saved: Unknown user: u-alex');
+      expect(element.onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('leaves heading, rows and sentence out without a user who is not an administrator', async () => {
+      const { element } = step4({ users: [USERS[0]] });
+      await later();
+      expect(all(content(element), (n) => n.tagName === 'h3')).toHaveLength(0);
+      expect(stepText(element)).not.toContain(stepsText('en', 'who_note'));
+      expect(switches(element).map((node) => node.attributes['aria-label'])).toEqual(['Replace the standard calendar']);
+    });
+
+    it('adds who is switched off to the line "This page" of the summary', async () => {
+      const cfg = config({ setupState: setup({ done: true, step: 5 }) });
+      const { element } = start(cfg, { path: '/setup/steps/done', srv: server(cfg, { users: USERS }) });
+      await later();
+      expect(stepText(element)).toContain('Calendar, beside the standard calendar, all but Sam');
+      const german = summaryRows(cfg, hass({ language: 'de', locale: { language: 'de' } }), 'de', USERS).at(-1).text;
+      expect(german).toBe('Kalender, neben dem Standardkalender, alle ausser Sam');
+      const allOff = USERS.map((user) => (user.admin ? user : { ...user, sees: false }));
+      expect(summaryRows(cfg, hass(), 'en', allOff).at(-1).text).toBe('Calendar, beside the standard calendar, administrators only');
+      expect(summaryRows(cfg, hass(), 'de', allOff).at(-1).text).toBe('Kalender, neben dem Standardkalender, nur Admins');
+      // Nobody switched off: the line stays as it was.
+      const nobody = USERS.map((user) => ({ ...user, sees: true }));
+      expect(summaryRows(cfg, hass(), 'en', nobody).at(-1).text).toBe('Calendar, beside the standard calendar');
+    });
   });
 
   it('says the right is gone when the server refuses for it', async () => {

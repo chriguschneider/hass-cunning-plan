@@ -216,12 +216,16 @@ saved at once; you can stop at any time and go on later.
    as presets with symbol, color, daily routine and presence (Piano has a text
    field "Teacher"). The first four are on; with a type existing already the
    others start off and one of the same name is locked on.
-4. **This page**: the name in the sidebar and **Replace the standard
-   calendar**, which only takes effect with **Finish**.
+4. **This page**: the name in the sidebar, **Replace the standard
+   calendar** and, when there is a user who is not an administrator, **Who
+   sees the page?** with the same rows as on its own page (see below). All of
+   it only takes effect with **Finish**; Leave out, Back and the row of steps
+   send nothing.
 
 The summary, **Cunning Plan is set up**, says what is set for each step and
-how many steps were left out; **Change** or **Catch up** goes to a step, and
-**Enter the first event** and **Go to Today** lead on.
+how many steps were left out ("Calendar, beside the standard calendar, all
+but Alex" when somebody is switched off); **Change** or **Catch up** goes to
+a step, and **Enter the first event** and **Go to Today** lead on.
 
 The last tab, **Setup**, is there for whoever may change the settings (see
 below) and has its own address, `/cunning_plan/setup`. It starts with an
@@ -344,6 +348,9 @@ followed by "Saved" below the box, a refusal by its reason:
 
 - **Show in the sidebar** (switch; with it off a note says the page stays at
   `/cunning_plan` and that the switch is also in Home Assistant).
+- **Who sees the page** (administrators only): "Everyone", "All but Alex and
+  Sam", "All but 3" or "Administrators only", and an arrow to its own page
+  (see [Who sees the page](#who-sees-the-page)).
 - **Name in the sidebar**: the name, or "Calendar", and an arrow to a form of
   its own. Nothing is saved before **Save**, which goes back to the overview
   and then saves; an empty name means "Calendar" in each user's language.
@@ -364,6 +371,36 @@ administrator; for others they are shown but disabled.
 
 The server decides about the rights; if yours is taken away while the tab is
 open, the next save says so and the tab goes.
+
+### Who sees the page
+
+An administrator can keep the page from some users, for example a child. The
+page **Who sees the page** (`/cunning_plan/setup/who`) has one row per user:
+the first letter in the color of their own calendar (gray without one);
+administrators with "always" and no switch, as they always see the page;
+everybody else with a switch that is saved at once. A user switched off whose
+browser has not been open since says "Not in their sidebar yet: that happens
+when they next open Home Assistant." The switches also work with "Show in the
+sidebar" off.
+
+What the switch does for a user who is switched off:
+
+- The page's entry goes from their sidebar (once; they can bring it back with
+  "Edit sidebar", and it comes back when they are switched on again, the
+  integration is disabled or removed).
+- `/cunning_plan` shows only "This page is not switched on for you." and
+  **Open the calendar**. With "Replace the standard calendar" on, their one
+  calendar entry stays (with the name and symbol of the page) and `/calendar`
+  goes on to the standard calendar at `/cunning-plan-standard`; off, they see
+  Home Assistant's Calendar as always.
+- The commands of the page that change settings, calendars or types refuse
+  them. Until the server has answered, a user who is not an administrator sees
+  only the head of the page, never the calendar.
+
+What it does **not** protect: cards on dashboards stay exactly as they are,
+and so does what Home Assistant lets this person see and change in the
+calendars themselves (the calendar entities, the `cunning_plan.*` actions,
+Home Assistant's own calendar and its dialogs).
 
 ### Humour
 
