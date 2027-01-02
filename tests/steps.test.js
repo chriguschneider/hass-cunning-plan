@@ -521,6 +521,17 @@ describe('element', () => {
     expect(element.onNavigate).not.toHaveBeenCalled();
   });
 
+  it('puts the main button first, then Back, then Leave out', () => {
+    const { element } = start(config({ setupState: setup({ step: 2 }) }), { path: '/setup/steps/2' });
+    const order = all(content(element), (n) => ['main', 'back', 'leave-out'].includes(n.attributes?.['data-focus'])).map((n) => n.attributes['data-focus']);
+    expect(order).toEqual(['main', 'back', 'leave-out']);
+  });
+
+  it('tells to tap the picture for the color, in both languages', () => {
+    expect(stepsText('en', 'people_why')).toContain('For the color tap the picture.');
+    expect(stepsText('de', 'people_why')).toContain('Für die Farbe tippe auf das Bild.');
+  });
+
   it('"Leave out" only stores, Back and the indicator store nothing', async () => {
     const cfg = config({ setupState: setup({ step: 2 }) });
     const { element, srv } = start(cfg, { path: '/setup/steps/2' });

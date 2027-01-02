@@ -816,7 +816,8 @@ export const SETTINGS_STYLE = `
   .ask-layer { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; padding: var(--s3); background: rgba(0, 0, 0, 0.4); }
   .narrow .ask-layer { padding: 0; }
   .choice { justify-self: start; }
-  .row.setting > .text { flex: 1 1 16em; }
+  .row.setting > .text { flex: 1 1 0; }
+  .row.setting:has(.select, .choice) > .text { flex: 1 1 16em; }
   .row.humour { border-top: 1px solid var(--divider-color); }
   .answer > .symbol { flex: none; --mdc-icon-size: 18px; }
   .box > .answer { margin-top: var(--s2); }

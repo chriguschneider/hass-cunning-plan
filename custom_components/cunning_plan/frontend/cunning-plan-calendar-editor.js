@@ -849,4 +849,6 @@ export function renderCalendars(doc, model, handlers = {}) {
 
 export const CALENDARS_STYLE = `
   .row.pale { opacity: .6; }
+  .field > [data-focus="color-clear"] { width: 100%; }
+  button.row > .text > .small.cut { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;

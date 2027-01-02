@@ -59,7 +59,7 @@ export const STEPS_TEXTS = {
     finish: 'Finish',
     saved_note: 'Every step is saved at once. You can stop at any time and go on later.',
     people_title: 'Who are the calendars for?',
-    people_why: 'These are the people Home Assistant knows. Each one gets a calendar of their own. Switch off who needs none. Tap the letter to change the color.',
+    people_why: 'These are the people Home Assistant knows. Each one gets a calendar of their own. Switch off who needs none. For the color tap the picture.',
     color_of: 'Color of {name}',
     gets_calendar: 'gets the calendar “{name}”',
     has_calendar: 'has the calendar “{name}”',
@@ -149,7 +149,7 @@ export const STEPS_TEXTS = {
     finish: 'Fertig',
     saved_note: 'Jeder Schritt wird gleich gespeichert. Du kannst jederzeit aufhören und später weitermachen.',
     people_title: 'Für wen sind die Kalender?',
-    people_why: 'Das sind die Personen, die Home Assistant kennt. Jede bekommt einen eigenen Kalender. Schalte aus, wer keinen braucht. Für die Farbe tippe auf den Buchstaben.',
+    people_why: 'Das sind die Personen, die Home Assistant kennt. Jede bekommt einen eigenen Kalender. Schalte aus, wer keinen braucht. Für die Farbe tippe auf das Bild.',
     color_of: 'Farbe von {name}',
     gets_calendar: 'bekommt den Kalender «{name}»',
     has_calendar: 'hat den Kalender «{name}»',
@@ -755,9 +755,9 @@ function renderActions(doc, model, { main, h, back = true, leave = true }) {
   const go = (fn) => () => {
     if (!busy) fn?.();
   };
+  actions.append(busyButton(textButton(doc, main, 'button main', 'main', go(() => h.main?.()), { disabled: busy }), busy));
   if (back && model.step > 1) actions.append(textButton(doc, stepsText(model.lang, 'back'), 'button', 'back', go(() => h.back?.()), { disabled: busy }));
   if (leave) actions.append(textButton(doc, stepsText(model.lang, 'leave_out'), 'button plain', 'leave-out', go(() => h.leaveOut?.()), { disabled: busy }));
-  actions.append(busyButton(textButton(doc, main, 'button main', 'main', go(() => h.main?.()), { disabled: busy }), busy));
   return actions;
 }
 
@@ -975,6 +975,7 @@ export function refusalText(error, lang, errorText) {
 // Only what the steps need besides design.css (issue #199).
 export const STEPS_STYLE = `
   .why { margin-bottom: 8px; }
+  h2[data-focus="title"]:focus { outline: none; }
   button.tap { flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); margin: 0 -6px; border-radius: 50%; }
   .actions + .small { margin-top: var(--s2); }
   .empty { align-content: center; }
