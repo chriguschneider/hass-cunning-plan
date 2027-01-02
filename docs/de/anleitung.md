@@ -1,6 +1,6 @@
 # Cunning Plan: Anleitung
 
-Englische Fassung: [README](../../README.md).
+Englische Fassung: [Guide](../guide.md).
 
 Cunning Plan bringt Home-Assistant-Kalender, deren Termine eine Terminart,
 eigene Felder sowie geplante und tatsächliche Zeiten haben. Automationen
