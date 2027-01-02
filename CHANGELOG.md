@@ -28,7 +28,6 @@ release notes.
 
 ### Fixed
 
-- Setup on a phone: a switch or the order arrows stay beside their text instead of dropping to a line of their own; the main button of a step comes before Back and "Leave out"; the sentence on the color says "For the color tap the picture."; "No color" is as wide as its box; the gray second line of a calendar in the list is cut with "…"; the title of a step shows no frame after a tap; frontend only (browser reload).
 - After an event type was deleted, a calendar that had allowed it could not change its allowed types any more ("An event type is gone. Reload the page."). The page no longer shows deleted types, saving on the page or in Home Assistant's form drops them, and a calendar whose allowed types are all deleted stays limited (the page says that no type is allowed) instead of allowing every type; requires restart.
 - Today's gray "New today" never appeared on the calendar page, because Home Assistant sends the time an event was added as an object and the page only read text. It now reads both; frontend only (browser reload).
 - Today's gray "New today" no longer squeezes the title of the next event or gets cut in the narrow list: it has a line of its own below the event and wraps if the box is narrower than the note; frontend only (browser reload).

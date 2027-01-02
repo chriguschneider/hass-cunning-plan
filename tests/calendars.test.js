@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CunningPlanSettings, SECTIONS, sectionSummary } from '../custom_components/cunning_plan/frontend/cunning-plan-settings.js';
 import {
+  CALENDARS_STYLE,
   CALENDAR_TEXTS,
   applyCalendarsResult,
   calendarMatches,
@@ -183,6 +184,13 @@ describe('the list', () => {
     expect(foreignLine('calendar.x', hass({ states: { 'calendar.x': { attributes: { supported_features: 3 } } }, entities: { 'calendar.x': { platform: 'google' } } }), 'de')).toBe(
       'Google-Kalender, anlegen und löschen',
     );
+  });
+
+  it('wraps the gray line of a calendar, and "No color" is as wide as its text', () => {
+    const lines = byClass(draw(config()), 'row').map((row) => byClass(row, 'small')[0].className);
+    expect(lines).toEqual(['small', 'small', 'small', 'small']);
+    expect(CALENDARS_STYLE).toContain('.field > [data-focus="color-clear"] { justify-self: start; }');
+    expect(CALENDARS_STYLE).not.toContain('ellipsis');
   });
 
   it('is one box: the shown ones in order, then "Not shown" with the hidden ones pale, then Add', () => {

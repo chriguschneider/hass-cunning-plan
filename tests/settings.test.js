@@ -703,6 +703,28 @@ describe('element', () => {
     expect(byClass(content(failing), 'problem')[0].textContent).toBe('Not saved: No');
   });
 
+  it('forgets "Saved" when the page it stands on is left (issue #213)', async () => {
+    const callWS = vi.fn(async (msg) => config({ first_tab: msg.first_tab }).settings);
+    const element = start(callWS);
+    element.route = { prefix: '/cunning_plan', path: '/setup' };
+    await element._pick('first_tab', 'today');
+    expect(content(element).textContent).toContain('Saved');
+    for (const path of ['/setup/routine', '/setup']) element.route = { prefix: '/cunning_plan', path };
+    expect(content(element).textContent).not.toContain('Saved');
+    // The same for the page of a setting, and for another tab.
+    element._note('routine', 'Saved', false, true);
+    element.route = { prefix: '/cunning_plan', path: '/setup/routine' };
+    element._note('routine', 'Saved', false, true);
+    for (const path of ['/setup', '/setup/routine']) element.route = { prefix: '/cunning_plan', path };
+    expect(content(element).textContent).not.toContain('Saved');
+    element.route = { prefix: '/cunning_plan', path: '/setup' };
+    await element._pick('first_tab', 'calendar');
+    element.route = { prefix: '/cunning_plan', path: '/calendar' };
+    element.route = { prefix: '/cunning_plan', path: '/setup' };
+    element.hass = hass({ callWS });
+    expect(content(element).textContent).not.toContain('Saved');
+  });
+
   describe('the answer of a panel change', () => {
     function memory() {
       const store = new Map();
@@ -947,7 +969,8 @@ describe('the pages of the event types', () => {
     const open = vi.fn();
     const integration = vi.fn();
     const out = typesPage(typesConfig(), { view: 'type', key: 'sport' }, { handlers: { open, integration } });
-    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box wide types', 'box wide types', 'actions wide']);
+    // "Fields" and "Allowed in" are half the width each, so they stand side by side.
+    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box types', 'box types', 'actions wide']);
     expect(out.children[0].textContent).toContain('Sport');
     const [, settings, fields, allowed, more] = out.children;
     expect(settings.children.map((node) => node.className)).toEqual(['row', 'row setting', 'row setting', 'row setting', 'answer']);

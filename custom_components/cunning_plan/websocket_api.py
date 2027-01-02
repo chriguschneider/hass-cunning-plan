@@ -376,6 +376,40 @@ def _order(hass: HomeAssistant, entry: ConfigEntry, user: User) -> list[str]:
     return order + rest
 
 
+def _keep_places(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    user: User,
+    rows: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The submitted rows, by entity id, with hidden calendars in their old place.
+
+    A page only orders the calendars it shows and sends a hidden or newly shown
+    one at the end. Whoever is or was hidden goes back behind the calendar it
+    followed; the others keep the submitted order.
+    """
+    previous: dict[str, bool] = {}
+    for old in _stored_calendars(entry):
+        if (entity_id := _entity_id_of(hass, old[CONF_ID])) is not None:
+            previous.setdefault(entity_id, old.get(CONF_SHOWN, True) is not False)
+    # Calendars not stored yet stand behind the stored ones, by name.
+    for entity_id in _order(hass, entry, user):
+        previous.setdefault(entity_id, True)
+    anchored = {
+        entity_id
+        for entity_id, row in rows.items()
+        if entity_id in previous and not (previous[entity_id] and row[CONF_SHOWN])
+    }
+    result = [entity_id for entity_id in rows if entity_id not in anchored]
+    before: list[str] = []
+    for entity_id in previous:
+        if entity_id in anchored:
+            at = next((result.index(e) + 1 for e in reversed(before) if e in result), 0)
+            result.insert(at, entity_id)
+        before.append(entity_id)
+    return [rows[entity_id] for entity_id in result]
+
+
 def _refuse(
     connection: websocket_api.ActiveConnection, msg_id: int, entity_id: str, text: str
 ) -> None:
@@ -424,8 +458,7 @@ def ws_settings_calendars(
 
     own = hass.data.get(DATA_ENTITIES, {})
     registry = er.async_get(hass)
-    rows: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    submitted_rows: dict[str, dict[str, Any]] = {}
     for item in msg["calendars"]:
         entity_id = item["entity_id"]
 
@@ -441,10 +474,9 @@ def ws_settings_calendars(
         if not known or not user.permissions.check_entity(entity_id, POLICY_READ):
             refuse("Unknown calendar")
             return
-        if entity_id in seen:
+        if entity_id in submitted_rows:
             refuse("Listed twice")
             return
-        seen.add(entity_id)
         row: dict[str, Any] = {
             CONF_ID: _id_for(hass, entity_id),
             CONF_SHOWN: item[CONF_SHOWN],
@@ -462,8 +494,9 @@ def ws_settings_calendars(
                 refuse(f"Not a person ({value})")
                 return
             row[key] = value.lower() if key == CONF_COLOR else value
-        rows.append(row)
+        submitted_rows[entity_id] = row
 
+    rows = _keep_places(hass, entry, user, submitted_rows)
     # What this user cannot read, or that is gone, is not theirs to drop.
     kept_from = _stored_calendars(entry)
     submitted = {row[CONF_ID] for row in rows}

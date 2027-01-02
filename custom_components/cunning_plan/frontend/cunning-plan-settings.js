@@ -102,6 +102,8 @@ const SCROLL_KEY = 'cunning-plan-setup-scroll';
 // The same for the answer of a panel change: the new element shows it once.
 const NOTE_KEY = 'cunning-plan-setup-note';
 const SCROLL_KEEP_MS = 15000;
+// The answers that stand on a page of Setup; the form of the name has none of its own.
+const NOTES_OF = { overview: ['page', 'humour'], routine: ['routine'], who: ['who'] };
 
 // joke.svg of repo-standard, docs/home-assistant-design/joke.svg at commit a73b3e5.
 export const JOKE_PATHS = [
@@ -1026,6 +1028,8 @@ export class CunningPlanSettings extends Base {
     // Where the page lives: `/cunning_plan`, or `/calendar` when it replaces the standard calendar.
     this._prefix = value?.prefix ?? null;
     this._routed = true;
+    // So does leaving Setup for another tab (the element stays) or for the steps.
+    if (value?.path && (!value.path.startsWith('/setup') || this._routeStep != null)) this._forgetNotes();
     this._routeStep = stepFromRoute(value);
     this._bare = isBareSetup(value);
     if (!this._bare) this._redirected = false;
@@ -1053,6 +1057,8 @@ export class CunningPlanSettings extends Base {
   set section(value) {
     const key = value ?? null;
     if (key === this._section) return;
+    // What came of a change belongs to the page one leaves.
+    this._forgetNotes(NOTES_OF[this._section ?? 'overview'] ?? []);
     this._section = key;
     // Another page asks for the users again; the old answer stays until then.
     this._viewersAsked = false;
@@ -1086,6 +1092,12 @@ export class CunningPlanSettings extends Base {
 
   disconnectedCallback() {
     globalThis.removeEventListener?.('popstate', this._onPopState, true);
+  }
+
+  /** Drop these answers (all by default), and the one left for an element built anew. */
+  _forgetNotes(keys = Object.keys(this._notes)) {
+    for (const key of keys) this._note(key, '');
+    if (keys.includes('page')) globalThis.sessionStorage?.removeItem(NOTE_KEY);
   }
 
   _lang() {

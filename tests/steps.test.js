@@ -1,9 +1,10 @@
 // Setup step by step and the first page (issue #199) in Node: no browser.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CunningPlanSettings } from '../custom_components/cunning_plan/frontend/cunning-plan-settings.js';
+import { CunningPlanSettings, SETTINGS_STYLE } from '../custom_components/cunning_plan/frontend/cunning-plan-settings.js';
 import {
   PERSON_COLORS,
   PRESETS,
+  STEPS_STYLE,
   STEPS_TEXTS,
   createCalendarsMessage,
   createTypesMessage,
@@ -713,6 +714,15 @@ describe('element', () => {
       expect(all(content(element), (n) => String(n.className).includes('small') && n.textContent.startsWith('Step '))).toHaveLength(0);
     });
 
+    it('uses the whole width, with the two buttons inside the box', () => {
+      const { element } = start(config({ setupState: setup({ done: true, step: 5 }), types }), { path: '/setup/steps/done' });
+      const nodes = content(element).children;
+      expect(nodes.slice(-2).map((n) => n.className)).toEqual(['status wide ok', 'box wide']);
+      const box = nodes.at(-1);
+      expect(box.children.at(-1).className).toBe('actions');
+      expect(box.children.at(-1).children.map((n) => n.attributes['data-focus'])).toEqual(['enter-first', 'go-today']);
+    });
+
     it('marks left out steps, offers to catch up and leads on', () => {
       const cfg = config({ setupState: setup({ done: true, step: 5, left_out: [2, 3] }), types, settings: { replace_calendar: true, sidebar_title: 'Plan' } });
       const { element } = start(cfg, { path: '/setup/steps/done' });
@@ -771,5 +781,13 @@ describe('the first page', () => {
   it('is in German too, and leads to the saved step', () => {
     const german = firstModel({ config: config({ setupState: setup({ step: 3 }) }), hass: hass({ language: 'de', locale: { language: 'de' } }) });
     expect(german).toMatchObject({ title: 'Noch kein Kalender', steps: 'Schritt für Schritt', myself: 'Selber einrichten', target: '3' });
+  });
+});
+
+describe('layout of Setup (issue #213)', () => {
+  it('styles the rows and the title of a step', () => {
+    expect(SETTINGS_STYLE).toContain('.row.setting > .text { flex: 1 1 0; }');
+    expect(SETTINGS_STYLE).toContain('.row.setting:has(.select, .choice) > .text { flex: 1 1 16em; }');
+    expect(STEPS_STYLE).toContain('h2[data-focus="title"]:focus { outline: none; }');
   });
 });

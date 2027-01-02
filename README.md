@@ -206,7 +206,7 @@ and **Leave out**, which only stores that the step was left out. Every step is
 saved at once; you can stop at any time and go on later.
 
 1. **People**: one row per person Home Assistant knows, with a ring in a color
-   (tap the letter to change it), a note "gets the calendar “Alex”" and a
+   (tap the picture to change it), a note "gets the calendar “Alex”" and a
    switch; a person who has a calendar already is locked on. The last row,
    **One for everybody**, creates a calendar "Family" without a person. The
    button says "Create 3 calendars".
@@ -289,7 +289,7 @@ the overview). The areas are:
     calendar "Name on the page, symbol and color"), **Person** (a list of the
     `person` entities, or none), **Show on the page** and **Order** (move up
     or down, no dragging; not at the ends and not while the calendar is not
-    shown). Our own calendars have a box **Event types**: which ones are
+    shown; a calendar hidden and shown again returns to its old place). Our own calendars have a box **Event types**: which ones are
     allowed (all, or only certain ones as chips; the last one cannot be
     switched off) and the type that events from Home Assistant's own dialog
     get. For another calendar a note says it is not changed, only how this

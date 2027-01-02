@@ -341,7 +341,8 @@ export function calendarsMessage(config, hass, change = {}) {
   const patch = change.patch ?? {};
   let on = [...shown];
   let off = [...hidden];
-  // A calendar that keeps its state keeps its place; a newly shown one goes last.
+  // A calendar that keeps its state keeps its place; a newly shown one is sent
+  // last, and the server puts it back where it was.
   if ('shown' in patch && change.entity in all && Boolean(patch.shown) !== on.includes(change.entity)) {
     on = on.filter((id) => id !== change.entity);
     off = off.filter((id) => id !== change.entity);
@@ -615,7 +616,7 @@ function renderList(doc, model, h) {
   const hidden = model.rows.filter((row) => !row.shown);
   if (!model.rows.length) part.append(el(doc, 'p', 'small', calendarText(lang, 'none')));
   const lead = (row) =>
-    leadRow(doc, { mark: ring(doc, row), name: row.name, small: row.summary, focus: `calendar-${row.entity}`, open: () => h.open?.({ view: 'calendar', entity: row.entity }) });
+    leadRow(doc, { mark: ring(doc, row), name: row.name, small: row.summary, wrap: true, focus: `calendar-${row.entity}`, open: () => h.open?.({ view: 'calendar', entity: row.entity }) });
   for (const row of shown) part.append(lead(row));
   if (hidden.length) {
     part.append(el(doc, 'h3', 'sub', calendarText(lang, 'not_shown')));
@@ -849,6 +850,5 @@ export function renderCalendars(doc, model, handlers = {}) {
 
 export const CALENDARS_STYLE = `
   .row.pale { opacity: .6; }
-  .field > [data-focus="color-clear"] { width: 100%; }
-  button.row > .text > .small.cut { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .field > [data-focus="color-clear"] { justify-self: start; }
 `;

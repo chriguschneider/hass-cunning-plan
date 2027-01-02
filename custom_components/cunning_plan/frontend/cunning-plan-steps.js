@@ -915,7 +915,6 @@ function renderPage(doc, model, h) {
 
 function renderSummary(doc, model, h) {
   const { lang, summary } = model;
-  const root = el(doc, 'div', 'summary');
   const status = el(doc, 'div', 'status wide ok');
   const mark = el(doc, 'span', 'mark ok');
   mark.append(icon(doc, 'mdi:check'));
@@ -941,13 +940,13 @@ function renderSummary(doc, model, h) {
     line.append(text, textButton(doc, stepsText(lang, row.leftOut ? 'catch_up' : 'change'), 'button', `change-${row.step}`, () => h.go?.(row.step)));
     box.append(line);
   }
-  const actions = el(doc, 'div', 'actions wide');
+  const actions = el(doc, 'div', 'actions');
   actions.append(
     textButton(doc, stepsText(lang, 'enter_first'), 'button main', 'enter-first', () => h.newEvent?.()),
     textButton(doc, stepsText(lang, 'go_today'), 'button', 'go-today', () => h.today?.()),
   );
-  root.append(status, box, actions);
-  return root;
+  box.append(actions);
+  return [status, box];
 }
 
 /**
@@ -957,7 +956,7 @@ function renderSummary(doc, model, h) {
 export function renderSteps(doc, model, h = {}) {
   const nodes = [renderIndicator(doc, model, h)];
   if (model.step === 'done') {
-    nodes.push(renderSummary(doc, model, h));
+    nodes.push(...renderSummary(doc, model, h));
     return nodes;
   }
   const render = { 1: renderPeople, 2: renderForeign, 3: renderPresets, 4: renderPage }[model.step];
@@ -982,6 +981,5 @@ export const STEPS_STYLE = `
   .empty .actions { justify-content: center; }
   .ways { margin-bottom: var(--s3); }
   .steps { margin-bottom: var(--s3); }
-  .summary { display: grid; gap: var(--s3); }
   h3.who { margin: var(--s3) 0 var(--s1); }
 `;

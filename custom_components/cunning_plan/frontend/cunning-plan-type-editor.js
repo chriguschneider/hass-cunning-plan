@@ -776,13 +776,13 @@ export function settingRow(doc, name, small, control, mark = null) {
   return line;
 }
 
-/** A button row that leads on: an optional mark, the name, a gray line and a chevron. */
-export function leadRow(doc, { mark = null, name, small, focus, open }) {
+/** A button row that leads on: an optional mark, the name, a gray line (cut, or `wrap`) and a chevron. */
+export function leadRow(doc, { mark = null, name, small, focus, open, wrap = false }) {
   const row = el(doc, 'button', 'row');
   row.type = 'button';
   row.setAttribute('data-focus', focus);
   const words = el(doc, 'span', 'text');
-  words.append(el(doc, 'span', 'cut', name), el(doc, 'span', 'small cut', small));
+  words.append(el(doc, 'span', 'cut', name), el(doc, 'span', wrap ? 'small' : 'small cut', small));
   if (mark) row.append(mark);
   row.append(words, icon(doc, 'mdi:chevron-right'));
   row.addEventListener('click', () => open?.());
@@ -885,6 +885,8 @@ function renderType(doc, model, h) {
       );
     }
     allowed.append(answer(doc, model.note, 'allow'));
+    // Side by side, each half the width; design.css puts them in one column where there is no room.
+    fields.className = allowed.className = 'box types';
     nodes.push(allowed);
   }
   if (model.admin) {
