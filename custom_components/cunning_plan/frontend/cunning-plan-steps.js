@@ -59,7 +59,7 @@ export const STEPS_TEXTS = {
     finish: 'Finish',
     saved_note: 'Every step is saved at once. You can stop at any time and go on later.',
     people_title: 'Who are the calendars for?',
-    people_why: 'These are the people Home Assistant knows. Each one gets a calendar of their own. Switch off who needs none. Tap the letter to change the color.',
+    people_why: 'These are the people Home Assistant knows. Each one gets a calendar of their own. Switch off who needs none. For the color tap the picture.',
     color_of: 'Color of {name}',
     gets_calendar: 'gets the calendar “{name}”',
     has_calendar: 'has the calendar “{name}”',
@@ -149,7 +149,7 @@ export const STEPS_TEXTS = {
     finish: 'Fertig',
     saved_note: 'Jeder Schritt wird gleich gespeichert. Du kannst jederzeit aufhören und später weitermachen.',
     people_title: 'Für wen sind die Kalender?',
-    people_why: 'Das sind die Personen, die Home Assistant kennt. Jede bekommt einen eigenen Kalender. Schalte aus, wer keinen braucht. Für die Farbe tippe auf den Buchstaben.',
+    people_why: 'Das sind die Personen, die Home Assistant kennt. Jede bekommt einen eigenen Kalender. Schalte aus, wer keinen braucht. Für die Farbe tippe auf das Bild.',
     color_of: 'Farbe von {name}',
     gets_calendar: 'bekommt den Kalender «{name}»',
     has_calendar: 'hat den Kalender «{name}»',
@@ -755,9 +755,9 @@ function renderActions(doc, model, { main, h, back = true, leave = true }) {
   const go = (fn) => () => {
     if (!busy) fn?.();
   };
+  actions.append(busyButton(textButton(doc, main, 'button main', 'main', go(() => h.main?.()), { disabled: busy }), busy));
   if (back && model.step > 1) actions.append(textButton(doc, stepsText(model.lang, 'back'), 'button', 'back', go(() => h.back?.()), { disabled: busy }));
   if (leave) actions.append(textButton(doc, stepsText(model.lang, 'leave_out'), 'button plain', 'leave-out', go(() => h.leaveOut?.()), { disabled: busy }));
-  actions.append(busyButton(textButton(doc, main, 'button main', 'main', go(() => h.main?.()), { disabled: busy }), busy));
   return actions;
 }
 
@@ -915,7 +915,6 @@ function renderPage(doc, model, h) {
 
 function renderSummary(doc, model, h) {
   const { lang, summary } = model;
-  const root = el(doc, 'div', 'summary');
   const status = el(doc, 'div', 'status wide ok');
   const mark = el(doc, 'span', 'mark ok');
   mark.append(icon(doc, 'mdi:check'));
@@ -941,13 +940,13 @@ function renderSummary(doc, model, h) {
     line.append(text, textButton(doc, stepsText(lang, row.leftOut ? 'catch_up' : 'change'), 'button', `change-${row.step}`, () => h.go?.(row.step)));
     box.append(line);
   }
-  const actions = el(doc, 'div', 'actions wide');
+  const actions = el(doc, 'div', 'actions');
   actions.append(
     textButton(doc, stepsText(lang, 'enter_first'), 'button main', 'enter-first', () => h.newEvent?.()),
     textButton(doc, stepsText(lang, 'go_today'), 'button', 'go-today', () => h.today?.()),
   );
-  root.append(status, box, actions);
-  return root;
+  box.append(actions);
+  return [status, box];
 }
 
 /**
@@ -957,7 +956,7 @@ function renderSummary(doc, model, h) {
 export function renderSteps(doc, model, h = {}) {
   const nodes = [renderIndicator(doc, model, h)];
   if (model.step === 'done') {
-    nodes.push(renderSummary(doc, model, h));
+    nodes.push(...renderSummary(doc, model, h));
     return nodes;
   }
   const render = { 1: renderPeople, 2: renderForeign, 3: renderPresets, 4: renderPage }[model.step];
@@ -975,12 +974,12 @@ export function refusalText(error, lang, errorText) {
 // Only what the steps need besides design.css (issue #199).
 export const STEPS_STYLE = `
   .why { margin-bottom: 8px; }
+  h2[data-focus="title"]:focus { outline: none; }
   button.tap { flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); margin: 0 -6px; border-radius: 50%; }
   .actions + .small { margin-top: var(--s2); }
   .empty { align-content: center; }
   .empty .actions { justify-content: center; }
   .ways { margin-bottom: var(--s3); }
   .steps { margin-bottom: var(--s3); }
-  .summary { display: grid; gap: var(--s3); }
   h3.who { margin: var(--s3) 0 var(--s1); }
 `;

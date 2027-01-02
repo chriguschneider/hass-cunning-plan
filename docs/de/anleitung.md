@@ -168,7 +168,7 @@ Schritt wird gleich gespeichert; du kannst jederzeit aufhören und später
 weitermachen.
 
 1. **Personen**: eine Zeile pro Person, die Home Assistant kennt, mit einem
-   Ring in einer Farbe (für die Farbe auf den Buchstaben tippen), dem Hinweis
+   Ring in einer Farbe (für die Farbe auf das Bild tippen), dem Hinweis
    „bekommt den Kalender «Alex»“ und einem Schalter; wer schon einen Kalender
    hat, ist fest eingeschaltet. Die letzte Zeile, **Einer für alle**, legt einen
    Kalender «Familie» ohne Person an. Die Taste heisst „3 Kalender anlegen“.
@@ -261,7 +261,8 @@ die Übersicht). Die Bereiche:
     fremden Kalender „Name auf der Seite, Symbol und Farbe“), **Person** (eine
     Liste der `person`-Entitäten, oder keine), **Auf der Seite zeigen** und
     **Reihenfolge** (nach oben oder unten, kein Ziehen; nicht an den Enden und
-    nicht, solange der Kalender nicht gezeigt wird). Eigene Kalender haben
+    nicht, solange der Kalender nicht gezeigt wird; ein ausgeblendeter und wieder
+    gezeigter Kalender steht wieder an seinem Platz). Eigene Kalender haben
     einen Kasten **Terminarten**: welche erlaubt sind (alle, oder nur
     bestimmte als Chips; die letzte lässt sich nicht ausschalten) und die Art,
     die Termine aus dem Dialog von Home Assistant bekommen. Bei einem fremden

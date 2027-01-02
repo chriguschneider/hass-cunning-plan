@@ -757,8 +757,9 @@ async def test_calendars_order_and_hidden_ones(
 
     assert _options(hass, config_entry)["calendars"] == [
         {"id": ids["work"], "shown": True, "color": "#aa0000", "name": "Job"},
-        {"id": _registry_id(hass, SAM), "shown": False},
         {"id": _registry_id(hass, ALEX), "shown": True},
+        # Hidden, so it stays where it was: behind Alex.
+        {"id": _registry_id(hass, SAM), "shown": False},
     ]
     assert (await _config(hass, hass_ws_client))["order"] == [WORK, ALEX, HOLIDAYS]
 
@@ -913,6 +914,47 @@ async def test_settings_of_calendars_the_user_cannot_read_are_kept(
     ]
     # Naming one it cannot read is refused.
     _invalid(await _calendars(client, {"entity_id": WORK, "shown": True}))
+
+
+async def test_a_calendar_shown_again_returns_to_its_place(
+    hass: HomeAssistant, hass_ws_client, config_entry: MockConfigEntry
+) -> None:
+    _foreign_calendars(hass)
+    await _loaded(hass, config_entry)
+    client = await _client(hass, hass_ws_client)
+
+    async def save(*rows: tuple[str, bool]) -> list[str]:
+        """Send the rows as the page does: the shown ones first."""
+        response = await _calendars(
+            client, *({"entity_id": e, "shown": shown} for e, shown in rows)
+        )
+        assert response["success"], response
+        return response["result"]["order"]
+
+    # Nothing stored yet: the place is the one the page showed, by name.
+    start = (await _config(hass, hass_ws_client))["order"]
+    first, second, third, fourth = start[:4]
+    rest = [(e, True) for e in start[4:]]
+    await save((first, True), (third, True), (fourth, True), *rest, (second, False))
+    assert (
+        await save((first, True), (third, True), (fourth, True), *rest, (second, True))
+        == start
+    )
+
+    # A stored order, with the others moved while one is hidden.
+    await save((first, True), (second, True), (fourth, True), *rest, (third, False))
+    await save((second, True), (first, True), (fourth, True), *rest, (third, False))
+    order = await save(
+        (second, True), (first, True), (fourth, True), *rest, (third, True)
+    )
+    assert order[:4] == [second, third, first, fourth]
+
+    # The first of the list comes back to the top.
+    await save((third, True), (first, True), (fourth, True), *rest, (second, False))
+    order = await save(
+        (third, True), (first, True), (fourth, True), *rest, (second, True)
+    )
+    assert order[0] == second
 
 
 async def test_calendars_refused_cases(
