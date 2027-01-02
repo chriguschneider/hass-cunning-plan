@@ -4511,6 +4511,65 @@ export function buildRrule(form, allDay, day = formStartDay(form)) {
   return rule;
 }
 
+// Days "YYYY-MM-DD" from parts; null past the year 9999 (no calendar goes there).
+function dayOf(y, m, d) {
+  return y > 9999 ? null : `${String(y).padStart(4, '0')}-${pad2(m)}-${pad2(d)}`;
+}
+
+// The days of one period (week, month or year `index` periods after the
+// start's) that the form's rule gives, in order; before the start included.
+function periodDays(form, start, index) {
+  const [y, m, d] = start.split('-').map(Number);
+  if (form.repeat === 'weekly') {
+    const monday = addDays(start, -WEEKDAYS.indexOf(weekdayOf(start)) + 7 * index);
+    return WEEKDAYS.map((code, i) => (form.weekdays?.includes(code) ? addDays(monday, i) : null)).filter(Boolean);
+  }
+  if (form.repeat === 'yearly') {
+    const year = y + index;
+    // 29 February only in a leap year.
+    return d <= new Date(Date.UTC(year, m, 0)).getUTCDate() ? [dayOf(year, m, d)] : [];
+  }
+  const months = m - 1 + index;
+  const year = y + Math.floor(months / 12);
+  const month = (months % 12) + 1;
+  const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const kind = monthlyKind(form.monthly, start);
+  if (kind === 'date') return d <= length ? [dayOf(year, month, d)] : [];
+  const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const want = WEEKDAYS.indexOf(weekdayOf(start));
+  const firstMatch = 1 + ((want - first + 7) % 7);
+  const date = kind === 'last' ? firstMatch + 7 * Math.floor((length - firstMatch) / 7) : firstMatch + 7 * (nthOf(start) - 1);
+  return [dayOf(year, month, date)];
+}
+
+/**
+ * The day "YYYY-MM-DD" of the `count`-th occurrence of the form's repetition
+ * from its start day on, the start being the first when the rule gives it
+ * (RFC 5545, 3.3.10: a day the rule does not give is not counted, as the
+ * `ical` library of Local Calendar does it). Months without the date and
+ * years without 29 February are skipped. Null when there is no such day.
+ */
+export function nthOccurrenceDay(form, count, start = formStartDay(form)) {
+  if (!REPEATING.has(form.repeat) || !normalizeDate(start) || !Number.isInteger(count) || count < 1) return null;
+  const interval = wholeNumber(form.interval ?? 1, MAX_INTERVAL) ?? 1;
+  if (form.repeat === 'daily') {
+    const day = addDays(start, (count - 1) * interval);
+    return /^\d{4}-/.test(day) ? day : null;
+  }
+  if (form.repeat === 'weekly' && !form.weekdays?.length) return null;
+  let left = count;
+  // A yearly 29 February comes every 4 years at least; 999 of them fit.
+  for (let index = 0; index <= 4 * MAX_COUNT * 8; index += interval) {
+    for (const day of periodDays(form, start, index)) {
+      if (day == null) return null;
+      if (day < start) continue;
+      left -= 1;
+      if (!left) return day;
+    }
+  }
+  return null;
+}
+
 // The day a recurrence id names, in `timeZone` when it is in UTC.
 function ridDay(recurrenceId, timeZone) {
   const m = String(recurrenceId ?? '').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
@@ -5052,14 +5111,14 @@ function countLine(initial, form) {
 }
 
 /**
- * The gray line at the scope question when a new rule ends after n times:
- * the stored count keeps the total, another one counts from this event. A
- * foreign calendar decides itself, so it always hears the second.
+ * The gray line at the scope question when a rule ends after n times: the
+ * stored count keeps the total, another one counts from this event. For a
+ * foreign calendar foreignChanges decides which one is true.
  */
-export function countNote(change, form, ctx, { foreign = false } = {}) {
+export function countNote(change, form, ctx) {
   if (!change?.count) return '';
   const count = wholeNumber(form.count, MAX_COUNT) ?? form.count;
-  const key = change.count === 'total' && !foreign ? 'count_total' : 'count_from_here';
+  const key = change.count === 'total' ? 'count_total' : 'count_from_here';
   return t(ctx.lang, key, { count });
 }
 
@@ -5409,12 +5468,25 @@ export function foreignUpdateEvent(form, event, ctx, scope = null) {
   }
   if (!REPEATING.has(form.repeat)) return data;
   const stored = event?.rrule ? formFromEvent(event, ctx) : null;
+  const changed = !stored || repetitionChanged(stored, form);
   const untouched =
-    stored &&
-    !repetitionChanged(stored, form) &&
-    (formStartDay(form) === formStartDay(stored) || (form.repeat !== 'monthly' && form.repeat !== 'yearly'));
-  data.rrule = untouched ? event.rrule : foreignEvent(form, ctx).rrule;
+    !changed && (formStartDay(form) === formStartDay(stored) || (form.repeat !== 'monthly' && form.repeat !== 'yearly'));
+  // A rule that only follows a new start day keeps its count, like the stored one.
+  data.rrule = untouched ? event.rrule : foreignEvent(changed ? foreignCountForm(form, scope) : form, ctx).rrule;
   return data;
+}
+
+/**
+ * A new repetition for "this and future ones" of a foreign series that ends
+ * after n times ends on the day of the n-th one from this event on instead.
+ * Local Calendar takes COUNT of such a split as the total of the whole series
+ * (`ical`'s store subtracts the earlier ones), another calendar may not: a
+ * last day means the same to all of them (issue #237).
+ */
+function foreignCountForm(form, scope) {
+  if (scope !== SCOPE_FUTURE || endsOf(form) !== 'count') return form;
+  const last = nthOccurrenceDay(form, wholeNumber(form.count, MAX_COUNT) ?? DEFAULT_COUNT);
+  return last ? { ...form, ends: 'until', until: last } : form;
 }
 
 /** The calls that change the foreign `targets` with the form; `scope` for a series. */
@@ -5441,7 +5513,15 @@ export function foreignScopeChoices(event, change) {
 export function foreignChanges(initial, form, event, ctx) {
   const change = updateChanges(initial, form, event, ctx);
   const place = (clean(form.location) ?? '') !== (clean(initial.location) ?? '');
-  return { ...change, changed: place || Object.keys(change.data).length > 0 };
+  const result = { ...change, changed: place || Object.keys(change.data).length > 0 };
+  // A new repetition counts from this event on (foreignCountForm); an
+  // untouched one is sent as stored, and Home Assistant keeps its total.
+  delete result.count;
+  if (REPEATING.has(form.repeat) && endsOf(form) === 'count') {
+    if (change.repeatChanged) result.count = 'from_here';
+    else if (endsOf(initial) === 'count') result.count = 'total';
+  }
+  return result;
 }
 
 /** The members of a shown event Delete may act on: ours that we may change, and deletable foreign ones. */
@@ -7276,6 +7356,10 @@ export class CunningPlanCard extends Base {
    */
   set search(value) {
     const open = Boolean(value) && Boolean(this._page);
+    // After a tap on a result the page may draw once more before its new
+    // address is there; that old "open" must not use up the kept search (#237).
+    if (!open) this._resultLeaving = false;
+    else if (this._resultLeaving) return;
     if (open === Boolean(this._searchOpen)) return;
     this._searchOpen = open;
     if (open) this._startSearch();
@@ -7295,6 +7379,7 @@ export class CunningPlanCard extends Base {
   /** The magnifier: a new search, loaded anew. */
   _askSearch() {
     this._searchState = null;
+    this._resultLeaving = false;
     this._tellSearch('open');
   }
 
@@ -7413,7 +7498,12 @@ export class CunningPlanCard extends Base {
       else if (more != null) selector = `[data-more="${more}"]`;
     }
     // The minute's redraw keeps where the results were scrolled to; new text starts at the top.
-    const scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    let scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    // Back from a result: where the list was, once its rows are there again.
+    if (state.scroll != null && !state.loading) {
+      scrollTop = state.scroll;
+      state.scroll = null;
+    }
     state.drawnText = state.text;
     view.results.replaceChildren(...module.renderSearchResults(document, model, ctx));
     view.results.scrollTop = scrollTop;
@@ -7454,7 +7544,10 @@ export class CunningPlanCard extends Base {
       this._storePage();
     }
     state.kept = true;
+    // Hidden, the list may forget where it was scrolled to.
+    state.scroll = this._searchView?.results?.scrollTop ?? null;
     this._searchOpen = false;
+    this._resultLeaving = true;
     this._tellSearch('result');
     this.openEvent({ entity, uid, recurrenceId, day: startDay });
   }
@@ -8081,7 +8174,7 @@ export class CunningPlanCard extends Base {
       }
       const scopes = foreignScopeChoices(scopeEvent(edit.event, edit.targets), foreignChange);
       if (scopes.length) {
-        const note = countNote(foreignChange, edit.form, ctx, { foreign: true });
+        const note = countNote(foreignChange, edit.form, ctx);
         edit.pending = { kind: 'save', data: {}, scopes, note };
         this._setMode('scope');
         return;

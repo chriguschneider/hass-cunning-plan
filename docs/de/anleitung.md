@@ -809,9 +809,13 @@ angeboten; für die folgenden folgt die Regel dem neuen Tag. Wählst du bei
 einem späteren Termin neu monatlich oder jährlich, oder eine neue Anzahl,
 gilt das nur für „Diesen und die folgenden“. Bei einer Serie, die nach n Mal
 endet, sagt die Frage nach dem Umfang, wie die Zahl gilt: unverändert bleibt
-die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin
-(ein fremder Kalender entscheidet selbst). Im schnellen Formular eines neuen
-Termins hat die Liste Wiederholen alle fünf Einträge mit den Vorgaben; alle
+die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin.
+In einem fremden Kalender bleibt die Summe nur, solange die Wiederholung
+unverändert ist; ändert sich etwas daran, zählen die n Mal ab diesem Termin,
+und die Karte schickt den Tag des n-ten als letzten Tag, weil ein solcher
+Kalender eine Zahl als Summe der ganzen Serie lesen kann. Im schnellen
+Formular eines neuen Termins hat die Liste Wiederholen alle fünf Einträge mit
+den Vorgaben; alle
 n, monatlich am und das Ende stehen unter «Mehr».
 
 **Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-

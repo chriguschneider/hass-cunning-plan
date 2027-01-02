@@ -24,6 +24,15 @@ with it.
 repo-standard at commit a73b3e5, unchanged. `tests/settings.test.js` compares
 the paths of the sheet in `frontend/cunning-plan-settings.js` with it.
 
+### Shared test cases
+
+`tests/foreign_count_cases.json` is no fixture cut from a file but a table of
+test cases that two test files share (#237): `tests/foreign-count.test.js`
+checks that the card sends the rule in `sent` and finds the listed `days`;
+`tests/test_foreign_count.py` gives that rule to core's Local Calendar through
+`calendar/event/update` and checks that it makes exactly those days. The days
+were counted by hand on a calendar; the pytest confirms them against `ical`.
+
 ### Calendar files
 
 Calendar files live in `tests/fixtures/`. They have the structure Home
