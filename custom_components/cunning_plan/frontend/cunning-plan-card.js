@@ -6304,11 +6304,74 @@ function quickSelect(doc, act, options, value, label, key, empty = false) {
   return select;
 }
 
+// What makes two elements of the quick form the same control across a redraw.
+const SAME_NODE = ['id', 'type', 'class', 'data-focus', 'data-q', 'data-value', 'data-key'];
+
+function nodeKey(node) {
+  if (node.nodeType !== 1) return `#${node.nodeType}`;
+  const key = [node.localName, ...SAME_NODE.map((name) => node.getAttribute(name) ?? '')];
+  // A label is the one of its control.
+  if (node.localName === 'label') key.push(node.querySelector('[data-focus]')?.getAttribute('data-focus') ?? '');
+  return key.join('|');
+}
+
+/**
+ * Bring a drawn node to the state of a freshly rendered one, keeping every
+ * element that is in both. Replacing the whole form would end typing after
+ * the first digit of a date (Chrome reports each part as a change) and
+ * swallow a click on "Save" that leaves a changed field.
+ * `active` is the focused element; a date or time being typed keeps what it
+ * shows until it is left (`settleField`). Nodes under `data-redraw` have
+ * listeners of their own and are always the fresh ones.
+ */
+export function syncNode(node, fresh, active = null) {
+  if (node.nodeType !== 1) {
+    if (node.textContent !== fresh.textContent) node.textContent = fresh.textContent;
+    return;
+  }
+  for (const { name } of [...node.attributes]) if (!fresh.hasAttribute(name)) node.removeAttribute(name);
+  for (const { name, value } of [...fresh.attributes]) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+
+  const left = [...node.childNodes];
+  const kept = [...fresh.childNodes].map((child) => {
+    const key = child.nodeType === 1 && child.hasAttribute('data-redraw') ? null : nodeKey(child);
+    const at = key == null ? -1 : left.findIndex((old) => nodeKey(old) === key);
+    if (at < 0) return child;
+    const [old] = left.splice(at, 1);
+    syncNode(old, child, active);
+    return old;
+  });
+  for (const old of left) old.remove();
+  // Only what is not in its place yet is moved: a moved element loses the focus.
+  kept.forEach((child, i) => {
+    if (node.childNodes[i] !== child) node.insertBefore(child, node.childNodes[i] ?? null);
+  });
+
+  if (!['input', 'select', 'textarea'].includes(node.localName)) return;
+  if (node.checked !== fresh.checked) node.checked = fresh.checked;
+  const typing = node === active && ['date', 'time'].includes(node.getAttribute('type'));
+  node.settled = fresh.value;
+  if (!typing && node.value !== fresh.value) node.value = fresh.value;
+}
+
+/** A left date or time shows what the form holds, for example after a half-typed one. */
+function settleField(node) {
+  if (['date', 'time'].includes(node?.getAttribute?.('type')) && node.settled != null && node.value !== node.settled) {
+    node.value = node.settled;
+  }
+}
+
 function labelled(doc, text, control) {
   const label = el(doc, 'label', 'quick-field');
   label.appendChild(el(doc, 'span', 'quick-label', text));
   label.appendChild(control);
   return label;
+}
+
+/** A part with listeners of its own, which `syncNode` always replaces. */
+function redrawn(node) {
+  node.setAttribute('data-redraw', '');
+  return node;
 }
 
 function quickSection(doc, title, className) {
@@ -6416,7 +6479,7 @@ export function renderQuick(doc, model, ctx) {
         // The pickers of #120, loaded when this form opens; callbacks come from the host.
         const pick = (act) => (value) => ctx.onPick?.(act, value);
         form.appendChild(
-          labelled(
+          redrawn(labelled(
             doc,
             t(lang, 'newtype_symbol'),
             pickers.renderSymbolPicker(doc, {
@@ -6427,10 +6490,10 @@ export function renderQuick(doc, model, ctx) {
               onChange: pick('nt-icon'),
               onSearch: pick('nt-query'),
             }),
-          ),
+          )),
         );
         form.appendChild(
-          labelled(doc, t(lang, 'newtype_color'), pickers.renderColorPicker(doc, { value: nt.colorSet ? nt.color : '', lang, onChange: pick('nt-color') })),
+          redrawn(labelled(doc, t(lang, 'newtype_color'), pickers.renderColorPicker(doc, { value: nt.colorSet ? nt.color : '', lang, onChange: pick('nt-color') }))),
         );
       } else {
         form.appendChild(labelled(doc, t(lang, 'newtype_icon'), quickInput(doc, 'nt-icon', 'text', nt.icon, t(lang, 'newtype_icon'))));
@@ -8815,7 +8878,20 @@ export class CunningPlanCard extends Base {
     const signature = [quick.rev, layout, ctx.lang, qctx.offers.map(offerKey).join()].join('/');
     if (this._quickDrawn?.signature === signature) return this._quickDrawn.nodes;
     const box = renderQuick(document, { ...quickModel(quick, qctx), sheet }, qctx);
+    const drawn = this._quickDrawn;
+    if (drawn?.box.isConnected && drawn.layout === layout) {
+      const active = this._root.activeElement;
+      const key = active && drawn.box.contains(active) ? active.getAttribute('data-focus') : null;
+      syncNode(drawn.box, box, active);
+      // The focused control is gone or was replaced: its successor takes over.
+      if (key && this._root.activeElement !== active) {
+        [...drawn.box.querySelectorAll('[data-focus]')].find((n) => n.getAttribute('data-focus') === key)?.focus();
+      }
+      drawn.signature = signature;
+      return drawn.nodes;
+    }
     for (const type of ['click', 'change', 'input']) box.addEventListener(type, (ev) => this._quickInput(ev));
+    box.addEventListener('focusout', (ev) => settleField(ev.target));
     let nodes = [box];
     if (sheet) {
       const backdrop = el(document, 'div', 'sheet-backdrop');
@@ -8827,7 +8903,7 @@ export class CunningPlanCard extends Base {
       wrap.appendChild(box);
       nodes = [backdrop, wrap];
     }
-    this._quickDrawn = { signature, nodes };
+    this._quickDrawn = { signature, layout, box, nodes };
     return nodes;
   }
 

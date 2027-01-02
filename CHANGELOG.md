@@ -9,6 +9,10 @@ release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the form for a new event, a date or time can be typed in one go, and one tap on Save is enough after changing a number. *Frontend only (browser reload).*
+
 ## [v0.1.0-beta.2] — 2027-01-02
 
 ![The calendar page with a week of an invented family of four, their school, sport and sleep side by side, and next to it the tab Today on a phone](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/0.1.0-beta.2.png)
