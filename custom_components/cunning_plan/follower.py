@@ -509,7 +509,8 @@ class Follower:
                         self._outage(entity_id, str(err) or type(err).__name__)
                         wide_read.append(None)
                     else:
-                        wide_read.append(_foreign_events(wide))
+                        # It holds the 60 days just read: empty is a failure.
+                        wide_read.append(_foreign_events(wide) if wide else None)
                 return wide_read[0]
 
             for entity in list(self._entities()):

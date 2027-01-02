@@ -803,8 +803,9 @@ async def test_deleted_is_gone_and_comes_back_when_found_far(
     assert _wide_reads(family) == 3
 
 
+@pytest.mark.parametrize("empty", [False, True], ids=["read error", "empty answer"])
 async def test_wide_read_fails_nothing_counts_as_gone(
-    hass: HomeAssistant, family: FakeCalendar, freezer
+    hass: HomeAssistant, family: FakeCalendar, freezer, empty: bool
 ) -> None:
     other = _other_event()
     family.events = [
@@ -820,6 +821,8 @@ async def test_wide_read_fails_nothing_counts_as_gone(
     async def fail_wide(self, hass, start_date, end_date):
         if end_date - start_date > FOLLOW_AHEAD:
             self.windows.append((start_date, end_date))
+            if empty:
+                return []
             raise HomeAssistantError("timeout")
         return await narrow(self, hass, start_date, end_date)
 
