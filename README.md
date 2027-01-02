@@ -883,10 +883,13 @@ it, read inside Home Assistant for the next 60 days at start, when that
 calendar changes, every 15 minutes and right after linking. Only planned
 occurrences move; one that is running, done or skipped stays as recorded.
 The occurrences of a series follow the foreign occurrence of the same day,
-otherwise the nearest one at most three days apart. A foreign event gone in
-two reads at least 15 minutes apart makes ours `skipped`, with the reason
-"Removed in" and the calendar's name, and `source.missing` true; if it comes
-back, ours is planned again with the new times. While the foreign calendar
+otherwise the nearest one at most three days apart. Before a foreign event
+counts as gone it is looked for from one year back to two years ahead, so
+one moved far is followed there. A foreign event gone in two reads at least
+15 minutes apart makes ours `skipped`, with the reason "Removed in" and the
+calendar's name, and `source.missing` true; once a day it is looked for
+again in the same wide range, and if it comes back, ours is planned again
+with the new times. While the foreign calendar
 cannot be read, nothing changes and the log has one warning.
 
 ### Presence

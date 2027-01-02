@@ -615,13 +615,25 @@ class CunningPlanEntity(CalendarEntity):
         return await self.hass.async_add_executor_job(sources)
 
     async def async_linked(
-        self, foreign_id: str, start: datetime, end: datetime
-    ) -> list[Linked]:
-        """The occurrences in ``[start, end)`` that follow ``foreign_id``."""
+        self,
+        foreign_id: str,
+        start: datetime,
+        end: datetime,
+        *,
+        wide: tuple[datetime, datetime] | None = None,
+        gone: bool = False,
+    ) -> tuple[list[Linked], list[Linked]]:
+        """The occurrences that follow ``foreign_id``, see ``_linked``."""
         if (calendar := self._store.calendar) is None:
-            return []
+            return [], []
         return await self.hass.async_add_executor_job(
-            _linked, Occurrences(calendar, self._typed_event), foreign_id, start, end
+            _linked,
+            Occurrences(calendar, self._typed_event),
+            foreign_id,
+            start,
+            end,
+            wide,
+            gone,
         )
 
     async def async_follow(
@@ -630,22 +642,26 @@ class CunningPlanEntity(CalendarEntity):
         start: datetime,
         end: datetime,
         compute: Callable[
-            [list[Linked]], tuple[list[Follow], dict[tuple[str, str | None], datetime]]
+            [list[Linked], list[Linked]],
+            tuple[list[Follow], dict[tuple[str, str | None], datetime]],
         ],
         reason: str,
+        *,
+        wide: tuple[datetime, datetime] | None = None,
+        gone: bool = False,
     ) -> dict[tuple[str, str | None], datetime]:
         """Let the occurrences that follow ``foreign_id`` follow (ADR-0008).
 
         ``compute`` runs with the calendar locked, on the occurrences as they
-        are then; its changes are written in one step. Returns what
-        ``compute`` says is still missing.
+        are then (``_linked``); its changes are written in one step. Returns
+        what ``compute`` says is still missing.
         """
         progress: list[ProgressChange] = []
 
         def change(calendar: Calendar) -> dict[tuple[str, str | None], datetime]:
             occurrences = Occurrences(calendar, self._typed_event)
             changes, still_missing = compute(
-                _linked(occurrences, foreign_id, start, end)
+                *_linked(occurrences, foreign_id, start, end, wide, gone)
             )
             if not changes:
                 # Changed in between; raising keeps the file unwritten.
@@ -951,24 +967,51 @@ _DAY = timedelta(days=1)
 
 
 def _linked(
-    occurrences: Occurrences, foreign_id: str, start: datetime, end: datetime
-) -> list[Linked]:
-    """The occurrences in ``[start, end)`` whose source is ``foreign_id``."""
-    return [
-        Linked(
-            uid=str(event.uid),
-            recurrence_id=event.recurrence_id,
-            start=event.start,
-            end=event.end,
-            location=event.location,
-            progress=event.progress,
-            missing=bool(event.source.get(SOURCE_MISSING)),
-            source_uid=event.source[SOURCE_UID],
-            source_recurrence_id=event.source.get(SOURCE_RECURRENCE_ID),
-        )
-        for event in occurrences.overlapping(start, end)
-        if event.source is not None and event.source[SOURCE_CALENDAR] == foreign_id
-    ]
+    occurrences: Occurrences,
+    foreign_id: str,
+    start: datetime,
+    end: datetime,
+    wide: tuple[datetime, datetime] | None = None,
+    gone: bool = False,
+) -> tuple[list[Linked], list[Linked]]:
+    """The occurrences whose source is ``foreign_id``: those to follow, others.
+
+    To follow are those in ``[start, end)`` and, with ``gone``, those in
+    ``wide`` skipped because their source is gone. The others are the rest
+    of ``wide``: they only keep their partners in the pairing.
+    """
+
+    def linked(window_start: datetime, window_end: datetime) -> list[Linked]:
+        return [
+            Linked(
+                uid=str(event.uid),
+                recurrence_id=event.recurrence_id,
+                start=event.start,
+                end=event.end,
+                location=event.location,
+                progress=event.progress,
+                missing=bool(event.source.get(SOURCE_MISSING)),
+                source_uid=event.source[SOURCE_UID],
+                source_recurrence_id=event.source.get(SOURCE_RECURRENCE_ID),
+            )
+            for event in occurrences.overlapping(window_start, window_end)
+            if event.source is not None and event.source[SOURCE_CALENDAR] == foreign_id
+        ]
+
+    ours = linked(start, end)
+    if wide is None:
+        return ours, []
+    keys = {o.key for o in ours}
+    others: list[Linked] = []
+    for occurrence in linked(*wide):
+        if occurrence.key in keys:
+            continue
+        keys.add(occurrence.key)
+        if gone and occurrence.progress == PROGRESS_SKIPPED and occurrence.missing:
+            ours.append(occurrence)
+        else:
+            others.append(occurrence)
+    return ours, others
 
 
 def _follow_occurrence(calendar: Calendar, follow: Follow, reason: str) -> str:

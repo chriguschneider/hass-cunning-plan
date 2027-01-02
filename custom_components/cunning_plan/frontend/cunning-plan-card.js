@@ -4422,7 +4422,9 @@ function formStartDay(form) {
  * date or on the n-th or last weekday, or yearly; every n; ending never, on a
  * day or after n times. Anything else is `custom`; it is shown as text and
  * never rewritten. UNTIL is accepted as a date or as the end of a day in
- * floating time, which is what buildRrule writes; another time of day would
+ * floating time, which is what buildRrule writes, and, with `timeZone` (Home
+ * Assistant's, for a timed event), in UTC when it is exactly the end of a day
+ * in that zone, which is what foreignEvent writes. Another time of day would
  * change which occurrences fall on the last day if it were rewritten.
  *
  * `day` is the start day of the event the rule belongs to, `ruleDay` the day
@@ -4430,7 +4432,7 @@ function formStartDay(form) {
  * occurrence moved to another day, or a BYDAY of another weekday, is custom.
  * BYMONTHDAY equal to the start day (Google writes it) reads as the date.
  */
-export function parseRrule(rrule, { day = null, ruleDay = null } = {}) {
+export function parseRrule(rrule, { day = null, ruleDay = null, timeZone = null } = {}) {
   if (!rrule) return { repeat: 'never', ...NO_RULE };
   const custom = { repeat: 'custom', ...NO_RULE };
   const parts = {};
@@ -4447,9 +4449,10 @@ export function parseRrule(rrule, { day = null, ruleDay = null } = {}) {
   const rule = { repeat, ...NO_RULE, interval };
   if (UNTIL !== undefined) {
     const m = UNTIL.match(/^(\d{4})(\d{2})(\d{2})(T235959)?$/);
-    if (!m) return custom;
+    const last = m ? `${m[1]}-${m[2]}-${m[3]}` : timeZone ? untilDayOfUtc(UNTIL, timeZone) : null;
+    if (!last) return custom;
     rule.ends = 'until';
-    rule.until = `${m[1]}-${m[2]}-${m[3]}`;
+    rule.until = last;
   }
   if (COUNT !== undefined) {
     const count = /^\d+$/.test(COUNT) ? wholeNumber(COUNT, MAX_COUNT) : null;
@@ -4527,6 +4530,8 @@ export function eventRule(event, ctx) {
   return parseRrule(event?.rrule, {
     day: event ? eventDay(event, ctx.timeZone) : null,
     ruleDay: ridDay(event?.recurrenceId, ctx.timeZone),
+    // Only a timed series ends in UTC (RFC 5545, 3.3.10).
+    timeZone: event && !event.allDay ? zoneName(ctx.timeZone) : null,
   });
 }
 
@@ -5815,6 +5820,21 @@ export function withOffset(local, timeZone) {
   return `${local.replace(' ', 'T')}${offsetText(zonedInstant(local, zone), zone)}`;
 }
 
+/** The UNTIL of a timed foreign series ending on `day`: the end of that day in the zone, in UTC. */
+function utcUntil(day, timeZone) {
+  const last = zonedInstant(`${day} 23:59:59`, zoneName(timeZone));
+  return `${last.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
+}
+
+/** The last day of a UTC UNTIL, if it is exactly what utcUntil writes for it; else null. */
+function untilDayOfUtc(until, timeZone) {
+  const m = until.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  if (!m) return null;
+  const instant = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  const day = localDateTime(instant, zoneName(timeZone)).slice(0, 10);
+  return utcUntil(day, timeZone) === until ? day : null;
+}
+
 /**
  * The `event` of `calendar/event/create` for the form (docs/upstream.md:
  * dtstart, dtend, summary, description, location, rrule). A timed event
@@ -5835,9 +5855,7 @@ export function foreignEvent(form, ctx) {
   if (REPEATING.has(form.repeat)) {
     let rule = buildRrule(form, form.all_day);
     if (!form.all_day && form.until) {
-      const zone = zoneName(ctx.timeZone);
-      const last = zonedInstant(`${form.until} 23:59:59`, zone);
-      rule = rule.replace(/UNTIL=[^;]*/, `UNTIL=${last.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`);
+      rule = rule.replace(/UNTIL=[^;]*/, `UNTIL=${utcUntil(form.until, ctx.timeZone)}`);
     }
     event.rrule = rule;
   }

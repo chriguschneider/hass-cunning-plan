@@ -65,4 +65,18 @@ it cannot store anything of ours in them (`docs/upstream.md`).
   `{"calendar", "uid"}` of events that somebody said are not the same as
   ours (ADR-0011).
 
+## Amendment 2027-01-02 (#235)
+
+- **Before an occurrence counts as gone** the foreign calendar is read once
+  more, from one year back to two years ahead: one read per foreign calendar
+  and run, and only when a `planned` occurrence has no partner in the 60 days.
+  Found there, it is followed as usual, however far it moved. If this read
+  fails, nothing counts as gone in that run.
+- **An occurrence skipped as gone** is looked for in the same wide window at
+  most once a day, also after its own day is over, and is `planned` again
+  when it is found. Our occurrences of that window that are not to change
+  still take part in the pairing, so a neighbour of a series is never taken
+  for the one that is gone.
+- The 15-minute read stays at 60 days.
+
 Decided by: owner.
