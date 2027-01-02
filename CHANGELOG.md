@@ -21,8 +21,9 @@ release notes.
 
 - In the form for a new event, a date or time can be typed in one go, and one tap on Save is enough after changing a number. *Frontend only (browser reload).*
 - A letter typed in a list to pick from no longer opens Home Assistant's assistant. *Frontend only (browser reload).*
+- The form for a new event shows the time it saves, also when you tap a second place while it is open. *Frontend only (browser reload).*
 - The question before deleting an event of yours is titled "Delete", not "Edit event". *Frontend only (browser reload).*
-- Linked events: an event moved far away is followed even when the other calendar has nothing else in the next 60 days, and a dropped first day of a series is marked skipped instead of moving back into the past. *Requires restart.*
+- Linked events: an event moved far away is followed even when the other calendar has nothing else in the next 60 days, and a dropped first day of a nearly daily series is marked skipped instead of moving back. *Requires restart.*
 
 ## [v0.1.0-beta.2] — 2027-01-02
 
