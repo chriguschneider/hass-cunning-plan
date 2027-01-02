@@ -502,16 +502,15 @@ def ws_settings_calendars(
         submitted_rows[entity_id] = row
 
     rows = _keep_places(hass, entry, user, submitted_rows)
-    # What this user cannot read, or that is gone, is not theirs to drop.
-    kept_from = _stored_calendars(entry)
+    # The page only sends what it shows: a calendar hidden in Home Assistant
+    # or one this user cannot read keeps its row. Only a calendar that is
+    # neither in the entity registry nor has a state is gone for good.
     submitted = {row[CONF_ID] for row in rows}
-    for old in kept_from:
+    for old in _stored_calendars(entry):
         if old[CONF_ID] in submitted:
             continue
-        entity_id = _entity_id_of(hass, old[CONF_ID])
-        if entity_id is None or not user.permissions.check_entity(
-            entity_id, POLICY_READ
-        ):
+        if _entity_id_of(hass, old[CONF_ID]) is not None:
+            submitted.add(old[CONF_ID])
             rows.append(old)
     options = dict(entry.options)
     options[CONF_CALENDARS] = rows
