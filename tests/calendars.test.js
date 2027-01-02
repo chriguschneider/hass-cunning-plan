@@ -343,14 +343,16 @@ describe('one calendar', () => {
     expect(byFocus(out, 'move-up').attributes['aria-label']).toBe('Move up');
   });
 
-  it('offers the delete link for an own calendar, to administrators only', () => {
+  it('offers the delete button for an own calendar, to administrators only', () => {
     const integration = vi.fn();
-    const out = draw(config(), page('calendar.front_lawn'), { handlers: { integration } });
+    const removeCalendar = vi.fn();
+    const out = draw(config(), page('calendar.front_lawn'), { handlers: { integration, removeCalendar } });
     const link = byFocus(out, 'delete-calendar');
-    expect(link.textContent).toBe('Delete this calendar in Home Assistant');
+    expect(link.textContent).toBe('Delete calendar');
     expect(link.className).toBe('button plain');
     link.fire('click');
-    expect(integration).toHaveBeenCalled();
+    expect(removeCalendar).toHaveBeenCalled();
+    expect(integration).not.toHaveBeenCalled();
     expect(byFocus(draw(config(), page('calendar.front_lawn'), { admin: false }), 'delete-calendar')).toBeUndefined();
   });
 
@@ -900,16 +902,143 @@ describe('the calendars in the element', () => {
     expect(focus(element, 'name').value).toBe('Garden');
   });
 
-  it('points administrators to the import and the deletion in Home Assistant', () => {
+  it('points administrators to the import in Home Assistant, and deletes on the page', () => {
     const element = start(server());
     byFocus(root(element), 'import-calendar').fire('click');
     expect(element.onIntegration).toHaveBeenCalledTimes(1);
     element.route = { prefix: '/cunning_plan', path: '/setup/calendars/calendar.front_lawn' };
-    focus(element, 'delete-calendar').fire('click');
-    expect(element.onIntegration).toHaveBeenCalledTimes(2);
+    expect(focus(element, 'delete-calendar').textContent).toBe('Delete calendar');
+    expect(element.onIntegration).toHaveBeenCalledTimes(1);
     const member = start(server(), '/setup/calendars', { admin: false });
     expect(focus(member, 'import-calendar')).toBeUndefined();
     member.route = { prefix: '/cunning_plan', path: '/setup/calendars/calendar.front_lawn' };
     expect(focus(member, 'delete-calendar')).toBeUndefined();
+  });
+
+  describe('deleting a calendar (#219)', () => {
+    const LAWN = '/setup/calendars/calendar.front_lawn';
+    function deleter(events = 2) {
+      const srv = server();
+      const base = srv.callWS;
+      srv.callWS = vi.fn(async (msg) => {
+        if (msg.type === 'cunning_plan/calendar/delete') {
+          srv.sent.push(msg);
+          if (srv.refuse) throw srv.refuse;
+          if (msg.confirm !== true) return { events };
+          const { [msg.entity_id]: gone, ...rest } = srv.stored.calendars;
+          srv.stored.calendars = rest;
+          return {};
+        }
+        return base(msg);
+      });
+      return srv;
+    }
+    function open(srv, path = LAWN, lang = 'en') {
+      const element = start(srv, path);
+      element.hass = hass({ callWS: srv.callWS, language: lang, locale: { language: lang }, user: { is_admin: true } });
+      element.onPath = vi.fn((to) => {
+        element.route = { prefix: '/cunning_plan', path: to.replace('/cunning_plan', '') };
+      });
+      return element;
+    }
+    const dialog = (element) => byClass(root(element), 'dialog')[0];
+
+    for (const [events, text] of [
+      [0, 'It has no events. Automations and cards that use this calendar stop working with it. This cannot be undone.'],
+      [1, 'Its 1 event disappears with it. Automations and cards that use this calendar stop working with it. This cannot be undone here.'],
+      [5, 'Its 5 events disappear with it. Automations and cards that use this calendar stop working with it. This cannot be undone here.'],
+      [null, 'Its events cannot be counted, the file cannot be read. They disappear with the calendar. This cannot be undone here.'],
+    ]) {
+      it(`asks first without confirm, for ${events ?? 'an unknown number of'} events`, async () => {
+        const srv = deleter(events);
+        const element = open(srv);
+        focus(element, 'delete-calendar').fire('click');
+        await settle();
+        expect(srv.sent).toEqual([{ type: 'cunning_plan/calendar/delete', entity_id: 'calendar.front_lawn' }]);
+        expect(dialog(element).children[0].textContent).toBe('Delete the calendar "Front lawn"?');
+        expect(dialog(element).children[1].textContent).toBe(text);
+        expect(byClass(dialog(element), 'button').map((b) => b.textContent)).toEqual(['Keep', 'Delete calendar']);
+      });
+    }
+
+    it('has the German texts', async () => {
+      const element = open(deleter(1), LAWN, 'de');
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      expect(dialog(element).children[0].textContent).toBe('Den Kalender „Front lawn“ löschen?');
+      expect(dialog(element).children[1].textContent).toBe(
+        'Sein 1 Termin verschwindet mit ihm. Automationen und Karten, die diesen Kalender nutzen, funktionieren damit nicht mehr. Hier lässt sich das nicht rückgängig machen.',
+      );
+      expect(byClass(dialog(element), 'button').map((b) => b.textContent)).toEqual(['Behalten', 'Kalender löschen']);
+    });
+
+    it('sends nothing more for Keep and Escape', async () => {
+      const srv = deleter();
+      const element = open(srv);
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      focus(element, 'keep').fire('click');
+      expect(dialog(element)).toBeUndefined();
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      dialog(element).fire('keydown', { key: 'Escape' });
+      expect(dialog(element)).toBeUndefined();
+      expect(srv.sent.every((msg) => msg.confirm === undefined)).toBe(true);
+      expect(srv.stored.calendars['calendar.front_lawn']).toBeDefined();
+    });
+
+    it('deletes with confirm, and shows the list with Deleted though the calendar never comes back', async () => {
+      const srv = deleter();
+      const element = open(srv);
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      focus(element, 'discard').fire('click');
+      await settle();
+      expect(srv.sent.map((msg) => msg.confirm)).toEqual([undefined, true]);
+      expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/setup/calendars', { replace: true });
+      expect(focus(element, 'add-calendar')).toBeDefined();
+      expect(byClass(root(element), 'answer').some((node) => node.textContent.includes('Deleted'))).toBe(true);
+    });
+
+    it('stays on the page with the message when it is refused', async () => {
+      const srv = deleter();
+      srv.refuse = { code: 'invalid_format', message: 'No' };
+      const element = open(srv);
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      expect(dialog(element)).toBeUndefined();
+      expect(byClass(root(element), 'problem')[0].textContent).toBe('Not deleted: No');
+      expect(focus(element, 'delete-calendar').attributes['aria-disabled']).toBeUndefined();
+      expect(element.onPath).not.toHaveBeenCalled();
+    });
+
+    it('goes to the list and says so when it was deleted elsewhere', async () => {
+      const srv = deleter();
+      srv.refuse = { code: 'unknown_calendar', message: 'gone' };
+      const element = open(srv);
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/setup/calendars', { replace: true });
+      expect(byClass(root(element), 'answer').some((node) => node.textContent.includes('It was already deleted.'))).toBe(true);
+    });
+
+    it('says to reload when the calendar does not go in time', async () => {
+      const srv = deleter();
+      const element = open(srv);
+      element._waitOptions = { timeout: 200, interval: 50 };
+      focus(element, 'delete-calendar').fire('click');
+      await settle();
+      const base = srv.callWS;
+      srv.callWS = vi.fn(async (msg) => (msg.type === 'cunning_plan/calendar/delete' ? {} : base(msg)));
+      element.hass = hass({ callWS: srv.callWS, user: { is_admin: true } });
+      focus(element, 'discard').fire('click');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(byClass(root(element), 'answer').some((node) => node.textContent.includes('Deleted. Reload the page if the change does not show.'))).toBe(true);
+    });
+
+    it('has no delete button on a foreign calendar', () => {
+      const element = open(deleter(), '/setup/calendars/calendar.google_home');
+      expect(focus(element, 'delete-calendar')).toBeUndefined();
+    });
   });
 });

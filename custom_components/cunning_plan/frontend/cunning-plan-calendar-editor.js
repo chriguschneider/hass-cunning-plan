@@ -75,7 +75,17 @@ export const CALENDAR_TEXTS = {
     move_down: 'Move down',
     locked: 'You may not change this calendar.',
     import_calendar: 'Import a local calendar in Home Assistant',
-    delete_calendar: 'Delete this calendar in Home Assistant',
+    delete_calendar: 'Delete calendar',
+    delete_question: 'Delete the calendar "{name}"?',
+    delete_events_0: 'It has no events. Automations and cards that use this calendar stop working with it. This cannot be undone.',
+    delete_events_1: 'Its 1 event disappears with it. Automations and cards that use this calendar stop working with it. This cannot be undone here.',
+    delete_events_many: 'Its {count} events disappear with it. Automations and cards that use this calendar stop working with it. This cannot be undone here.',
+    delete_events_unknown: 'Its events cannot be counted, the file cannot be read. They disappear with the calendar. This cannot be undone here.',
+    delete_keep: 'Keep',
+    deleted: 'Deleted',
+    deleted_late: 'Deleted. Reload the page if the change does not show.',
+    deleted_gone: 'It was already deleted.',
+    delete_failed: 'Not deleted: {message}',
     need_name: 'Give the calendar a name.',
     cancel: 'Cancel',
     save: 'Save',
@@ -133,7 +143,17 @@ export const CALENDAR_TEXTS = {
     move_down: 'Nach unten',
     locked: 'Du darfst diesen Kalender nicht ändern.',
     import_calendar: 'Lokalen Kalender in Home Assistant importieren',
-    delete_calendar: 'Diesen Kalender in Home Assistant löschen',
+    delete_calendar: 'Kalender löschen',
+    delete_question: 'Den Kalender „{name}“ löschen?',
+    delete_events_0: 'Er hat keine Termine. Automationen und Karten, die diesen Kalender nutzen, funktionieren damit nicht mehr. Das lässt sich nicht rückgängig machen.',
+    delete_events_1: 'Sein 1 Termin verschwindet mit ihm. Automationen und Karten, die diesen Kalender nutzen, funktionieren damit nicht mehr. Hier lässt sich das nicht rückgängig machen.',
+    delete_events_many: 'Seine {count} Termine verschwinden mit ihm. Automationen und Karten, die diesen Kalender nutzen, funktionieren damit nicht mehr. Hier lässt sich das nicht rückgängig machen.',
+    delete_events_unknown: 'Seine Termine lassen sich nicht zählen, die Datei ist nicht lesbar. Sie verschwinden mit dem Kalender. Hier lässt sich das nicht rückgängig machen.',
+    delete_keep: 'Behalten',
+    deleted: 'Gelöscht',
+    deleted_late: 'Gelöscht. Lade die Seite neu, wenn die Änderung nicht erscheint.',
+    deleted_gone: 'Das war schon gelöscht.',
+    delete_failed: 'Nicht gelöscht: {message}',
     need_name: 'Gib dem Kalender einen Namen.',
     cancel: 'Abbrechen',
     save: 'Speichern',
@@ -755,8 +775,8 @@ function renderCalendar(doc, model, h) {
   }
   if (cal.own && model.admin) {
     const more = el(doc, 'div', 'actions wide');
-    more.append(textButton(doc, text('delete_calendar'), 'button plain', 'delete-calendar', () => h.integration?.()));
-    nodes.push(more);
+    more.append(textButton(doc, text('delete_calendar'), 'button plain', 'delete-calendar', () => h.removeCalendar?.(), { disabled: model.busy }));
+    nodes.push(more, answer(doc, model.note, 'delete'));
   }
   return nodes;
 }

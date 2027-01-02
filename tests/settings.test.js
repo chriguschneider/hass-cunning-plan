@@ -345,7 +345,7 @@ describe('drawing', () => {
     expect(byClass(rows[2], 'small')[0].textContent).toBe('Calendar');
     expect(byClass(rows[3], 'small')[0].textContent).toBe('This page opens under /calendar. The standard one stays under /cunning-plan-standard.');
     expect(byClass(rows[5], 'small')[0].textContent).toBe('Only an administrator can change this. Everyone means all who may change events.');
-    expect(byClass(rows[6], 'small')[0].textContent).toBe('Delete, import');
+    expect(byClass(rows[6], 'small')[0].textContent).toBe('Import');
     expect(rows[2].children.at(-1).attributes.icon).toBe('mdi:chevron-right');
     expect(box.children.at(-2)).toBe(byClass(box, 'humour')[0]);
     const groups = byRole(box, 'radiogroup');
@@ -968,9 +968,10 @@ describe('the pages of the event types', () => {
   it('draws one type: the looks, the three settings in order, the fields, where it is allowed, and the delete link', () => {
     const open = vi.fn();
     const integration = vi.fn();
-    const out = typesPage(typesConfig(), { view: 'type', key: 'sport' }, { handlers: { open, integration } });
+    const removeType = vi.fn();
+    const out = typesPage(typesConfig(), { view: 'type', key: 'sport' }, { handlers: { open, integration, removeType } });
     // "Fields" and "Allowed in" are half the width each, so they stand side by side.
-    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box types', 'box types', 'actions wide']);
+    expect(out.children.map((node) => node.className)).toEqual(['way-back wide', 'box wide types', 'box types', 'box types', 'actions wide', 'answer']);
     expect(out.children[0].textContent).toContain('Sport');
     const [, settings, fields, allowed, more] = out.children;
     expect(settings.children.map((node) => node.className)).toEqual(['row', 'row setting', 'row setting', 'row setting', 'answer']);
@@ -1013,9 +1014,10 @@ describe('the pages of the event types', () => {
     expect(byClass(allowed, 'ring')).toHaveLength(2);
 
     expect(more.children[0].className).toBe('button plain');
-    expect(more.textContent).toContain('Delete this event type in Home Assistant');
+    expect(more.textContent).toBe('Delete event type');
     more.children[0].fire('click');
-    expect(integration).toHaveBeenCalled();
+    expect(removeType).toHaveBeenCalled();
+    expect(integration).not.toHaveBeenCalled();
   });
 
   it('says a type has no fields yet, leaves out Allowed in where no calendar limits, and the delete link for others than admins', () => {
@@ -1324,15 +1326,172 @@ describe('the event types in the element', () => {
     expect(srv.sent).toEqual([]);
   });
 
-  it('shows the list for an unknown type and the delete link only to administrators', () => {
+  it('shows the list for an unknown type and the delete button only to administrators', () => {
     const srv = server();
     const element = start(srv, '/setup/types/gone/looks');
     expect(focus(element, 'add-type')).toBeDefined();
     element.route = { prefix: '/cunning_plan', path: '/setup/types/sport' };
-    focus(element, 'delete-type').fire('click');
-    expect(element.onIntegration).toHaveBeenCalled();
+    expect(focus(element, 'delete-type').textContent).toBe('Delete event type');
+    expect(element.onIntegration).not.toHaveBeenCalled();
     const other = start(server(), '/setup/types/sport', { admin: false });
     expect(focus(other, 'delete-type')).toBeUndefined();
+  });
+
+  describe('deleting a type (#219)', () => {
+    /** The server counts `events`, and with confirm removes the type. */
+    function deleter(events = 2, only = [], { lang = 'en' } = {}) {
+      const srv = server();
+      const base = srv.callWS;
+      srv.callWS = vi.fn(async (msg) => {
+        if (msg.type === 'cunning_plan/type/delete') {
+          srv.sent.push(msg);
+          if (srv.refuse) throw srv.refuse;
+          if (msg.confirm !== true) return { events, only_type_in: only };
+          const { [msg.key]: gone, ...rest } = srv.stored.types;
+          srv.stored.types = rest;
+          return {};
+        }
+        return base(msg);
+      });
+      return srv;
+    }
+    function open(srv, { lang = 'en', admin = true } = {}) {
+      const element = start(srv, '/setup/types/sport', { admin });
+      element.hass = hass({ callWS: srv.callWS, user: { is_admin: admin }, language: lang, locale: { language: lang } });
+      element.onPath = vi.fn((path) => {
+        element.route = { prefix: '/cunning_plan', path: path.replace('/cunning_plan', '') };
+      });
+      return element;
+    }
+    const dialog = (element) => byClass(root(element), 'dialog')[0];
+
+    it('sends no confirm on the first tap and asks, with Keep and Escape sending nothing more', async () => {
+      const srv = deleter(2);
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(srv.sent).toEqual([{ type: 'cunning_plan/type/delete', key: 'sport' }]);
+      expect(dialog(element).children[0].textContent).toBe('Delete the event type "Sport"?');
+      expect(dialog(element).children[1].textContent).toBe('2 events have this type. They stay, but lose the type’s name, symbol, color and rules. This cannot be undone.');
+      const buttons = byClass(dialog(element), 'button');
+      expect(buttons.map((b) => b.textContent)).toEqual(['Keep', 'Delete event type']);
+      expect(buttons[1].className).toBe('button danger');
+      focus(element, 'keep').fire('click');
+      expect(dialog(element)).toBeUndefined();
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      dialog(element).fire('keydown', { key: 'Escape' });
+      expect(dialog(element)).toBeUndefined();
+      expect(srv.sent.every((msg) => msg.confirm === undefined)).toBe(true);
+      expect(srv.stored.types.sport).toBeDefined();
+    });
+
+    for (const [events, text] of [
+      [0, 'No event has this type. This cannot be undone.'],
+      [1, '1 event has this type. It stays, but loses the type’s name, symbol, color and rules. This cannot be undone.'],
+      [null, 'Events of this type stay, but lose the type’s name, symbol, color and rules. This cannot be undone.'],
+    ]) {
+      it(`words the question for ${events ?? 'an unknown number of'} events`, async () => {
+        const element = open(deleter(events));
+        focus(element, 'delete-type').fire('click');
+        await settle();
+        expect(dialog(element).children[1].textContent).toBe(text);
+      });
+    }
+
+    it('names the calendars that only_type_in lists, in German too', async () => {
+      const element = open(deleter(3, ['calendar.garden']), { lang: 'de' });
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(dialog(element).children[0].textContent).toBe('Die Terminart „Sport“ löschen?');
+      expect(dialog(element).children[1].textContent).toBe(
+        '3 Termine haben diese Art. Sie bleiben, verlieren aber Name, Symbol, Farbe und Regeln der Art. Das lässt sich nicht rückgängig machen. Nur diese Art ist erlaubt in: Garden. Dort lässt sich keine Terminart wählen, bis du eine andere erlaubst.',
+      );
+      expect(byClass(dialog(element), 'button').map((b) => b.textContent)).toEqual(['Behalten', 'Terminart löschen']);
+    });
+
+    it('also names them in English', async () => {
+      const element = open(deleter(1, ['calendar.garden']));
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(dialog(element).children[1].textContent).toContain('Only this type is allowed in: Garden. No event type can be chosen there until you allow another.');
+    });
+
+    it('sends confirm only with the danger button, shows the list and says Deleted', async () => {
+      const srv = deleter(2);
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      focus(element, 'discard').fire('click');
+      await settle();
+      expect(srv.sent.map((msg) => msg.confirm)).toEqual([undefined, true]);
+      expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/setup/types', { replace: true });
+      expect(focus(element, 'add-type')).toBeDefined();
+      expect(byRole(root(element), 'status').some((node) => node.textContent.includes('Deleted'))).toBe(true);
+      expect(element.onChanged).toHaveBeenCalledWith(expect.objectContaining({ types: expect.any(Object) }));
+    });
+
+    it('stays on the page and says why when the dry run is refused, and the button works again', async () => {
+      const srv = deleter(2);
+      srv.refuse = { code: 'invalid_format', message: 'No' };
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(dialog(element)).toBeUndefined();
+      expect(byClass(root(element), 'problem')[0].textContent).toBe('Not deleted: No');
+      expect(focus(element, 'delete-type').attributes['aria-disabled']).toBeUndefined();
+      expect(element.onPath).not.toHaveBeenCalled();
+    });
+
+    it('tells a refusal of the right to the page', async () => {
+      const srv = deleter(2);
+      srv.refuse = { code: 'unauthorized', message: 'no' };
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(element.onDenied).toHaveBeenCalled();
+      expect(byClass(root(element), 'problem')).toHaveLength(1);
+    });
+
+    it('stays on the page when the delete itself fails', async () => {
+      const srv = deleter(0);
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      srv.refuse = { code: 'invalid_format', message: 'Broken' };
+      focus(element, 'discard').fire('click');
+      await settle();
+      expect(byClass(root(element), 'problem')[0].textContent).toBe('Not deleted: Broken');
+      expect(element.onPath).not.toHaveBeenCalled();
+      expect(srv.stored.types.sport).toBeDefined();
+    });
+
+    it('goes to the list and says so when the type was deleted elsewhere', async () => {
+      const srv = deleter(0);
+      srv.refuse = { code: 'unknown_type', message: 'Unknown type: sport' };
+      const element = open(srv);
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      expect(element.onPath).toHaveBeenCalledWith('/cunning_plan/setup/types', { replace: true });
+      expect(byRole(root(element), 'status').some((node) => node.textContent.includes('It was already deleted.'))).toBe(true);
+    });
+
+    it('says to reload when the type does not go from the config in time', async () => {
+      const srv = deleter(0);
+      const element = open(srv);
+      element._waitOptions = { timeout: 200, interval: 50 };
+      focus(element, 'delete-type').fire('click');
+      await settle();
+      const base = srv.callWS;
+      srv.callWS = vi.fn(async (msg) => {
+        if (msg.type === 'cunning_plan/type/delete') return {};
+        return base(msg);
+      });
+      element.hass = hass({ callWS: srv.callWS, user: { is_admin: true } });
+      focus(element, 'discard').fire('click');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(byRole(root(element), 'status').some((node) => node.textContent.includes('Deleted. Reload the page if the change does not show.'))).toBe(true);
+    });
   });
 
   for (const [name, act, sent, before, after] of [

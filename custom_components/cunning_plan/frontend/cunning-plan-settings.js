@@ -165,7 +165,7 @@ export const SETTINGS_TEXTS = {
     everyone: 'Everyone',
     who_note: 'Only an administrator can change this. Everyone means all who may change events.',
     more: 'More in Home Assistant',
-    more_note: 'Delete, import',
+    more_note: 'Import',
     cancel: 'Cancel',
     save: 'Save',
     humour_name: 'I have no sense of humour',
@@ -217,7 +217,7 @@ export const SETTINGS_TEXTS = {
     everyone: 'Alle',
     who_note: 'Das kann nur ein Administrator ändern. Alle heisst: wer Termine ändern darf.',
     more: 'Mehr in Home Assistant',
-    more_note: 'Löschen, Import',
+    more_note: 'Import',
     cancel: 'Abbrechen',
     save: 'Speichern',
     humour_name: 'Ich verstehe keinen Humor',
@@ -401,6 +401,7 @@ export function settingsModel({ config, hass, narrow = false, ask = false, secti
           question: ask.question ?? editorText(lang, 'leave_question'),
           keep: ask.keep ?? editorText(lang, 'keep'),
           confirm: ask.confirm ?? editorText(lang, 'discard'),
+          detail: ask.detail ?? null,
         }
       : null,
     types: typesModel({ config, hass, lang, page: typePage ?? undefined, form: editor, busy: typeBusy, note: typeNote, admin }),
@@ -730,7 +731,14 @@ function renderQuestion(doc, model, handlers) {
     textButton(doc, model.ask.keep, 'button', 'keep', () => handlers.keep?.()),
     textButton(doc, model.ask.confirm, 'button danger', 'discard', () => handlers.discard?.()),
   );
-  dialog.append(question, actions);
+  dialog.append(question);
+  if (model.ask.detail) {
+    const detail = el(doc, 'p', 'small', model.ask.detail);
+    detail.id = 'leave-detail';
+    dialog.setAttribute('aria-describedby', detail.id);
+    dialog.append(detail);
+  }
+  dialog.append(actions);
   dialog.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') handlers.keep?.();
   });
@@ -1426,7 +1434,7 @@ export class CunningPlanSettings extends Base {
       config: this._config,
       hass: this._hass,
       narrow: this._narrow,
-      ask: this._ask ? { question: this._ask.question, confirm: this._ask.confirm, keep: this._ask.keep } : null,
+      ask: this._ask ? { question: this._ask.question, confirm: this._ask.confirm, keep: this._ask.keep, detail: this._ask.detail } : null,
       section: this._section,
       pending: this._pending,
       nameEdit: this._nameEdit,
@@ -1711,6 +1719,7 @@ export class CunningPlanSettings extends Base {
         }, at),
       move: (step) => this._moveField(step),
       remove: () => this._askRemoveField(),
+      removeType: () => this._askDelete('type'),
       set: (prop, value, silent) =>
         edit((editor) => {
           editor.draft[prop] = value;
@@ -1859,6 +1868,120 @@ export class CunningPlanSettings extends Base {
     this._render();
   }
 
+  /**
+   * Delete the event type or own calendar of the open page (#219). The first
+   * call sends no `confirm` and only counts; the question shows the count and
+   * only its danger button sends `confirm: true` (_runDelete).
+   */
+  async _askDelete(kind) {
+    const hass = this._hass;
+    const isType = kind === 'type';
+    const page = isType ? this._shownTypePage() : this._shownCalendarPage();
+    const id = isType ? page?.key : page?.entity;
+    const data = isType ? this._config?.types?.[id] : this._config?.calendars?.[id];
+    if (page?.view !== kind || !data || !hass?.callWS || !hass.user?.is_admin || this._typeBusy || this._calBusy) return;
+    const lang = this._lang();
+    const text = (key, vars) => (isType ? editorText(lang, key, vars) : calendarText(lang, key, vars));
+    const path = isType ? typePath(page) : calendarPath(page);
+    const message = isType ? { type: `${DOMAIN}/type/delete`, key: id } : { type: `${DOMAIN}/calendar/delete`, entity_id: id };
+    this._deleteBusy(kind, id, true);
+    this._deleteNote(kind, null);
+    this._render();
+    let counted;
+    try {
+      counted = await hass.callWS(message);
+    } catch (error) {
+      this._deleteBusy(kind, id, false);
+      this._deleteFailed(kind, error, path);
+      return;
+    }
+    this._deleteBusy(kind, id, false);
+    const events = Number.isInteger(counted?.events) ? counted.events : null;
+    let detail = text(events == null ? 'delete_events_unknown' : events === 0 ? 'delete_events_0' : events === 1 ? 'delete_events_1' : 'delete_events_many', { count: events });
+    const only = isType ? (counted?.only_type_in ?? []) : [];
+    if (only.length) {
+      const names = only.map((entity) => allCalendars(this._config)[entity]?.name || entity).join(', ');
+      detail += ` ${text('delete_only_in', { calendars: names })}`;
+    }
+    this._ask = {
+      drop: [],
+      question: text('delete_question', { name: data.name || id }),
+      detail,
+      confirm: text(isType ? 'delete_type' : 'delete_calendar'),
+      keep: text('delete_keep'),
+      action: () => this._runDelete(kind, id, message),
+    };
+    this._focusNext = 'keep';
+    this._render();
+  }
+
+  _deleteBusy(kind, id, on) {
+    // The draft is what the controls show meanwhile; a page already gone needs none.
+    if (kind === 'type') this._typeBusy = on ? { key: id, draft: this._config?.types?.[id] ? draftFromType(this._config.types[id], this._config) : null } : null;
+    else this._calBusy = on ? { entity: id, draft: this._config?.calendars?.[id] ? draftFromCalendar(id, this._config, this._hass) : null } : null;
+  }
+
+  _deleteNote(kind, note) {
+    if (kind === 'type') this._typeNote = note;
+    else this._calNote = note;
+  }
+
+  /** A refused or failed delete: the list if it is gone already, else the message where the button is. */
+  _deleteFailed(kind, error, path) {
+    const lang = this._lang();
+    const text = (key, vars) => (kind === 'type' ? editorText(lang, key, vars) : calendarText(lang, key, vars));
+    if (error?.code === (kind === 'type' ? 'unknown_type' : 'unknown_calendar')) {
+      this._showList(kind);
+      this._finishDelete(kind, { text: text('deleted_gone') }, null);
+      return;
+    }
+    const denied = isDenied(error);
+    this._deleteNote(kind, { at: 'delete', path, problem: true, text: denied ? text('denied') : text('delete_failed', { message: errorText(error, lang) }) });
+    if (denied) this.onDenied?.();
+    this._render();
+  }
+
+  /** Replace the address of the page that is gone with the list's. */
+  _showList(kind) {
+    this.onPath?.(`${this._prefix || `/${DOMAIN}`}/setup/${kind === 'type' ? 'types' : 'calendars'}`, { replace: true });
+  }
+
+  /** Say what came of the delete at the list. */
+  _finishDelete(kind, note, config) {
+    if (config) this._config = config;
+    this._deleteNote(kind, { at: 'list', path: kind === 'type' ? 'types' : 'calendars', ...note });
+    this.onChanged?.(config);
+    this._render();
+  }
+
+  /** The question was answered with the danger button: delete, then wait for the reload. */
+  async _runDelete(kind, id, message) {
+    const hass = this._hass;
+    const isType = kind === 'type';
+    const lang = this._lang();
+    const text = (key) => (isType ? editorText(lang, key) : calendarText(lang, key));
+    const path = isType ? typePath({ view: 'type', key: id }) : calendarPath({ view: 'calendar', entity: id });
+    this._deleteBusy(kind, id, true);
+    this._render();
+    try {
+      await hass.callWS({ ...message, confirm: true });
+    } catch (error) {
+      this._deleteBusy(kind, id, false);
+      this._deleteFailed(kind, error, path);
+      return;
+    }
+    // The page of what is gone is no place to wait on.
+    this._showList(kind);
+    const others = Object.keys(this._config?.calendars ?? {}).filter((entity) => entity !== id);
+    const fresh = await waitForConfig(
+      (msg) => hass.callWS(msg),
+      (config) => !(id in (isType ? (config.types ?? {}) : (config.calendars ?? {}))) && others.every((entity) => entity in (config.calendars ?? {})),
+      this._waitOptions,
+    );
+    this._deleteBusy(kind, id, false);
+    this._finishDelete(kind, fresh ? { text: text('deleted'), done: true } : { text: text('deleted_late') }, fresh);
+  }
+
   /** Save the open form: nothing before this. Then go to the page of its type. */
   async _saveForm() {
     const editor = this._editor;
@@ -1958,6 +2081,7 @@ export class CunningPlanSettings extends Base {
         this._leaveTo(shown?.view === 'looks' ? calendarPath({ view: 'calendar', entity: shown.entity }) : 'calendars');
       },
       integration: () => this.onIntegration?.(),
+      removeCalendar: () => this._askDelete('calendar'),
       change: (entity, mutate, at) => this._changeCalendar(entity, mutate, at),
       move: (step) => this._moveCalendar(step),
       set: (prop, value, silent) =>

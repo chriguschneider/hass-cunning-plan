@@ -222,8 +222,21 @@ die Übersicht). Die Bereiche:
     führt zu seiner Seite) mit **Feld hinzufügen**. Den Kasten **Erlaubt in**
     gibt es nur, wenn Kalender ihre Arten beschränken: ein Schalter pro solchem
     Kalender (ein Kalender, den du nicht ändern darfst, wird gezeigt, ist aber
-    ausgegraut). Administratoren sehen zudem **Diese Terminart in Home
-    Assistant löschen**, das die Seite der Integration öffnet.
+    ausgegraut). Administratoren sehen zudem am Ende der Seite **Terminart
+    löschen**.
+  - **Eine Terminart löschen** fragt vorher: Die Frage nennt die Art, ein Satz
+    sagt, wie viele Termine sie haben und dass sich das nicht rückgängig
+    machen lässt; die Knöpfe heissen **Behalten** und **Terminart löschen**.
+    Ist die Art die einzige erlaubte Art eines Kalenders, nennt die Frage
+    diesen Kalender: Dort lässt sich keine Terminart wählen, bis du eine andere
+    erlaubst. Die Termine bleiben mit Titel und Feldwerten, verlieren aber
+    Name, Symbol, Farbe und Regeln der Art: Die Karte zeigt den Schlüssel der
+    Art statt des Namens, mit einem Fragezeichen-Symbol und ohne Farbe, Felder
+    zeigen ihre Schlüssel. Tagesablauf, Anwesenheit und „Fertig, wenn er
+    vorbei ist“ gelten nicht mehr; ein vergangener geplanter Termin einer
+    solchen Art gilt also wieder als nicht erfasst. Eine neue Art mit demselben
+    Namen bekommt denselben Schlüssel, und die Termine gehören wieder zu ihr.
+    Danach zeigt die Liste „Gelöscht“.
   - Die Einstellungen einer Art wirken sofort: ein Tipp bewegt den Schalter,
     sendet eine Änderung mit nur dem, was sich geändert hat, wartet auf das
     Neuladen und sagt „Gespeichert“; lehnt der Server ab, geht das
@@ -244,9 +257,7 @@ die Übersicht). Die Bereiche:
     entfernen**, das vorher nachfragt; Termine behalten ihre Werte.
   - Ein Formular mit ungespeicherten Änderungen fragt, bevor der Pfeil zurück,
     Abbrechen, ein anderer Tab oder „Zurück“ des Browsers es verwirft. Ein
-    Fehler des Servers steht an seinem Feld, die Eingabe bleibt. Das Löschen
-    einer Art bleibt auf der Seite der Integration.
-- **Kalender und Personen** ist eine Liste, die zu einer Seite pro Kalender
+    Fehler des Servers steht an seinem Feld, die Eingabe bleibt.- **Kalender und Personen** ist eine Liste, die zu einer Seite pro Kalender
   führt, bei jeder Breite gleich, jede mit eigener Adresse
   (`/setup/calendars/<entity_id>`). Die Liste ist ein Kasten: eine Zeile pro
   gezeigtem Kalender in seiner Reihenfolge (das Bild der Person oder das
@@ -267,8 +278,16 @@ die Übersicht). Die Bereiche:
     bestimmte als Chips; die letzte lässt sich nicht ausschalten) und die Art,
     die Termine aus dem Dialog von Home Assistant bekommen. Bei einem fremden
     Kalender sagt ein Hinweis, dass er nicht geändert wird, nur wie diese Seite
-    ihn zeigt. Administratoren finden unter einem eigenen Kalender **Diesen
-    Kalender in Home Assistant löschen**.
+    ihn zeigt. Administratoren finden unter einem eigenen Kalender **Kalender
+    löschen**, nie unter einem fremden.
+  - **Einen Kalender löschen** fragt vorher und sagt, wie viele Termine mit
+    ihm verschwinden (oder dass sie sich nicht zählen lassen, weil die Datei
+    nicht lesbar ist), dass Automationen und Karten, die ihn nutzen, nicht mehr
+    funktionieren, und dass sich das hier nicht rückgängig machen lässt; die
+    Knöpfe heissen **Behalten** und **Kalender löschen**. Die Datei des
+    Kalenders bleibt in `.storage`, bis die Integration entfernt wird, und wird
+    von einem neuen Kalender nicht übernommen. Das Löschen auf der Seite der
+    Integration geht weiterhin.
   - Jede Einstellung wirkt sofort: ein Tipp bewegt das Bedienelement, sendet
     eine Änderung mit nur dem Geänderten und sagt „Gespeichert“; lehnt der
     Server ab, geht das Bedienelement zurück und die Meldung steht da. Person
@@ -282,9 +301,7 @@ die Übersicht). Die Bereiche:
     Farbe) sind Formulare, gespeichert erst mit **Speichern**; ein neuer
     Kalender zeigt danach die Liste. Ein Formular mit ungespeicherten
     Änderungen fragt, bevor der Pfeil zurück, Abbrechen, ein anderer Tab oder
-    „Zurück“ des Browsers es verwirft. Das Löschen eines Kalenders bleibt auf
-    der Seite der Integration.
-- **Verknüpfte Termine** (eine Seite mit einer kleinen Zeile: „Derselbe Termin
+    „Zurück“ des Browsers es verwirft.- **Verknüpfte Termine** (eine Seite mit einer kleinen Zeile: „Derselbe Termin
   in einem eigenen und in einem anderen Kalender, gesucht in den nächsten 30
   Tagen.“): liest die nächsten 30 Tage aller Kalender, wenn die
   Übersicht oder diese Seite gezeigt wird (einmal für beide, nicht für die
@@ -347,7 +364,7 @@ Grund:
 - **Wer die Einstellungen ändern darf**: Admins oder Alle (alle, die Termine
   ändern dürfen).
 - **Mehr in Home Assistant** (nur Administratoren): die Seite der Integration,
-  zum Löschen und Importieren.
+  zum Importieren.
 - **Ich verstehe keinen Humor**, immer zuletzt.
 
 Seitenleiste, Ersetzen und „Wer“ kann nur ein Administrator ändern; für andere
@@ -974,8 +991,9 @@ und behalten sie. Die Terminarten und die Liste der Kalender gehören zur
 Konfiguration der Integration. Die Sicherungen von Home Assistant enthalten
 beides.
 
-- **Einen Kalender entfernen** auf der Seite der Integration lässt seine
-  Datei bestehen, damit nichts versehentlich verloren geht.
+- **Einen Kalender löschen**, in Setup oder auf der Seite der Integration,
+  lässt seine Datei bestehen, damit nichts versehentlich verloren geht. Ein
+  neuer Kalender übernimmt sie nicht.
 - **Die Integration entfernen** löscht alle Kalenderdateien. Mach vorher eine
   Sicherung, wenn du sie behalten willst.
 - Eine Datei, die nicht gelesen werden kann, macht nur diesen Kalender

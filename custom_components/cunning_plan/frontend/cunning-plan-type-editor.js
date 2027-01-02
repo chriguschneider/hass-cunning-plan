@@ -69,7 +69,18 @@ export const EDITOR_TEXTS = {
     allowed_in: 'Allowed in',
     allowed_note: 'Only calendars that allow certain event types are listed.',
     after_save: 'Fields and the rest you set after saving.',
-    delete_type: 'Delete this event type in Home Assistant',
+    delete_type: 'Delete event type',
+    delete_question: 'Delete the event type "{name}"?',
+    delete_events_0: 'No event has this type. This cannot be undone.',
+    delete_events_1: '1 event has this type. It stays, but loses the type’s name, symbol, color and rules. This cannot be undone.',
+    delete_events_many: '{count} events have this type. They stay, but lose the type’s name, symbol, color and rules. This cannot be undone.',
+    delete_events_unknown: 'Events of this type stay, but lose the type’s name, symbol, color and rules. This cannot be undone.',
+    delete_only_in: 'Only this type is allowed in: {calendars}. No event type can be chosen there until you allow another.',
+    delete_keep: 'Keep',
+    deleted: 'Deleted',
+    deleted_late: 'Deleted. Reload the page if the change does not show.',
+    deleted_gone: 'It was already deleted.',
+    delete_failed: 'Not deleted: {message}',
     symbol_label: 'Symbol',
     color_label: 'Color',
     cancel: 'Cancel',
@@ -136,7 +147,18 @@ export const EDITOR_TEXTS = {
     allowed_in: 'Erlaubt in',
     allowed_note: 'Nur Kalender, die bestimmte Terminarten erlauben.',
     after_save: 'Felder und den Rest stellst du nach dem Speichern ein.',
-    delete_type: 'Diese Terminart in Home Assistant löschen',
+    delete_type: 'Terminart löschen',
+    delete_question: 'Die Terminart „{name}“ löschen?',
+    delete_events_0: 'Kein Termin hat diese Art. Das lässt sich nicht rückgängig machen.',
+    delete_events_1: '1 Termin hat diese Art. Er bleibt, verliert aber Name, Symbol, Farbe und Regeln der Art. Das lässt sich nicht rückgängig machen.',
+    delete_events_many: '{count} Termine haben diese Art. Sie bleiben, verlieren aber Name, Symbol, Farbe und Regeln der Art. Das lässt sich nicht rückgängig machen.',
+    delete_events_unknown: 'Termine dieser Art bleiben, verlieren aber Name, Symbol, Farbe und Regeln der Art. Das lässt sich nicht rückgängig machen.',
+    delete_only_in: 'Nur diese Art ist erlaubt in: {calendars}. Dort lässt sich keine Terminart wählen, bis du eine andere erlaubst.',
+    delete_keep: 'Behalten',
+    deleted: 'Gelöscht',
+    deleted_late: 'Gelöscht. Lade die Seite neu, wenn die Änderung nicht erscheint.',
+    deleted_gone: 'Das war schon gelöscht.',
+    delete_failed: 'Nicht gelöscht: {message}',
     symbol_label: 'Symbol',
     color_label: 'Farbe',
     cancel: 'Abbrechen',
@@ -891,8 +913,8 @@ function renderType(doc, model, h) {
   }
   if (model.admin) {
     const more = el(doc, 'div', 'actions wide');
-    more.append(textButton(doc, text('delete_type'), 'button plain', 'delete-type', () => h.integration?.()));
-    nodes.push(more);
+    more.append(textButton(doc, text('delete_type'), 'button plain', 'delete-type', () => h.removeType?.(), { disabled: busy }));
+    nodes.push(more, answer(doc, model.note, 'delete'));
   }
   return nodes;
 }
