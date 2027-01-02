@@ -1,6 +1,6 @@
 # Cunning Plan: Anleitung
 
-Englische Fassung: [README](../../README.md).
+Englische Fassung: [Guide](../guide.md).
 
 Cunning Plan bringt Home-Assistant-Kalender, deren Termine eine Terminart,
 eigene Felder sowie geplante und tatsächliche Zeiten haben. Automationen
@@ -25,8 +25,10 @@ Von Hand: den Ordner `custom_components/cunning_plan/` nach
 
 ## Einrichtung
 
-Alles geschieht auf der Seite der Integration, ohne YAML. Es gibt zwei Arten
-von Einträgen: Terminarten und Kalender.
+Alles geschieht ohne YAML, im Reiter **Einrichten** der
+[Kalenderseite](#die-kalenderseite) oder auf der Seite der Integration
+(Einstellungen → Geräte & Dienste → Cunning Plan). Auf der Seite der
+Integration gibt es zwei Arten von Einträgen: Terminarten und Kalender.
 
 ### Terminarten
 
@@ -161,6 +163,8 @@ Kalender, der nicht antwortet, bekommt eine Zeile; die anderen werden
 gezeigt. Die Suche liest die Kalender einmal beim Öffnen, Tippen filtert nur.
 Karten auf Dashboards haben keine Suche.
 
+![Suche nach «football»: die kommenden Termine mit ihrem Stand, darunter unter «Past» der nicht erfasste (Oberfläche auf Englisch)](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-search.png)
+
 **Provisorische Termine**: Ein Termin eines anderen Kalenders, der den Status
 `tentative` meldet, wird mit einer **gepunkteten** Linie in seiner Farbe und
 ohne Füllung gezeichnet, in jeder Ansicht der Karte und in Heute, auch wenn er
@@ -222,6 +226,8 @@ was eingestellt ist („Kalender, neben dem Standardkalender, alle ausser Alex�
 wenn jemand ausgeschaltet ist), und wie viele Schritte nicht gemacht wurden; **Ändern** oder
 **Nachholen** führt zu einem Schritt, **Ersten Termin eintragen** und **Zu
 Heute** gehen weiter.
+
+![Die Übersicht von Einrichten: links die Bereiche Terminarten, Kalender und Personen, verknüpfte Termine und Alltag, rechts der Kasten zur Seite selbst (Oberfläche auf Englisch)](https://raw.githubusercontent.com/chriguschneider/hass-cunning-plan/master/docs/images/page-setup.png)
 
 Der letzte Reiter, **Einrichten**, ist für alle da, die die Einstellungen
 ändern dürfen (siehe unten), und hat eine eigene Adresse,
@@ -472,7 +478,7 @@ Zwei Dinge von Heute sind nüchterne Aussagen, mit oder ohne Humor:
   nie neu. `get_events` und die Termine der Kalenderseite tragen es als
   `created` (UTC), `null` wo es nicht bekannt ist.
 
-Die letzte Einstellung unter **Seite**, **Ich verstehe keinen Humor** („Nur
+Die letzte Einstellung unter **Diese Seite**, **Ich verstehe keinen Humor** („Nur
 klare Worte.“), nimmt alle Ausdrücke weg. Sie ist am
 Anfang aus, liegt für den ganzen Haushalt auf dem Server und gilt sofort; andere
 offene Browser-Tabs folgen, wenn sie neu geladen werden.
@@ -621,8 +627,8 @@ Terminen (ausgeblendet, wenn nur eine Ansicht angeboten wird):
   einem solchen Termin zeigt ihn als normale Zeile.
 
 **Mehrere Kalender.** `entities` kann jeden Kalender nennen, auch einen,
-der nicht zu Cunning Plan gehört, etwa Google; der wird nur gezeigt, nicht
-geändert. Als Objekt bekommt ein Kalender in der Karte `person`, `color`,
+der nicht zu Cunning Plan gehört, etwa Google; was du dort ändern kannst, steht unten
+bei *Geöffneter Termin* und *Neuer Termin*. Als Objekt bekommt ein Kalender in der Karte `person`, `color`,
 `icon` und `name`, die vor den Einstellungen des Kalenders gelten. Name und
 Bild kommen von der Person; ohne Bild steht der erste Buchstabe des Namens,
 ohne Person das Symbol (Standard `mdi:home`). Ein Kalender ohne Farbe
@@ -854,8 +860,8 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   wurde und nach dem Neuladen der Seite gewählt werden kann. Bei einem Kalender
   mit ausgeschaltetem Schalter ist die neue Terminart nicht erlaubt; die Karte
   nennt ihn, die Einschränkung bleibt. Felder und
-  «gilt als erledigt, wenn er vorbei ist» stellst du auf der Seite der
-  Integration ein.
+  «gilt als erledigt, wenn er vorbei ist» stellst du danach auf der Seite der Art in
+  [Einrichten](#die-kalenderseite) oder auf der Seite der Integration ein.
 - **Wann**: der Tag, der Beginn (− und + verschieben ihn um 15 Minuten, oder
   gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
   Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser
@@ -1087,7 +1093,8 @@ Zeiten.
 - Es synchronisiert nicht mit Google- oder CalDAV-Kalendern. Ein verknüpfter
   Termin übernimmt Zeiten und Ort aus einem Kalender, den Home Assistant
   schon hat; zurückgeschrieben wird nichts, und fremde Termine werden nie von
-  selbst übernommen. Nur dein Antippen legt in einem solchen Kalender einen
-  Termin an (Neuer Termin), über den eigenen Befehl von Home Assistant und nur,
-  wenn der Kalender es unterstützt; Terminart und Felder von uns werden dort nie
-  gespeichert, und der Termin wird nicht von selbst verknüpft.
+  selbst übernommen. Nur dein Antippen legt in
+  einem solchen Kalender einen Termin an, ändert oder löscht ihn, über die
+  eigenen Befehle von Home Assistant und nur, wenn der Kalender es
+  unterstützt; Terminart und Felder von uns werden dort nie gespeichert, und
+  ein neuer Termin dort wird nicht von selbst verknüpft.

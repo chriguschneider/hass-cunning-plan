@@ -27,7 +27,9 @@ from custom_components.cunning_plan.const import DOMAIN
 
 ROOT = Path(__file__).parent.parent
 COMPONENT = ROOT / "custom_components" / "cunning_plan"
-GUIDES = (ROOT / "README.md", ROOT / "docs" / "de" / "anleitung.md")
+README = ROOT / "README.md"
+GUIDES = (ROOT / "docs" / "guide.md", ROOT / "docs" / "de" / "anleitung.md")
+PAGES = (README, *GUIDES)
 EXAMPLES = ROOT / "examples"
 SWITCH_DURING_EVENT = "set_switch_during_event.yaml"
 RECORD_FROM_STATE = "record_from_state.yaml"
@@ -81,7 +83,7 @@ def _card_heading(text: str) -> str:
     return "Die Karte" if "## Die Karte" in text else "The card"
 
 
-@pytest.mark.parametrize("guide", GUIDES, ids=lambda path: path.name)
+@pytest.mark.parametrize("guide", PAGES, ids=lambda path: path.name)
 def test_guide_images_are_absolute_urls(guide: Path) -> None:
     text = guide.read_text()
     images = re.findall(r"!\[[^\]]*\]\(([^)\s]+)", text)
@@ -90,15 +92,39 @@ def test_guide_images_are_absolute_urls(guide: Path) -> None:
         assert image.startswith("https://"), image
 
 
-@pytest.mark.parametrize("guide", GUIDES, ids=lambda path: path.name)
+@pytest.mark.parametrize("guide", PAGES, ids=lambda path: path.name)
 def test_guide_links_to_files_that_exist(guide: Path) -> None:
     for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", guide.read_text()):
         if "://" not in target:
             assert (guide.parent / target).exists(), target
 
 
-def test_readme_links_the_german_guide() -> None:
-    assert "docs/de/anleitung.md" in (ROOT / "README.md").read_text()
+def test_readme_links_both_guides() -> None:
+    text = README.read_text()
+    assert "docs/guide.md" in text
+    assert "docs/de/anleitung.md" in text
+
+
+def _anchors(text: str) -> set[str]:
+    """The anchors GitHub gives the headings, outside code blocks."""
+    prose = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+    return {
+        re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+        for heading in re.findall(r"^#+ (.+)$", prose, re.M)
+    }
+
+
+@pytest.mark.parametrize("guide", PAGES, ids=lambda path: path.name)
+def test_guide_anchors_exist(guide: Path) -> None:
+    for target, anchor in re.findall(r"\]\(([^)#\s]*)#([^)]+)\)", guide.read_text()):
+        if "://" not in target:
+            page = guide.parent / target if target else guide
+            assert anchor in _anchors(page.read_text()), f"{target}#{anchor}"
+
+
+def test_readme_names_no_unknown_action_or_trigger() -> None:
+    code = _yaml_names("services.yaml") | _yaml_names("triggers.yaml")
+    assert set(re.findall(rf"\b{DOMAIN}\.(\w+)", README.read_text())) <= code
 
 
 def test_german_texts_use_one_set_of_words() -> None:
