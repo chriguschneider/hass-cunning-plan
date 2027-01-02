@@ -751,6 +751,36 @@ Termins öffnet. Ein Termin nur eines fremden Kalenders, der sich nicht ändern
 lässt, und jeder Termin für jemanden, der den Kalender nicht ändern darf,
 zeigt seine Angaben ohne "Bearbeiten".
 
+**Wiederholen.** Das Formular bietet die Wiederholungen des Dialogs von Home
+Assistant, für neue und bestehende Termine, in unseren und in fremden
+Kalendern:
+
+- **Wiederholen**: nie, täglich, wöchentlich, monatlich oder jährlich.
+- **Alle**: 1 bis 99 Tage, Wochen, Monate oder Jahre.
+- **An diesen Tagen** (wöchentlich) oder **Monatlich am**: am Datum („Am
+  15.“), am n-ten Wochentag („Am dritten Montag“, für die Tage 1 bis 28) oder
+  am letzten Wochentag („Am letzten Montag“, für die letzten sieben Tage eines
+  Monats). Die Auswahl kommt vom ersten Tag und folgt ihm, wenn er sich
+  ändert. Monatlich am 29. bis 31. lässt Monate ohne diesen Tag aus, jährlich
+  am 29. Februar die Jahre ohne ihn; eine graue Zeile sagt das.
+- **Ende**: nie, an einem Datum oder nach 1 bis 999 Mal (zuerst 10).
+
+Ein geöffneter Termin sagt seine Wiederholung in einem Satz: „Jeden Monat am
+dritten Montag, 10 Mal“, „Alle 2 Wochen am Mo, Do, bis 31. Dezember 2027“.
+Eine Regel, die das Formular nicht zeigen kann (etwa `BYSETPOS`, oder ein
+Termin, der von seiner Regel weg verschoben wurde), steht als Text da und
+bleibt, wie sie ist; ein Speichern, das die Wiederholung nicht anfasst,
+schreibt sie nie neu. Einen Termin einer monatlichen Serie auf einen anderen
+Tag zu verschieben ist keine neue Wiederholung, darum bleibt „Nur diesen“
+angeboten; für die folgenden folgt die Regel dem neuen Tag. Wählst du bei
+einem späteren Termin neu monatlich oder jährlich, oder eine neue Anzahl,
+gilt das nur für „Diesen und die folgenden“. Bei einer Serie, die nach n Mal
+endet, sagt die Frage nach dem Umfang, wie die Zahl gilt: unverändert bleibt
+die Summe, die früheren mitgezählt; eine andere Zahl zählt ab diesem Termin
+(ein fremder Kalender entscheidet selbst). Im schnellen Formular eines neuen
+Termins hat die Liste Wiederholen alle fünf Einträge mit den Vorgaben; alle
+n, monatlich am und das Ende stehen unter «Mehr».
+
 **Neuer Termin.** Antippen einer leeren Stelle in der Wochen-, Mehrtages-
 oder Tagesansicht beginnt dort einen neuen Termin, zu dieser Zeit auf die
 halbe Stunde abgerundet. Antippen eines Termins öffnet nur diesen, und
@@ -793,7 +823,8 @@ Leiste neben dem Kalender, sonst als Blatt von unten.
   gib eine Zeit ein) und die Dauer (30 Min., 1 Std., 2 Std. oder eine
   Endzeit). Die Dauer beginnt mit der des letzten geladenen Termins dieser
   Art, sonst mit einer Stunde. Ganztägig und Wiederholen wie im Formular.
-- **Mehr**: Titel, Ort und Beschreibung.
+- **Mehr**: Titel, Ort und Beschreibung; mit einer Wiederholung auch alle n,
+  monatlich am und das Ende.
 - **Oder übernehmen**: die noch nicht verknüpften Termine der gezeigten
   fremden Kalender im gezeigten Zeitraum. Wählst du einen, übernimmt der neue
   Termin Titel, Zeiten und Ort; beim Speichern wird jeder neue Termin mit ihm
