@@ -3119,7 +3119,7 @@ describe('grid with a panel: what a block shows', () => {
     expect(narrow).toMatchObject({ symbol: true, time: null, pictures: 1, more: 0 });
     // Not high enough for the picture below the symbol, or no room for its width.
     expect(blockContent({ ...block, height: 32, width: 50, symbol: true }).pictures).toBe(0);
-    expect(blockContent({ ...block, width: 25, symbol: true }).pictures).toBe(0);
+    expect(blockContent({ ...block, width: 21, symbol: true }).pictures).toBe(0);
     // Without a symbol the first letters stay; so does the old answer for wide blocks.
     expect(blockContent({ ...block, width: 50 }).symbol).toBeUndefined();
     expect(blockContent({ ...block, height: 10, width: 30, symbol: true }).lines).toBe(0);
@@ -3307,8 +3307,10 @@ describe('grid with a panel: drawing', () => {
     expect(symbolSize(12)).toBe(12);
     expect(symbolSize(11.9)).toBe(0);
     const block = { height: 46, title: 'Swimming', ...times, people: 1, symbol: true };
-    expect(blockContent({ ...block, width: 11 + 14 })).toMatchObject({ symbol: true, symbolPx: 14, pictures: 0 });
-    expect(blockContent({ ...block, width: 11 + 10 })).toMatchObject({ symbol: true, symbolPx: 0 });
+    expect(blockContent({ ...block, width: 6 + 14 })).toMatchObject({ symbol: true, symbolPx: 14, pictures: 0 });
+    expect(blockContent({ ...block, width: 6 + 11 })).toMatchObject({ symbol: true, symbolPx: 0 });
+    // Two events side by side in a week on a phone, 390 px wide: a column of about 46 px.
+    expect(blockContent({ ...block, height: 200, width: 23 })).toMatchObject({ symbolPx: 17, pictures: 1 });
   });
 
   it('stacks the pictures of several people below the symbol, else the first and "+n" (#238)', () => {
@@ -3320,7 +3322,7 @@ describe('grid with a panel: drawing', () => {
     expect(blockContent({ ...block, height: room(2), people: 3 })).toMatchObject({ pictures: 1, more: 2 });
     expect(blockContent({ ...block, height: room(1), people: 3 })).toMatchObject({ pictures: 0, more: 3 });
     expect(blockContent({ ...block, height: room(1) - 1, people: 3 })).toMatchObject({ pictures: 0, more: 0 });
-    expect(blockContent({ ...block, width: 25, height: room(3), people: 3 })).toMatchObject({ pictures: 0, more: 0 });
+    expect(blockContent({ ...block, width: 6 + 15, height: room(3), people: 3 })).toMatchObject({ pictures: 0, more: 0 });
   });
 
   it('draws three events at the same time as symbols that keep the whole label (#136)', () => {
