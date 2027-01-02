@@ -7323,7 +7323,11 @@ export class CunningPlanCard extends Base {
       if (index != null) selector = `[data-index="${index}"]`;
       else if (more != null) selector = `[data-more="${more}"]`;
     }
+    // The minute's redraw keeps where the results were scrolled to; new text starts at the top.
+    const scrollTop = state.drawnText === state.text ? view.results.scrollTop : 0;
+    state.drawnText = state.text;
     view.results.replaceChildren(...module.renderSearchResults(document, model, ctx));
+    view.results.scrollTop = scrollTop;
     if (selector) view.results.querySelector?.(selector)?.focus?.();
     if (state.focus) {
       state.focus = false;

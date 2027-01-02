@@ -482,6 +482,31 @@ describe('the card', () => {
     expect(asked(card)).toEqual(['close', 'close']);
   });
 
+  it('draws the field once, focused, and the results below it as the text changes', async () => {
+    vi.stubGlobal('document', fakeDocument());
+    const card = pageCard();
+    card.search = true;
+    await settled(card);
+    card._searchHost = document.createElement('div');
+    card._root = { activeElement: null };
+    card._renderSearch(ctx());
+    const [style, root] = card._searchHost.children;
+    expect(style.textContent).toBe(search.SEARCH_STYLES);
+    const view = card._searchView;
+    expect(view.root).toBe(root);
+    expect(view.input.focus).toHaveBeenCalledTimes(1);
+    expect(view.results.children.map((n) => n.textContent)).toEqual(['Type at least 2 characters.']);
+    // Typing: the same field, new rows, no request.
+    view.input.value = 'piano';
+    view.input.listeners.input[0]();
+    expect(card._render).toHaveBeenCalled();
+    card._renderSearch(ctx());
+    expect(card._searchView).toBe(view);
+    expect(byClass(view.results.children, 'event')).toHaveLength(3);
+    expect(view.input.focus).toHaveBeenCalledTimes(1);
+    expect(card._hass.callApi).toHaveBeenCalledTimes(3);
+  });
+
   it('the magnifier asks for a new search', () => {
     const card = pageCard();
     card._searchState = { kept: true, text: 'old' };
