@@ -104,6 +104,7 @@ import {
   BLOCK_MIN_PX,
   GRID_START_MINUTES,
   blockContent,
+  symbolSize,
   blockMinMinutes,
   columnWidth,
   gridScale,
@@ -114,6 +115,8 @@ import {
   picturesBesideTitle,
   picturesThatFit,
   picturesWidth,
+  BLOCK_EDGE_PX,
+  BLOCK_SYMBOL_PX,
   monthDayEvents,
   monthWeeks,
   MONTH_ROUTINE_ICONS,
@@ -3286,7 +3289,8 @@ describe('grid with a panel: drawing', () => {
     const small = narrow.find((n) => n.className === 'block' && n.attributes.title.includes('School'));
     expect(small.attributes).toHaveProperty('data-symbol');
     expect(walk(small).some((n) => n.className === 'block-time')).toBe(false);
-    expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThan(3);
+    // The pictures stand below each other where the height allows (#238).
+    expect(walk(small).filter((n) => n.className.startsWith('avatar')).length).toBeLessThanOrEqual(3);
     for (const name of ['Alex', 'Sam', 'Kim']) expect(small.attributes['aria-label']).toContain(name);
     // A one-line block in the day view has its time behind the title.
     const wake = nodes.find((n) => n.className === 'block' && n.attributes.title.includes('Wake up'));
@@ -3296,11 +3300,34 @@ describe('grid with a panel: drawing', () => {
     expect(head.children.at(-1).text).toBe('06:45 – 07:00');
   });
 
+  it('sizes the symbol to the column, at least 12 px, and leaves it out below (#238)', () => {
+    const times = { start: '08:20', end: '11:50' };
+    expect(symbolSize(39)).toBe(18);
+    expect(symbolSize(15.9)).toBe(15);
+    expect(symbolSize(12)).toBe(12);
+    expect(symbolSize(11.9)).toBe(0);
+    const block = { height: 46, title: 'Swimming', ...times, people: 1, symbol: true };
+    expect(blockContent({ ...block, width: 11 + 14 })).toMatchObject({ symbol: true, symbolPx: 14, pictures: 0 });
+    expect(blockContent({ ...block, width: 11 + 10 })).toMatchObject({ symbol: true, symbolPx: 0 });
+  });
+
+  it('stacks the pictures of several people below the symbol, else the first and "+n" (#238)', () => {
+    const times = { start: '08:20', end: '11:50' };
+    const block = { title: 'Swimming', ...times, symbol: true, width: 50 };
+    // Symbol 18 px and the edge, then 16 px for the first picture, 12 px for each further one.
+    const room = (pictures) => BLOCK_EDGE_PX + BLOCK_SYMBOL_PX + picturesWidth(pictures);
+    expect(blockContent({ ...block, height: room(3), people: 3 })).toMatchObject({ pictures: 3, more: 0 });
+    expect(blockContent({ ...block, height: room(2), people: 3 })).toMatchObject({ pictures: 1, more: 2 });
+    expect(blockContent({ ...block, height: room(1), people: 3 })).toMatchObject({ pictures: 0, more: 3 });
+    expect(blockContent({ ...block, height: room(1) - 1, people: 3 })).toMatchObject({ pictures: 0, more: 0 });
+    expect(blockContent({ ...block, width: 25, height: room(3), people: 3 })).toMatchObject({ pictures: 0, more: 0 });
+  });
+
   it('draws three events at the same time as symbols that keep the whole label (#136)', () => {
     const week = viewPeriod('week', '2027-01-12', { firstWeekday: MONDAY });
     const titles = ['Swimming', 'Piano', 'Football'];
     const events = indexAll(titles.map((summary) => on(ALEX, '2027-01-12T15:00', '2027-01-12T16:30', { summary })));
-    const nodes = walk(renderTimeGrid(fakeDocument(), week, events, { ...ctx, grid: gridScale('narrow', 390) }));
+    const nodes = walk(renderTimeGrid(fakeDocument(), week, events, { ...ctx, grid: gridScale('narrow', 600) }));
     const blocks = nodes.filter((n) => n.className === 'block');
     expect(blocks).toHaveLength(3);
     for (const title of titles) {

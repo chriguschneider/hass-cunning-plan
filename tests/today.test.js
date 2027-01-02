@@ -13,6 +13,7 @@ import {
   renderToday,
   shownCalendars,
   todayModel,
+  timeColumnChars,
   todaySpan,
   todayText,
 } from '../custom_components/cunning_plan/frontend/cunning-plan-today.js';
@@ -1301,5 +1302,14 @@ describe('provisional events of other calendars (#226)', () => {
     ]);
     expect(JSON.stringify(m.tiles)).not.toContain('provisional');
     expect(byClass(render(m), 'provisional-tag')).toHaveLength(0);
+  });
+});
+
+describe('Tomorrow time column (#238)', () => {
+  it('is as wide as the widest time, no more', () => {
+    expect(timeColumnChars([{ time: '08:30' }, { time: 'All day' }, { time: '8:30 PM' }])).toBe(7);
+    expect(timeColumnChars([{ time: '08:30' }])).toBe(5);
+    expect(timeColumnChars([])).toBe(0);
+    expect(TODAY_STYLE).toContain('.tomorrow .time { min-width: calc(var(--time-ch');
   });
 });
