@@ -184,6 +184,7 @@ export const TEXTS = {
     view_days: '{count} days',
     view_day: 'Day',
     view_list: 'List',
+    search: 'Search',
     previous: 'Previous',
     next: 'Next',
     more_events: '{count} more',
@@ -385,6 +386,7 @@ export const TEXTS = {
     view_days: '{count} Tage',
     view_day: 'Tag',
     view_list: 'Liste',
+    search: 'Suchen',
     previous: 'Zurück',
     next: 'Weiter',
     more_events: '{count} weitere',
@@ -3910,6 +3912,31 @@ export function pageClasses(page) {
   return { page: Boolean(page), 'page-narrow': Boolean(page?.narrow) };
 }
 
+// --- Search on a page (issue #225, ADR-0010 amendment) ----------------------
+// The card draws the magnifier and the search; the page owns the address
+// (`…/calendar/search`) and tells the card with `card.search`.
+
+/** Sent on a page with `detail.action`: `open`, `close` or `result` (an opened result). */
+export const SEARCH_EVENT = 'cunning-plan-search';
+export const SEARCH_FILENAME = 'cunning-plan-search.js';
+/** The magnifier beside the view buttons: 44 px to tap. */
+export const SEARCH_BUTTON_PX = 44;
+// Gap between the view buttons and the magnifier.
+export const SEARCH_GAP_PX = 8;
+// The least a narrow view button takes: its 22 px icon and the 1 px border.
+const VIEW_BUTTON_MIN_PX = 24;
+
+/**
+ * Whether the row of `views` view buttons and the magnifier fits a card
+ * `width` px wide without wrapping or scrolling; `padding` is the card's own
+ * on both sides. The row itself never wraps (`.view-row`); this says that it
+ * does not need to shrink its buttons below their icons either.
+ */
+export function viewRowFits(width, views = VIEWS.length, padding = 32) {
+  const row = views * VIEW_BUTTON_MIN_PX + (views - 1) * TOOLBAR_GAP_PX + SEARCH_GAP_PX + SEARCH_BUTTON_PX;
+  return row + padding <= width;
+}
+
 // --- What a page remembers on the device (issue #108, ADR-0010) -----------
 // Home Assistant builds the page anew after a few minutes in the background.
 // Only a page reads or writes this; a card on a dashboard never does.
@@ -6524,6 +6551,15 @@ export const STYLES = `
   /* Narrow: the five views share the whole row in equal widths. */
   .layout.narrow .view-buttons { flex: 1 1 100%; min-width: 0; }
   .layout.narrow .toolbar button { flex: 1 1 0; min-width: 0; padding: 0; }
+  /* A page (issue #225): the views and the magnifier in one row that neither
+     wraps nor scrolls; narrow, the views share what the magnifier leaves. */
+  .view-row { display: flex; flex-wrap: nowrap; align-items: center; gap: ${SEARCH_GAP_PX}px; min-width: 0; }
+  .layout.wide .view-row { margin-left: auto; }
+  .layout.narrow .view-row { flex: 1 1 100%; }
+  .layout.narrow .view-row .view-buttons { flex: 1 1 auto; }
+  .layout .toolbar button.search-button, .toolbar button.search-button { flex: none; width: ${SEARCH_BUTTON_PX}px;
+    min-width: ${SEARCH_BUTTON_PX}px; height: ${SEARCH_BUTTON_PX}px; padding: 0; border-radius: ${SEARCH_BUTTON_PX / 2}px;
+    --mdc-icon-size: 24px; }
   /* The floating + (issue #97): a zero-height sticky wrapper, the button
      catches the pointer; the card leaves room at its end. */
   :host(.has-fab) ha-card { margin-bottom: 80px; }
@@ -6908,6 +6944,7 @@ export const STYLES = `
   :host(.page) .layout { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   :host(.page) .layout.wide { display: grid; grid-template-rows: minmax(0, 1fr); }
   :host(.page) .layout.wide .panel-host { min-height: 0; overflow-y: auto; }
+  :host(.page) .search-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   :host(.page) .calendar-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   :host(.page) .calendar-main > .timeline, :host(.page) .calendar-main > .calendar-view {
     flex: 1 1 auto; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
@@ -7027,6 +7064,7 @@ export class CunningPlanCard extends Base {
     this._errors = [];
     this._restorePage();
     this._load();
+    if (this.search && this._searchState?.pending) this._loadSearch(this._searchState);
   }
 
   /**
@@ -7084,8 +7122,11 @@ export class CunningPlanCard extends Base {
     this._watchConnection();
     if (this._dialogForm) this._dialogForm.hass = hass;
     if (!this._config) return;
-    if (shouldReload(previous, hass, this._config.entities)) this._load();
-    else if (textLanguage(previous) !== textLanguage(hass)) this._render();
+    if (shouldReload(previous, hass, this._config.entities)) {
+      // A search kept for Back loads again when it is shown (issue #225).
+      this._searchDirty = true;
+      this._load();
+    } else if (textLanguage(previous) !== textLanguage(hass)) this._render();
   }
 
   connectedCallback() {
@@ -7137,7 +7178,192 @@ export class CunningPlanCard extends Base {
 
   /** Whether a new or opened event, or a dialog, covers the card (issue #111). */
   get covering() {
-    return Boolean(this._quick || this._opened || this._edit);
+    return Boolean(this._quick || this._opened || this._edit || this.search);
+  }
+
+  /**
+   * Set by the page from its address (`…/calendar/search`, issue #225): the
+   * search stands in place of the calendar. Only a page searches.
+   */
+  set search(value) {
+    const open = Boolean(value) && Boolean(this._page);
+    if (open === Boolean(this._searchOpen)) return;
+    this._searchOpen = open;
+    if (open) this._startSearch();
+    else this._leaveSearch();
+    this._render();
+  }
+
+  get search() {
+    return Boolean(this._searchOpen);
+  }
+
+  /** Ask the page for `open`, `close` or, after a tap on a result, `result`. */
+  _tellSearch(action) {
+    this.dispatchEvent?.(new CustomEvent(SEARCH_EVENT, { detail: { action } }));
+  }
+
+  /** The magnifier: a new search, loaded anew. */
+  _askSearch() {
+    this._searchState = null;
+    this._tellSearch('open');
+  }
+
+  /**
+   * Open the search. Back from an opened result finds it as it was, text and
+   * results, and loads again only when something changed meanwhile; any other
+   * opening starts empty and loads.
+   */
+  _startSearch() {
+    this._quick = null;
+    this._quickDrawn = null;
+    this._opened = null;
+    const kept = this._searchState?.kept ? this._searchState : null;
+    if (kept) {
+      kept.kept = false;
+      kept.focus = true;
+      if (this._searchDirty || !kept.prepared) this._loadSearch(kept);
+      return;
+    }
+    this._searchState = { text: '', events: null, prepared: null, failed: [], loading: true, showAll: {}, focus: true, kept: false };
+    this._loadSearch(this._searchState);
+  }
+
+  /** The search went (Back, Esc, another tab): only one left for a result is kept. */
+  _leaveSearch() {
+    if (!this._searchState?.kept) this._searchState = null;
+  }
+
+  /** The search module, loaded beside the card when it is first needed. */
+  _searchModule() {
+    this._searchLibLoading ??= import(besideUrl(import.meta.url, SEARCH_FILENAME)).then(
+      (module) => (this._searchLib = module),
+      (error) => {
+        console.error('cunning-plan-card: the search could not be loaded', error);
+        return null;
+      },
+    );
+    return this._searchLibLoading;
+  }
+
+  /** One request per shown calendar, also those switched off, a year back and ahead. */
+  async _loadSearch(state) {
+    state.loading = true;
+    state.seq = (state.seq ?? 0) + 1;
+    const seq = state.seq;
+    this._searchDirty = false;
+    const module = await this._searchModule();
+    const hass = this._hass;
+    if (this._searchState !== state || state.seq !== seq) return;
+    // Opened by its address, the page may not have given the calendars yet.
+    state.pending = !module || !hass || !this._config;
+    if (state.pending) return;
+    // The field is there while the calendars answer.
+    this._render();
+    const { timeZone } = displayContext(hass);
+    const range = module.searchRange(this._today(), timeZone);
+    const { events, failed } = await module.loadSearch(hass, this._config.entities, range, timeZone);
+    if (this._searchState !== state || state.seq !== seq) return;
+    state.events = events;
+    state.failed = failed;
+    state.prepared = null;
+    state.loading = false;
+    this._render();
+  }
+
+  /** What the rows are drawn with: the calendar's context. */
+  _searchContext(ctx) {
+    const state = this._searchState;
+    // Merged and folded once per load; typing only filters.
+    if (state.events && !state.prepared) state.prepared = this._searchLib.prepareSearch(state.events, ctx);
+    return state;
+  }
+
+  /** Draw the search in place of the calendar; the field is built once. */
+  _renderSearch(ctx) {
+    const module = this._searchLib;
+    const state = this._searchState;
+    if (!module || !state) {
+      this._searchHost.replaceChildren(el(document, 'div', 'message', t(ctx.lang, 'loading')));
+      this._searchView = null;
+      if (!this._searchLibLoading) this._searchModule().then(() => this._render());
+      return;
+    }
+    if (!this._searchView) {
+      const style = el(document, 'style');
+      style.textContent = module.SEARCH_STYLES;
+      const view = module.createSearchView(document);
+      view.input.addEventListener('input', () => {
+        if (!this._searchState) return;
+        this._searchState.text = view.input.value;
+        this._searchState.showAll = {};
+        this._render();
+      });
+      view.root.addEventListener('click', (ev) => this._searchClick(ev));
+      view.root.addEventListener('keydown', (ev) => {
+        if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.getAttribute?.('role') === 'button') {
+          ev.preventDefault();
+          this._searchClick(ev);
+        }
+      });
+      this._searchView = view;
+      this._searchHost.replaceChildren(style, view.root);
+    }
+    const view = this._searchView;
+    module.labelSearchView(view, ctx.lang);
+    if (view.input.value !== state.text) view.input.value = state.text;
+    const model = module.searchModel(this._searchContext(ctx), ctx);
+    this._searchItems = model.items;
+    // A row or "Show all" that had the keyboard focus keeps it.
+    const focused = this._root?.activeElement;
+    let selector = null;
+    if (focused && view.results.contains?.(focused)) {
+      const index = focused.getAttribute?.('data-index');
+      const more = focused.getAttribute?.('data-more');
+      if (index != null) selector = `[data-index="${index}"]`;
+      else if (more != null) selector = `[data-more="${more}"]`;
+    }
+    view.results.replaceChildren(...module.renderSearchResults(document, model, ctx));
+    if (selector) view.results.querySelector?.(selector)?.focus?.();
+    if (state.focus) {
+      state.focus = false;
+      view.input.focus?.();
+    }
+  }
+
+  _searchClick(ev) {
+    if (ev.target.closest?.('[data-act="search-back"]')) {
+      this._tellSearch('close');
+      return;
+    }
+    const more = ev.target.closest?.('[data-more]')?.getAttribute('data-more');
+    if (more && this._searchState) {
+      this._searchState.showAll = { ...this._searchState.showAll, [more]: true };
+      this._render();
+      return;
+    }
+    const index = ev.target.closest?.('[data-index]')?.getAttribute('data-index');
+    if (index != null) this._openResult(Number(index));
+  }
+
+  /**
+   * A tap on a result: the search is kept for Back, the page goes to the
+   * calendar, and the event opens on its day. A calendar switched off there
+   * is switched on first, else it could not open.
+   */
+  _openResult(position) {
+    const item = this._searchItems?.[position];
+    const state = this._searchState;
+    if (!item || !state) return;
+    const { entity, uid, recurrenceId, startDay } = item.event;
+    if (this._hidden?.has(entity)) {
+      this._hidden.delete(entity);
+      this._storePage();
+    }
+    state.kept = true;
+    this._searchOpen = false;
+    this._tellSearch('result');
+    this.openEvent({ entity, uid, recurrenceId, day: startDay });
   }
 
   /**
@@ -7394,7 +7620,10 @@ export class CunningPlanCard extends Base {
 
   /** Subscribe to the shown foreign calendars for the loaded periods (issue #126). */
   _syncWatch() {
-    this._watch ??= new CalendarWatch(() => this._load());
+    this._watch ??= new CalendarWatch(() => {
+      this._searchDirty = true;
+      this._load();
+    });
     if (!this.isConnected || !this._config) {
       this._watch.drop();
       return;
@@ -7944,6 +8173,12 @@ export class CunningPlanCard extends Base {
       button.addEventListener('click', switchTo(view));
       this._viewButtonFor[view] = button;
     }
+    // On a page the magnifier stands beside the views, in one row that never
+    // wraps (issue #225).
+    this._searchButton = iconButton('mdi:magnify', () => this._askSearch());
+    this._searchButton.className = 'search-button';
+    this._viewRow = el(document, 'div', 'view-row');
+    this._viewRow.append(this._viewButtons, this._searchButton);
     return toolbar;
   }
 
@@ -7978,10 +8213,14 @@ export class CunningPlanCard extends Base {
     }
     // The groups in their visible order, which is the keyboard order too;
     // moved only when the layout changes.
-    const key = parts.join();
+    label(this._searchButton, t(ctx.lang, 'search'));
+    // Only a page searches; a card on a dashboard keeps its toolbar as it was.
+    const page = Boolean(this._page);
+    const key = `${parts.join()}|${page}`;
     if (this._toolbarParts !== key) {
       this._toolbarParts = key;
-      const groups = { period: this._periodTitle, nav: this._nav, views: this._viewButtons };
+      if (page) this._viewRow.append(this._viewButtons, this._searchButton);
+      const groups = { period: this._periodTitle, nav: this._nav, views: page ? this._viewRow : this._viewButtons };
       this._toolbar.replaceChildren(...parts.map((part) => groups[part]));
     }
   }
@@ -8697,7 +8936,10 @@ export class CunningPlanCard extends Base {
       main.append(this._toolbar, this._timeline);
       this._layoutBox = el(document, 'div', 'layout');
       this._layoutBox.append(this._panelHost, main);
-      content.append(this._messages, this._layoutBox);
+      // The search of a page stands in place of the calendar (issue #225).
+      this._searchHost = el(document, 'div', 'search-host');
+      this._searchHost.hidden = true;
+      content.append(this._messages, this._layoutBox, this._searchHost);
       this._actions = el(document, 'div', 'card-actions');
       this._addButton = document.createElement('ha-button');
       this._addButton.addEventListener('click', () => this._openQuick());
@@ -8726,6 +8968,9 @@ export class CunningPlanCard extends Base {
         } else if (ev.key === 'Escape' && this._opened && !this._edit) {
           ev.preventDefault();
           this._closeDetails();
+        } else if (ev.key === 'Escape' && this.search && !this._edit) {
+          ev.preventDefault();
+          this._tellSearch('close');
         }
       });
     }
@@ -8806,6 +9051,12 @@ export class CunningPlanCard extends Base {
     const period = this._period(ctx.today);
     this._toolbar.hidden = !this._config.entities.length;
     this._renderToolbar(period, ctx, layout);
+    // The search covers the calendar, which is still drawn behind it.
+    const searching = this.search;
+    this._layoutBox.hidden = searching;
+    this._messages.hidden = searching;
+    this._searchHost.hidden = !searching;
+    if (searching) this._renderSearch(ctx);
 
     // Until the events of a new period arrive, its frame is drawn empty.
     const loaded =

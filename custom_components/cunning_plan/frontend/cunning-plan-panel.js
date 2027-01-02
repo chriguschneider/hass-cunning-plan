@@ -21,6 +21,13 @@ const INTEGRATION_PATH = `/config/integrations/integration/${DOMAIN}`;
 export const PAGE_TITLE = 'Cunning Plan';
 // Sent by a card on a page when `covering` or `canAdd` changed.
 export const CARD_CHANGED_EVENT = 'cunning-plan-page-changed';
+// Sent by the card to open or close the search, or after a result was opened
+// (issue #225); `detail.action` says which.
+export const CARD_SEARCH_EVENT = 'cunning-plan-search';
+// The search's address below the Calendar tab, and the mark of a history entry
+// this page pushed for it: closing goes back to the entry before it.
+export const SEARCH_SEGMENT = 'search';
+export const SEARCH_STATE = Object.freeze({ cunning_plan: 'search' });
 
 const TEXTS = {
   en: {
@@ -151,6 +158,24 @@ export function tabPath(prefix, key) {
   return `${prefix || `/${DOMAIN}`}/${key}`;
 }
 
+/** Whether the address is the search of the Calendar tab: `/calendar/search`. */
+export function isSearchRoute(route) {
+  const [tab, sub] = String(route?.path ?? '')
+    .split('/')
+    .filter(Boolean);
+  return tab === 'calendar' && sub === SEARCH_SEGMENT;
+}
+
+/** The address of the search: `/cunning_plan/calendar/search`. */
+export function searchPath(prefix) {
+  return `${tabPath(prefix, 'calendar')}/${SEARCH_SEGMENT}`;
+}
+
+/** Whether the history entry shown is one this page pushed for the search. */
+export function pushedSearch(state) {
+  return state?.cunning_plan === SEARCH_STATE.cunning_plan;
+}
+
 /** What the tab's label says: its name, and its number when it has one. */
 export function tabLabel(name, count) {
   return badgeCount(count) ? `${name}, ${badgeCount(count)}` : name;
@@ -263,11 +288,11 @@ function besideUrl(moduleUrl, filename) {
  * `location-changed`, on which the app sets `route` of this page again
  * (frontend src/common/navigate.ts; docs/upstream.md).
  */
-export function navigateTo(path, { replace = false } = {}) {
+export function navigateTo(path, { replace = false, state = null } = {}) {
   const history = globalThis.history;
   if (!history) return;
   if (replace) history.replaceState(history.state ?? null, '', path);
-  else history.pushState(null, '', path);
+  else history.pushState(state, '', path);
   globalThis.dispatchEvent?.(new CustomEvent('location-changed', { detail: { replace } }));
 }
 
@@ -446,6 +471,7 @@ export class CunningPlanPanel extends Base {
     // Content of each tab, built once on first show and kept when left.
     this._panels = new Map();
     this._onCardChanged = () => this._renderFrame();
+    this._onCardSearch = (ev) => this.searchAction(ev?.detail?.action);
     // The tab Today, once loaded, and the page's calendars it was given.
     this._today = null;
     // Resolves with the card once there is one (openEvent from Today waits).
@@ -696,9 +722,30 @@ export class CunningPlanPanel extends Base {
   /** Take `card` as the page's card and follow what it offers. */
   _useCard(card) {
     this._card?.removeEventListener?.(CARD_CHANGED_EVENT, this._onCardChanged);
+    this._card?.removeEventListener?.(CARD_SEARCH_EVENT, this._onCardSearch);
     this._card = card;
     card?.addEventListener?.(CARD_CHANGED_EVENT, this._onCardChanged);
+    card?.addEventListener?.(CARD_SEARCH_EVENT, this._onCardSearch);
     if (card) this._resolveCard(card);
+  }
+
+  /**
+   * The card asks (issue #225): `open` pushes the search's address, `close`
+   * goes back to the entry before it, or, when the search was opened by its
+   * address, replaces it with the Calendar tab; `result` pushes the Calendar
+   * tab, so Back returns to the search.
+   */
+  searchAction(action) {
+    const prefix = this._route?.prefix;
+    if (action === 'open') {
+      if (!isSearchRoute(this._route)) navigateTo(searchPath(prefix), { state: SEARCH_STATE });
+    } else if (action === 'close') {
+      if (!isSearchRoute(this._route)) return;
+      if (pushedSearch(globalThis.history?.state)) globalThis.history.back();
+      else navigateTo(tabPath(prefix, 'calendar'), { replace: true });
+    } else if (action === 'result') {
+      navigateTo(tabPath(prefix, 'calendar'));
+    }
   }
 
   /** The Today tab: a box the tab's element is put into once it is loaded. */
@@ -789,6 +836,8 @@ export class CunningPlanPanel extends Base {
   selectTab(key, { focus = false } = {}) {
     if (!this._tabs.some((tab) => tab.key === key)) return;
     const changed = key !== this._active;
+    // The tab Calendar on its own search closes the search.
+    if (!changed && key === 'calendar' && isSearchRoute(this._route)) this.searchAction('close');
     // Unsaved changes in Setup ask before the tab goes.
     if (changed && this._active === 'setup' && this._setup?.guard?.(() => this.selectTab(key, { focus }))) return;
     this._chosen = true;
@@ -805,6 +854,8 @@ export class CunningPlanPanel extends Base {
   /** "New event": on the Calendar tab, where the card opens it. */
   async newEvent() {
     if (this._active !== 'calendar') this.selectTab('calendar');
+    // A new event opens in the calendar, not behind the search.
+    else if (isSearchRoute(this._route)) this.searchAction('close');
     const card = this._card;
     if (!card?.openNew) return;
     await card.openNew();
@@ -1081,6 +1132,9 @@ export class CunningPlanPanel extends Base {
       card.page = { narrow: this._narrow, ...(this._quips && { quips: true }) };
     }
     card.hass = this._hass;
+    // The search only for a user who gets the page, on its address (#225).
+    const access = pageAccess(this._config, this._hass);
+    card.search = access === 'on' && this._active === 'calendar' && isSearchRoute(this._route);
     if (!calendars) return;
     const config = pageConfig(calendars, this._narrow);
     // A new config reloads the events: only when the calendars change.
