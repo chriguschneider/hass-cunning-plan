@@ -134,6 +134,20 @@ describe('new event in a foreign calendar', () => {
     expect(quickCalls(allDay, ctx)[0].data.rrule).toBe('FREQ=WEEKLY;BYDAY=TU;UNTIL=20270226');
   });
 
+  it('sends monthly and yearly rules, every n and after n times', () => {
+    // 12 January 2027 is the second Tuesday.
+    let quick = change(newQuick([GOOGLE], ctx, start), 'summary', 'Choir');
+    expect(quickCalls(change(quick, 'repeat', 'monthly'), ctx)[0].data.rrule).toBe('FREQ=MONTHLY');
+    expect(quickCalls(change(quick, 'repeat', 'yearly'), ctx)[0].data.rrule).toBe('FREQ=YEARLY');
+    quick = change(change(quick, 'repeat', 'monthly'), 'monthly', 'nth');
+    quick = change(change(change(quick, 'interval', '2'), 'ends', 'count'), 'count', '6');
+    expect(quickCalls(quick, ctx)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=2;BYDAY=2TU;COUNT=6');
+    const last = change(change(change(quick, 'day', '2027-01-26'), 'monthly', 'last'), 'ends', 'until');
+    const until = change(last, 'until', '2027-06-30');
+    expect(quickCalls(until, ctx)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=2;BYDAY=-1TU;UNTIL=20270630T215959Z');
+    expect(quickCalls(change(until, 'all_day'), ctx)[0].data.rrule).toBe('FREQ=MONTHLY;INTERVAL=2;BYDAY=-1TU;UNTIL=20270630');
+  });
+
   it('takes the offset of the day over a clock change', () => {
     // 28 March 2027: Zurich goes from +01:00 to +02:00 at 02:00.
     expect(withOffset('2027-03-28 01:30:00', TZ)).toBe('2027-03-28T01:30:00+01:00');

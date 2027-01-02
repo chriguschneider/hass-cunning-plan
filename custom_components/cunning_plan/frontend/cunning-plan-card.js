@@ -97,7 +97,11 @@ export const TEXTS = {
     form_end: 'End',
     form_repeat: 'Repeat',
     form_weekdays: 'On these days',
-    form_until: 'Repeat until (optional)',
+    form_interval: 'Every',
+    form_monthly: 'Monthly on',
+    form_ends: 'Ends',
+    form_until: 'Last day',
+    form_count: 'Number of times',
     form_description: 'Description',
     form_presence: 'Presence',
     presence_away: 'Away',
@@ -108,6 +112,39 @@ export const TEXTS = {
     repeat_never: 'Never',
     repeat_daily: 'Daily',
     repeat_weekly: 'Weekly',
+    repeat_monthly: 'Monthly',
+    repeat_yearly: 'Yearly',
+    unit_daily: 'days',
+    unit_weekly: 'weeks',
+    unit_monthly: 'months',
+    unit_yearly: 'years',
+    monthly_on: 'On {what}',
+    nth_1: 'first',
+    nth_2: 'second',
+    nth_3: 'third',
+    nth_4: 'fourth',
+    nth_last: 'last',
+    ends_never: 'Never',
+    ends_until: 'On a date',
+    ends_count: 'After n times',
+    every_day: 'Every day',
+    every_week: 'Every week',
+    every_month: 'Every month',
+    every_year: 'Every year',
+    every_n_days: 'Every {n} days',
+    every_n_weeks: 'Every {n} weeks',
+    every_n_months: 'Every {n} months',
+    every_n_years: 'Every {n} years',
+    rule_on: '{every} on {what}',
+    rule_month_date: 'the {day}',
+    rule_month_weekday: 'the {nth} {weekday}',
+    rule_count: ', {count} times',
+    rule_once: ', once',
+    rule_until: ', until {date}',
+    note_months_left_out: 'Months without a {day} are left out.',
+    note_years_left_out: 'Years without 29 February are left out.',
+    count_total: 'The total stays {count} times, earlier ones included.',
+    count_from_here: 'The {count} times count from this event on.',
     custom_rule: 'Repeats: {rule}. This rule cannot be changed here and is kept.',
     save: 'Save',
     cancel: 'Cancel',
@@ -137,6 +174,9 @@ export const TEXTS = {
     error_end_before_start: 'The end must be after the start.',
     error_weekdays: 'Choose at least one day.',
     error_until: 'The repetition cannot end before the start.',
+    error_until_missing: 'Choose the last day of the repetition.',
+    error_interval: 'Every: a whole number from 1 to 99.',
+    error_count: 'Number of times: a whole number from 1 to 999.',
     error_unknown: 'Home Assistant could not save the change.',
     error_not_loaded: 'Cunning Plan is still loading. Try again in a moment.',
     view_month: 'Month',
@@ -258,7 +298,11 @@ export const TEXTS = {
     form_end: 'Ende',
     form_repeat: 'Wiederholen',
     form_weekdays: 'An diesen Tagen',
-    form_until: 'Wiederholen bis (optional)',
+    form_interval: 'Alle',
+    form_monthly: 'Monatlich am',
+    form_ends: 'Ende',
+    form_until: 'Letzter Tag',
+    form_count: 'Anzahl Mal',
     form_description: 'Beschreibung',
     form_presence: 'Anwesenheit',
     presence_away: 'Abwesend',
@@ -269,6 +313,39 @@ export const TEXTS = {
     repeat_never: 'Nie',
     repeat_daily: 'Täglich',
     repeat_weekly: 'Wöchentlich',
+    repeat_monthly: 'Monatlich',
+    repeat_yearly: 'Jährlich',
+    unit_daily: 'Tage',
+    unit_weekly: 'Wochen',
+    unit_monthly: 'Monate',
+    unit_yearly: 'Jahre',
+    monthly_on: 'Am {what}',
+    nth_1: 'ersten',
+    nth_2: 'zweiten',
+    nth_3: 'dritten',
+    nth_4: 'vierten',
+    nth_last: 'letzten',
+    ends_never: 'Nie',
+    ends_until: 'An einem Datum',
+    ends_count: 'Nach n Mal',
+    every_day: 'Jeden Tag',
+    every_week: 'Jede Woche',
+    every_month: 'Jeden Monat',
+    every_year: 'Jedes Jahr',
+    every_n_days: 'Alle {n} Tage',
+    every_n_weeks: 'Alle {n} Wochen',
+    every_n_months: 'Alle {n} Monate',
+    every_n_years: 'Alle {n} Jahre',
+    rule_on: '{every} am {what}',
+    rule_month_date: '{day}',
+    rule_month_weekday: '{nth} {weekday}',
+    rule_count: ', {count} Mal',
+    rule_once: ', 1 Mal',
+    rule_until: ', bis {date}',
+    note_months_left_out: 'Monate ohne {day} werden ausgelassen.',
+    note_years_left_out: 'Jahre ohne 29. Februar werden ausgelassen.',
+    count_total: 'Es bleiben insgesamt {count} Mal, die früheren mitgezählt.',
+    count_from_here: 'Die {count} Mal zählen ab diesem Termin.',
     custom_rule: 'Wiederholung: {rule}. Diese Regel kann hier nicht geändert werden und bleibt erhalten.',
     save: 'Speichern',
     cancel: 'Abbrechen',
@@ -298,6 +375,9 @@ export const TEXTS = {
     error_end_before_start: 'Das Ende muss nach dem Beginn liegen.',
     error_weekdays: 'Wähle mindestens einen Tag.',
     error_until: 'Die Wiederholung kann nicht vor dem Beginn enden.',
+    error_until_missing: 'Wähle den letzten Tag der Wiederholung.',
+    error_interval: 'Alle: eine ganze Zahl von 1 bis 99.',
+    error_count: 'Anzahl Mal: eine ganze Zahl von 1 bis 999.',
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
     error_not_loaded: 'Cunning Plan lädt noch. Versuch es gleich noch einmal.',
     view_month: 'Monat',
@@ -2915,17 +2995,12 @@ export function calendarName(entity, ctx) {
   );
 }
 
-function repeatText(event, ctx) {
+/** The repetition of an opened event in one sentence; a rule the form cannot show as it is. */
+export function repeatText(event, ctx) {
   if (!event.rrule) return '';
-  const rule = parseRrule(event.rrule);
-  if (rule.repeat === 'daily') return t(ctx.lang, 'repeat_daily');
-  if (rule.repeat === 'weekly') {
-    const names = weekdayOptions(ctx.locale)
-      .filter((day) => rule.weekdays.includes(day.value))
-      .map((day) => day.label);
-    return `${t(ctx.lang, 'repeat_weekly')}: ${names.join(', ')}`;
-  }
-  return event.rrule;
+  const rule = eventRule(event, ctx);
+  if (!REPEATING.has(rule.repeat)) return event.rrule;
+  return repeatSentence(rule, eventDay(event, ctx.timeZone), ctx);
 }
 
 // Field kinds whose values are free text and may hold addresses.
@@ -4184,7 +4259,14 @@ export const SCOPE_ALL = 'all';
 const FIELD_PREFIX = 'field_';
 const RANGE_THIS_AND_FUTURE = 'THISANDFUTURE';
 const HOUR_MS = 60 * MINUTE_MS;
-const REPEATING = new Set(['daily', 'weekly']);
+const REPEATING = new Set(['daily', 'weekly', 'monthly', 'yearly']);
+export const REPEAT_CHOICES = ['never', 'daily', 'weekly', 'monthly', 'yearly'];
+const FREQS = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
+const MAX_INTERVAL = 99;
+const MAX_COUNT = 999;
+const DEFAULT_COUNT = 10;
+// The parts of a rule with no repetition; `ends` is never, until or count.
+const NO_RULE = { weekdays: [], interval: 1, monthly: 'date', ends: 'never', until: '', count: DEFAULT_COUNT };
 
 /** "YYYY-MM-DD HH:MM:SS" of an instant in a time zone. */
 export function localDateTime(date, timeZone) {
@@ -4216,44 +4298,268 @@ export function weekdayOptions(locale) {
   return WEEKDAYS.map((value, i) => ({ value, label: format.format(new Date(Date.UTC(2027, 0, 4 + i))) }));
 }
 
+function daysInMonth(day) {
+  const [y, m] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+// Which of the weekdays of its month a day is: 1 to 5.
+function nthOf(day) {
+  return Math.ceil(Number(day.slice(8, 10)) / 7);
+}
+
 /**
- * Read a rule the form can show: never, daily, or weekly on some days, each
- * optionally until a day. Anything else is `custom`; it is shown as text and
+ * The monthly choices a start day "YYYY-MM-DD" offers: always the date; the
+ * first to fourth weekday for days 1 to 28; the last weekday for a day within
+ * the last seven days of its month. A fourth that is also the last offers
+ * both, a fifth only "last".
+ */
+export function monthlyChoices(day) {
+  if (!normalizeDate(day)) return ['date'];
+  const date = Number(day.slice(8, 10));
+  const choices = ['date'];
+  if (date <= 28) choices.push('nth');
+  if (date + 7 > daysInMonth(day)) choices.push('last');
+  return choices;
+}
+
+// The monthly kind a day can take: the chosen one, or the date.
+function monthlyKind(kind, day) {
+  return day && monthlyChoices(day).includes(kind) ? kind : 'date';
+}
+
+function wholeNumber(value, max) {
+  const n = typeof value === 'number' ? value : /^\s*\d+\s*$/.test(String(value ?? '')) ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+}
+
+function endsOf(form) {
+  return form.ends ?? (form.until ? 'until' : 'never');
+}
+
+/** The first day "YYYY-MM-DD" of the form's event, or null. */
+function formStartDay(form) {
+  return form.all_day ? normalizeDate(form.start_date) : (normalizeDateTime(form.start)?.slice(0, 10) ?? null);
+}
+
+/**
+ * Read a rule the form can show: daily, weekly on some days, monthly on the
+ * date or on the n-th or last weekday, or yearly; every n; ending never, on a
+ * day or after n times. Anything else is `custom`; it is shown as text and
  * never rewritten. UNTIL is accepted as a date or as the end of a day in
  * floating time, which is what buildRrule writes; another time of day would
  * change which occurrences fall on the last day if it were rewritten.
+ *
+ * `day` is the start day of the event the rule belongs to, `ruleDay` the day
+ * its recurrence id names. A monthly or yearly rule must match them: an
+ * occurrence moved to another day, or a BYDAY of another weekday, is custom.
+ * BYMONTHDAY equal to the start day (Google writes it) reads as the date.
  */
-export function parseRrule(rrule) {
-  const custom = { repeat: 'custom', weekdays: [], until: '' };
-  if (!rrule) return { repeat: 'never', weekdays: [], until: '' };
+export function parseRrule(rrule, { day = null, ruleDay = null } = {}) {
+  if (!rrule) return { repeat: 'never', ...NO_RULE };
+  const custom = { repeat: 'custom', ...NO_RULE };
   const parts = {};
   for (const part of String(rrule).split(';')) {
     const [key, value, ...rest] = part.split('=');
     if (!key || value === undefined || rest.length || key in parts) return custom;
     parts[key] = value;
   }
-  const { FREQ, INTERVAL, BYDAY, UNTIL, ...others } = parts;
-  if (Object.keys(others).length || (INTERVAL !== undefined && INTERVAL !== '1')) return custom;
-  let until = '';
+  const { FREQ, INTERVAL, BYDAY, BYMONTHDAY, COUNT, UNTIL, ...others } = parts;
+  const repeat = Object.keys(FREQS).find((key) => FREQS[key] === FREQ);
+  if (!repeat || Object.keys(others).length) return custom;
+  const interval = INTERVAL === undefined ? 1 : /^\d+$/.test(INTERVAL) ? wholeNumber(INTERVAL, MAX_INTERVAL) : null;
+  if (interval == null || (COUNT !== undefined && UNTIL !== undefined)) return custom;
+  const rule = { repeat, ...NO_RULE, interval };
   if (UNTIL !== undefined) {
     const m = UNTIL.match(/^(\d{4})(\d{2})(\d{2})(T235959)?$/);
     if (!m) return custom;
-    until = `${m[1]}-${m[2]}-${m[3]}`;
+    rule.ends = 'until';
+    rule.until = `${m[1]}-${m[2]}-${m[3]}`;
   }
-  if (FREQ === 'DAILY' && BYDAY === undefined) return { repeat: 'daily', weekdays: [], until };
-  if (FREQ !== 'WEEKLY' || BYDAY === undefined) return custom;
-  const days = BYDAY.split(',');
-  if (days.some((day) => !WEEKDAYS.includes(day)) || new Set(days).size !== days.length) return custom;
-  return { repeat: 'weekly', weekdays: WEEKDAYS.filter((day) => days.includes(day)), until };
+  if (COUNT !== undefined) {
+    const count = /^\d+$/.test(COUNT) ? wholeNumber(COUNT, MAX_COUNT) : null;
+    if (count == null) return custom;
+    rule.ends = 'count';
+    rule.count = count;
+  }
+  const start = normalizeDate(day);
+  const anchor = normalizeDate(ruleDay) ?? start;
+  if (repeat === 'daily') return BYDAY === undefined && BYMONTHDAY === undefined ? rule : custom;
+  if (repeat === 'weekly') {
+    if (BYDAY === undefined || BYMONTHDAY !== undefined) return custom;
+    const days = BYDAY.split(',');
+    if (days.some((d) => !WEEKDAYS.includes(d)) || new Set(days).size !== days.length) return custom;
+    return { ...rule, weekdays: WEEKDAYS.filter((d) => days.includes(d)) };
+  }
+  if (repeat === 'yearly') {
+    if (BYDAY !== undefined || BYMONTHDAY !== undefined) return custom;
+    return start && anchor.slice(5) !== start.slice(5) ? custom : rule;
+  }
+  if (BYDAY !== undefined) {
+    const m = BYDAY.match(/^(-1|[1-4])(MO|TU|WE|TH|FR|SA|SU)$/);
+    if (!m || BYMONTHDAY !== undefined) return custom;
+    const kind = m[1] === '-1' ? 'last' : 'nth';
+    if (start) {
+      if (weekdayOf(start) !== m[2] || !monthlyChoices(start).includes(kind)) return custom;
+      if (kind === 'nth' && nthOf(start) !== Number(m[1])) return custom;
+    }
+    return { ...rule, monthly: kind };
+  }
+  if (BYMONTHDAY !== undefined && !(start && /^\d{1,2}$/.test(BYMONTHDAY) && Number(BYMONTHDAY) === Number(start.slice(8)))) {
+    return custom;
+  }
+  return start && anchor.slice(8) !== start.slice(8) ? custom : rule;
 }
 
-/** The rule for the form's repetition; '' for never. UNTIL matches DTSTART's kind. */
-export function buildRrule({ repeat, weekdays = [], until = '' }, allDay) {
+/**
+ * The rule for the form's repetition; '' for never. INTERVAL only above 1,
+ * the monthly weekday from the start day `day`, UNTIL of DTSTART's kind.
+ */
+export function buildRrule(form, allDay, day = formStartDay(form)) {
+  const { repeat, weekdays = [] } = form;
   if (!REPEATING.has(repeat)) return '';
-  let rule = 'FREQ=DAILY';
-  if (repeat === 'weekly') rule = `FREQ=WEEKLY;BYDAY=${WEEKDAYS.filter((d) => weekdays.includes(d)).join(',')}`;
-  if (until) rule += `;UNTIL=${until.replaceAll('-', '')}${allDay ? '' : 'T235959'}`;
+  let rule = `FREQ=${FREQS[repeat]}`;
+  const interval = wholeNumber(form.interval ?? 1, MAX_INTERVAL) ?? 1;
+  if (interval > 1) rule += `;INTERVAL=${interval}`;
+  if (repeat === 'weekly') rule += `;BYDAY=${WEEKDAYS.filter((d) => weekdays.includes(d)).join(',')}`;
+  if (repeat === 'monthly') {
+    const kind = monthlyKind(form.monthly, day);
+    if (kind === 'nth') rule += `;BYDAY=${nthOf(day)}${weekdayOf(day)}`;
+    else if (kind === 'last') rule += `;BYDAY=-1${weekdayOf(day)}`;
+  }
+  const ends = endsOf(form);
+  if (ends === 'until' && form.until) rule += `;UNTIL=${form.until.replaceAll('-', '')}${allDay ? '' : 'T235959'}`;
+  if (ends === 'count') rule += `;COUNT=${wholeNumber(form.count, MAX_COUNT) ?? DEFAULT_COUNT}`;
   return rule;
+}
+
+// The day a recurrence id names, in `timeZone` when it is in UTC.
+function ridDay(recurrenceId, timeZone) {
+  const m = String(recurrenceId ?? '').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
+  if (!m) return null;
+  if (!m[7]) return `${m[1]}-${m[2]}-${m[3]}`;
+  const instant = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  return localDateTime(instant, timeZone).slice(0, 10);
+}
+
+function eventDay(event, timeZone) {
+  if (event.allDay) return event.startDay ?? null;
+  return event.start instanceof Date ? localDateTime(event.start, timeZone).slice(0, 10) : null;
+}
+
+/** The repetition of an event as the form reads it: from its rule, its start day and its recurrence id. */
+export function eventRule(event, ctx) {
+  return parseRrule(event?.rrule, {
+    day: event ? eventDay(event, ctx.timeZone) : null,
+    ruleDay: ridDay(event?.recurrenceId, ctx.timeZone),
+  });
+}
+
+// What the user chose for the repetition, without the monthly kind: that one
+// follows the start day by itself (applyFormChange).
+function repetitionKey(form) {
+  if (!REPEATING.has(form.repeat)) return form.repeat ?? 'never';
+  const ends = endsOf(form);
+  return JSON.stringify([
+    form.repeat,
+    wholeNumber(form.interval ?? 1, MAX_INTERVAL) ?? 1,
+    form.repeat === 'weekly' ? WEEKDAYS.filter((d) => form.weekdays?.includes(d)) : [],
+    ends,
+    ends === 'until' ? form.until : '',
+    ends === 'count' ? (wholeNumber(form.count, MAX_COUNT) ?? form.count) : null,
+  ]);
+}
+
+/**
+ * Whether the form changes the repetition the event had. Moving the start
+ * day is none: a monthly kind that follows the new day is not the user's
+ * change ("only this one" stays offered).
+ */
+function repetitionChanged(initial, form) {
+  if (!REPEATING.has(form.repeat)) return false;
+  if (repetitionKey(form) !== repetitionKey(initial)) return true;
+  return form.repeat === 'monthly' && Boolean(form.monthlySet) && form.monthly !== initial.monthly;
+}
+
+/** The ordinal of a day of the month: "15th" / "15.". */
+function dayOrdinal(lang, n) {
+  if (lang === 'de') return `${n}.`;
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
+// "the 15th" / "the third Monday" / "the last Monday" (de: "15." …).
+function monthlyWhat(kind, day, ctx) {
+  const lang = ctx.lang;
+  if (kind === 'date') return t(lang, 'rule_month_date', { day: dayOrdinal(lang, Number(day.slice(8))) });
+  const [y, m, d] = day.split('-').map(Number);
+  const weekday = new Intl.DateTimeFormat(ctx.locale || lang, { weekday: 'long', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(y, m - 1, d)),
+  );
+  const nth = t(lang, kind === 'last' ? 'nth_last' : `nth_${nthOf(day)}`);
+  return t(lang, 'rule_month_weekday', { nth, weekday });
+}
+
+/** The options of "Monthly on" for a start day: "On the 15th", "On the third Monday", "On the last Monday". */
+export function monthlyOptions(day, ctx) {
+  if (!normalizeDate(day)) return [{ value: 'date', label: t(ctx.lang, 'repeat_monthly') }];
+  return monthlyChoices(day).map((value) => ({
+    value,
+    label: t(ctx.lang, 'monthly_on', { what: monthlyWhat(value, day, ctx) }),
+  }));
+}
+
+/**
+ * The gray line under a repetition that leaves days out (RFC 5545): monthly
+ * on the 29th to 31st, yearly on 29 February. '' otherwise.
+ */
+export function repeatNote(form, ctx) {
+  const day = formStartDay(form);
+  if (!day) return '';
+  const date = Number(day.slice(8));
+  if (form.repeat === 'monthly' && monthlyKind(form.monthly, day) === 'date' && date >= 29) {
+    return t(ctx.lang, 'note_months_left_out', { day: dayOrdinal(ctx.lang, date) });
+  }
+  if (form.repeat === 'yearly' && day.slice(5) === '02-29') return t(ctx.lang, 'note_years_left_out');
+  return '';
+}
+
+/**
+ * The repetition in one sentence: "Every month on the third Monday, 10
+ * times", "Every 2 weeks on Mon, Thu, until 31 December 2027". `rule` is what
+ * parseRrule gives, `day` the start day.
+ */
+export function repeatSentence(rule, day, ctx) {
+  const lang = ctx.lang;
+  const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[rule.repeat];
+  if (!unit) return '';
+  const n = rule.interval ?? 1;
+  let text = n > 1 ? t(lang, `every_n_${unit}s`, { n }) : t(lang, `every_${unit}`);
+  const locale = ctx.locale || lang;
+  let what = '';
+  if (rule.repeat === 'weekly') {
+    // German short names end in a dot ("Mo."); the sentence has none.
+    what = weekdayOptions(locale)
+      .filter((d) => rule.weekdays.includes(d.value))
+      .map((d) => d.label.replace(/\.$/, ''))
+      .join(', ');
+  } else if (rule.repeat === 'monthly' && normalizeDate(day)) {
+    what = monthlyWhat(monthlyKind(rule.monthly, day), day, ctx);
+  } else if (rule.repeat === 'yearly' && normalizeDate(day)) {
+    what = dayFormatOf(locale, { day: 'numeric', month: 'long' }).format(utcDate(day));
+  }
+  if (what) text = t(lang, 'rule_on', { every: text, what });
+  if (rule.ends === 'count') text += t(lang, rule.count === 1 ? 'rule_once' : 'rule_count', { count: rule.count });
+  if (rule.ends === 'until' && rule.until) {
+    const until = dayFormatOf(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(utcDate(rule.until));
+    text += t(lang, 'rule_until', { date: until });
+  }
+  return text;
+}
+
+function dayFormatOf(locale, options) {
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
 }
 
 /** Keys of the known types a calendar allows; no list means all of them. */
@@ -4305,8 +4611,7 @@ export function newForm(calendarId, ctx, now, day = null) {
     start_date: start.slice(0, 10),
     end_date: start.slice(0, 10),
     repeat: 'never',
-    weekdays: [],
-    until: '',
+    ...NO_RULE,
     presence: 'inherit',
   };
 }
@@ -4363,7 +4668,7 @@ export function formFromEvent(event, ctx) {
     description: event.description ?? '',
     all_day: event.allDay,
     ...times,
-    ...parseRrule(event.rrule),
+    ...eventRule(event, ctx),
     presence: event.presenceOverride ?? 'inherit',
   };
   for (const [key, value] of Object.entries(event.fields ?? {})) {
@@ -4382,9 +4687,9 @@ export function foreignFormFromEvent(event, ctx) {
  * cannot stop repeating (that would be a different series), and an
  * occurrence without a readable rule offers none.
  */
-export function repeatChoices(event) {
-  if (!event?.recurrenceId) return ['never', 'daily', 'weekly'];
-  return REPEATING.has(parseRrule(event.rrule).repeat) ? ['daily', 'weekly'] : [];
+export function repeatChoices(event, ctx = {}) {
+  if (!event?.recurrenceId) return REPEAT_CHOICES;
+  return REPEATING.has(eventRule(event, ctx).repeat) ? REPEAT_CHOICES.filter((value) => value !== 'never') : [];
 }
 
 /** The ha-form item for one field of a type, by its kind. */
@@ -4416,7 +4721,7 @@ export function fieldSchema(field, value) {
 export function formSchema(
   form,
   ctx,
-  { calendars = [], repeat = ['never', 'daily', 'weekly'], fixedTimes = false, foreign = false } = {},
+  { calendars = [], repeat = REPEAT_CHOICES, fixedTimes = false, foreign = false } = {},
 ) {
   const schema = [];
   if (calendars.length > 1 && !foreign) {
@@ -4454,15 +4759,41 @@ export function formSchema(
   if (form.repeat !== 'custom' && repeat.length) {
     const options = repeat.map((value) => ({ value, label: t(ctx.lang, `repeat_${value}`) }));
     schema.push({ name: 'repeat', required: true, selector: { select: { mode: 'dropdown', options } } });
-    if (form.repeat === 'weekly') {
-      const days = weekdayOptions(ctx.locale);
-      schema.push({ name: 'weekdays', selector: { select: { multiple: true, mode: 'list', options: days } } });
-    }
-    if (REPEATING.has(form.repeat)) schema.push({ name: 'until', selector: { date: {} } });
+    schema.push(...repetitionSchema(form, ctx));
   }
   if (foreign) schema.push({ name: 'location', selector: { text: {} } });
   schema.push({ name: 'description', selector: { text: { multiline: true } } });
   return schema;
+}
+
+/** The items below "Repeat": every n, the days or the monthly kind, and how it ends. */
+function repetitionSchema(form, ctx) {
+  if (!REPEATING.has(form.repeat)) return [];
+  const lang = ctx.lang;
+  const unit = t(lang, `unit_${form.repeat}`);
+  const items = [
+    {
+      name: 'interval',
+      required: true,
+      selector: { number: { min: 1, max: MAX_INTERVAL, step: 1, mode: 'box', unit_of_measurement: unit } },
+    },
+  ];
+  if (form.repeat === 'weekly') {
+    const days = weekdayOptions(ctx.locale);
+    items.push({ name: 'weekdays', selector: { select: { multiple: true, mode: 'list', options: days } } });
+  }
+  if (form.repeat === 'monthly') {
+    const options = monthlyOptions(formStartDay(form), ctx);
+    items.push({ name: 'monthly', required: true, selector: { select: { mode: 'dropdown', options } } });
+  }
+  const ends = ['never', 'until', 'count'].map((value) => ({ value, label: t(lang, `ends_${value}`) }));
+  items.push({ name: 'ends', required: true, selector: { select: { mode: 'dropdown', options: ends } } });
+  const kind = endsOf(form);
+  if (kind === 'until') items.push({ name: 'until', required: true, selector: { date: {} } });
+  if (kind === 'count') {
+    items.push({ name: 'count', required: true, selector: { number: { min: 1, max: MAX_COUNT, step: 1, mode: 'box' } } });
+  }
+  return items;
 }
 
 /** The label of a form item: a field's own name, or the card's text. */
@@ -4502,6 +4833,14 @@ export function applyFormChange(previous, next, ctx) {
     const day = form.all_day ? normalizeDate(form.start_date) : normalizeDateTime(form.start)?.slice(0, 10);
     if (day) form.weekdays = [weekdayOf(day)];
   }
+  if (form.repeat === 'monthly') {
+    // The kind follows a new start day; the same day with another kind is the user's choice.
+    const day = formStartDay(form);
+    if (day === formStartDay(previous) && previous.repeat === 'monthly' && form.monthly !== previous.monthly) {
+      form.monthlySet = true;
+    }
+    form.monthly = monthlyKind(form.monthly, day);
+  }
   return form;
 }
 
@@ -4521,8 +4860,13 @@ export function formError(form) {
     if (end <= start) return 'error_end_before_start';
     startDay = start.slice(0, 10);
   }
+  if (!REPEATING.has(form.repeat)) return null;
+  if (wholeNumber(form.interval ?? 1, MAX_INTERVAL) == null) return 'error_interval';
   if (form.repeat === 'weekly' && !form.weekdays?.length) return 'error_weekdays';
-  if (REPEATING.has(form.repeat) && form.until && form.until < startDay) return 'error_until';
+  const ends = endsOf(form);
+  if (ends === 'until' && !normalizeDate(form.until)) return 'error_until_missing';
+  if (ends === 'until' && form.until < startDay) return 'error_until';
+  if (ends === 'count' && wholeNumber(form.count, MAX_COUNT) == null) return 'error_count';
   return null;
 }
 
@@ -4577,10 +4921,9 @@ export function updateChanges(initial, form, event, ctx) {
   const times = formTimes(form);
   const timesChanged = JSON.stringify(times) !== JSON.stringify(formTimes(initial));
   if (timesChanged) Object.assign(data, times);
-  const repeatChanged =
-    REPEATING.has(form.repeat) &&
-    buildRrule(form, form.all_day) !== (REPEATING.has(initial.repeat) ? buildRrule(initial, initial.all_day) : '');
-  if (repeatChanged) data.rrule = buildRrule(form, form.all_day);
+  const repeatChanged = repetitionChanged(initial, form);
+  const rule = buildRrule(form, form.all_day);
+  if (repeatChanged) data.rrule = rule;
   if (typeChanged) data.event_type = form.type;
   const fields = {};
   const keys = typeFieldKeys(form.type, ctx);
@@ -4597,21 +4940,69 @@ export function updateChanges(initial, form, event, ctx) {
   if (Object.keys(fields).length) data.fields = fields;
   const presence = form.presence ?? 'inherit';
   if (form.type && presenceSupported(ctx) && presence !== (initial.presence ?? 'inherit')) data.presence = presence;
-  return { data, timesChanged, repeatChanged };
+  const result = { data, timesChanged, repeatChanged };
+  if (repeatChanged && fromThisDay(initial, form)) result.futureOnly = true;
+  // A monthly or yearly rule tied to the start day follows the series to a
+  // new day; the server cannot move it by itself (SeriesDayError). Only for
+  // the following ones: one occurrence keeps the series' rule.
+  const day = formStartDay(form);
+  if (!repeatChanged && timesChanged && (form.repeat === 'monthly' || form.repeat === 'yearly')) {
+    if (day !== formStartDay(initial) && rule !== event?.rrule) result.follow = rule;
+  }
+  const count = countLine(initial, form);
+  if (repeatChanged && count) result.count = count;
+  return result;
+}
+
+// Whether the new rule is derived from this occurrence's day, so that it
+// cannot stand for the series from its first day: monthly or yearly newly
+// chosen, another monthly kind, or another count.
+function fromThisDay(initial, form) {
+  if ((form.repeat === 'monthly' || form.repeat === 'yearly') && form.repeat !== initial.repeat) return true;
+  if (form.repeat === 'monthly' && form.monthlySet && form.monthly !== initial.monthly) return true;
+  return countLine(initial, form) === 'from_here';
+}
+
+// How a count the form sends is read when it splits a series (case 5 of
+// #224): "total" when it is the stored one, "from_here" otherwise.
+function countLine(initial, form) {
+  if (!REPEATING.has(form.repeat) || endsOf(form) !== 'count') return null;
+  const count = wholeNumber(form.count, MAX_COUNT);
+  return endsOf(initial) === 'count' && count === initial.count ? 'total' : 'from_here';
+}
+
+/**
+ * The gray line at the scope question when a new rule ends after n times:
+ * the stored count keeps the total, another one counts from this event. A
+ * foreign calendar decides itself, so it always hears the second.
+ */
+export function countNote(change, form, ctx, { foreign = false } = {}) {
+  if (!change?.count) return '';
+  const count = wholeNumber(form.count, MAX_COUNT) ?? form.count;
+  const key = change.count === 'total' && !foreign ? 'count_total' : 'count_from_here';
+  return t(ctx.lang, key, { count });
 }
 
 /**
  * Which events of a series a save or delete may apply to. "All" cannot take
  * new times: the card only knows this occurrence's times, not the series'
- * start. "Only this one" cannot take a new repetition.
+ * start. "Only this one" cannot take a new repetition, and a rule taken from
+ * this occurrence's day (`futureOnly`) only applies from here.
  */
-export function scopeChoices(event, { timesChanged = false, repeatChanged = false } = {}) {
+export function scopeChoices(event, { timesChanged = false, repeatChanged = false, futureOnly = false } = {}) {
   if (!event?.recurrenceId) return [];
+  if (futureOnly) return [SCOPE_FUTURE];
   const scopes = [];
   if (!repeatChanged) scopes.push(SCOPE_THIS);
   scopes.push(SCOPE_FUTURE);
   if (!timesChanged) scopes.push(SCOPE_ALL);
   return scopes;
+}
+
+/** The data of a save for `scope`: a rule that follows a new day goes along, except for one occurrence. */
+export function scopedData(pending, scope) {
+  if (!pending.follow || scope === SCOPE_THIS) return pending.data;
+  return { ...pending.data, rrule: pending.follow };
 }
 
 /** `uid`, and for one or the following occurrences `recurrence_id` and range. */
@@ -4898,8 +5289,10 @@ export function sourceLeader(event, ctx) {
 
 /**
  * The `event` of `calendar/event/update`: the whole event, as the form shows
- * it, so unchanged values go along. A repetition the form cannot show is kept
- * as it was; one occurrence ("only this one") carries no repetition.
+ * it, so unchanged values go along. A repetition the form cannot show, or
+ * one the user did not touch, is sent as it was stored; one occurrence ("only
+ * this one") carries no repetition. A monthly or yearly rule follows a new
+ * start day.
  */
 export function foreignUpdateEvent(form, event, ctx, scope = null) {
   const custom = form.repeat === 'custom';
@@ -4909,9 +5302,15 @@ export function foreignUpdateEvent(form, event, ctx, scope = null) {
   if (scope === SCOPE_THIS) return data;
   if (custom) {
     if (event?.rrule) data.rrule = event.rrule;
-  } else if (REPEATING.has(form.repeat)) {
-    data.rrule = foreignEvent(form, ctx).rrule;
+    return data;
   }
+  if (!REPEATING.has(form.repeat)) return data;
+  const stored = event?.rrule ? formFromEvent(event, ctx) : null;
+  const untouched =
+    stored &&
+    !repetitionChanged(stored, form) &&
+    (formStartDay(form) === formStartDay(stored) || (form.repeat !== 'monthly' && form.repeat !== 'yearly'));
+  data.rrule = untouched ? event.rrule : foreignEvent(form, ctx).rrule;
   return data;
 }
 
@@ -5074,8 +5473,7 @@ export function newQuick(calendars, ctx, start, hidden = new Set()) {
     allDay: false,
     endDate: start.slice(0, 10),
     repeat: 'never',
-    weekdays: [],
-    until: '',
+    ...NO_RULE,
     summary: '',
     location: '',
     description: '',
@@ -5170,6 +5568,19 @@ export function quickChange(previous, { act, value, key }, ctx) {
       break;
     case 'until':
       quick.until = normalizeDate(value) ?? '';
+      if (quick.until) quick.ends = 'until';
+      break;
+    case 'interval':
+      quick.interval = wholeNumber(value, MAX_INTERVAL) ?? value;
+      break;
+    case 'monthly':
+      quick.monthly = monthlyKind(value, day);
+      break;
+    case 'ends':
+      quick.ends = ['never', 'until', 'count'].includes(value) ? value : 'never';
+      break;
+    case 'count':
+      quick.count = wholeNumber(value, MAX_COUNT) ?? value;
       break;
     case 'field':
     case 'field-text':
@@ -5263,7 +5674,11 @@ export function quickForm(quick, ctx) {
     // The times of a linked event are the foreign calendar's (ADR-0008).
     repeat: source ? 'never' : quick.repeat,
     weekdays: quick.weekdays,
+    interval: quick.interval,
+    monthly: quick.monthly,
+    ends: quick.ends,
     until: quick.until,
+    count: quick.count,
     presence: quick.presence,
   };
   for (const [key, value] of Object.entries(quick.fields)) form[FIELD_PREFIX + key] = value;
@@ -5586,7 +6001,15 @@ export function quickModel(quick, ctx) {
       chosen: minutes === quick.length,
     })),
     repeat: quick.repeat,
+    repeatOptions: REPEAT_CHOICES.map((value) => ({ value, label: t(lang, `repeat_${value}`) })),
     weekdays: weekdayOptions(ctx.locale).map((d) => ({ ...d, chosen: quick.weekdays.includes(d.value) })),
+    interval: String(quick.interval ?? 1),
+    unit: REPEATING.has(quick.repeat) ? t(lang, `unit_${quick.repeat}`) : '',
+    monthly: quick.repeat === 'monthly' ? { value: monthlyKind(quick.monthly, day), options: monthlyOptions(day, ctx) } : null,
+    ends: endsOf(quick),
+    endsOptions: ['never', 'until', 'count'].map((value) => ({ value, label: t(lang, `ends_${value}`) })),
+    count: String(quick.count ?? DEFAULT_COUNT),
+    repeatNote: source ? '' : repeatNote(form, ctx),
     until: quick.until,
     more: quick.more,
     summary: quick.summary,
@@ -5866,9 +6289,8 @@ export function renderQuick(doc, model, ctx) {
     line.appendChild(allDay);
     line.appendChild(el(doc, 'span', '', t(lang, 'form_all_day')));
     when.appendChild(line);
-    const repeatOptions = ['never', 'daily', 'weekly'].map((value) => ({ value, label: t(lang, `repeat_${value}`) }));
     when.appendChild(
-      labelled(doc, t(lang, 'form_repeat'), quickSelect(doc, 'repeat', repeatOptions, model.repeat, t(lang, 'form_repeat'))),
+      labelled(doc, t(lang, 'form_repeat'), quickSelect(doc, 'repeat', model.repeatOptions, model.repeat, t(lang, 'form_repeat'))),
     );
     if (model.repeat === 'weekly') {
       const weekdays = el(doc, 'div', 'quick-chips');
@@ -5881,9 +6303,7 @@ export function renderQuick(doc, model, ctx) {
       }
       when.appendChild(weekdays);
     }
-    if (model.repeat !== 'never') {
-      when.appendChild(labelled(doc, t(lang, 'form_until'), quickInput(doc, 'until', 'date', model.until, t(lang, 'form_until'))));
-    }
+    if (model.repeatNote) when.appendChild(el(doc, 'div', 'message', model.repeatNote));
   }
   box.appendChild(when);
 
@@ -5899,6 +6319,30 @@ export function renderQuick(doc, model, ctx) {
   extra.setAttribute('id', QUICK_MORE_ID);
   extra.hidden = !model.more;
   if (model.more) {
+    // Every n, the monthly kind and the end; the Repeat list gives the defaults.
+    if (!model.fixed && model.repeat !== 'never') {
+      const every = el(doc, 'div', 'quick-chips quick-times');
+      const interval = quickInput(doc, 'interval', 'number', model.interval, t(lang, 'form_interval'));
+      interval.setAttribute('min', '1');
+      interval.setAttribute('max', String(MAX_INTERVAL));
+      every.appendChild(interval);
+      every.appendChild(el(doc, 'span', 'quick-range', model.unit));
+      extra.appendChild(labelled(doc, t(lang, 'form_interval'), every));
+      if (model.monthly) {
+        const label = t(lang, 'form_monthly');
+        extra.appendChild(labelled(doc, label, quickSelect(doc, 'monthly', model.monthly.options, model.monthly.value, label)));
+      }
+      const endsLabel = t(lang, 'form_ends');
+      extra.appendChild(labelled(doc, endsLabel, quickSelect(doc, 'ends', model.endsOptions, model.ends, endsLabel)));
+      if (model.ends === 'until') {
+        extra.appendChild(labelled(doc, t(lang, 'form_until'), quickInput(doc, 'until', 'date', model.until, t(lang, 'form_until'))));
+      } else if (model.ends === 'count') {
+        const count = quickInput(doc, 'count', 'number', model.count, t(lang, 'form_count'));
+        count.setAttribute('min', '1');
+        count.setAttribute('max', String(MAX_COUNT));
+        extra.appendChild(labelled(doc, t(lang, 'form_count'), count));
+      }
+    }
     if (!model.titleTop) {
       extra.appendChild(labelled(doc, t(lang, 'form_summary'), quickInput(doc, 'summary', 'text', model.summary, t(lang, 'form_summary'))));
     }
@@ -7181,7 +7625,7 @@ export class CunningPlanCard extends Base {
     const foreignForm = this._foreignEdit();
     this._dialogForm.schema = formSchema(edit.form, ctx, {
       calendars: edit.calendars,
-      repeat: edit.event ? repeatChoices(edit.event) : undefined,
+      repeat: edit.event ? repeatChoices(edit.event, ctx) : undefined,
       fixedTimes: Boolean(fixed),
       foreign: foreignForm,
     });
@@ -7192,6 +7636,7 @@ export class CunningPlanCard extends Base {
     let note = '';
     if (editing && fixed) note = fixed;
     else if (custom) note = t(lang, 'custom_rule', { rule: edit.event.rrule });
+    else if (editing) note = repeatNote(edit.form, ctx);
     this._dialogNote.textContent = note;
     this._dialogNote.hidden = !note;
 
@@ -7247,6 +7692,7 @@ export class CunningPlanCard extends Base {
       const pending = edit.pending;
       if (pending.kind === 'delete') extra.push(...this._deleteNodes(ctx, true));
       else extra.push(el(document, 'div', 'message', t(lang, 'scope_save')));
+      if (pending.note) extra.push(el(document, 'div', 'message', pending.note));
       const choices = el(document, 'div', 'scopes');
       for (const scope of pending.scopes) {
         const button = this._button(t(lang, `scope_${scope}`), () => this._applyScope(scope), {
@@ -7313,7 +7759,8 @@ export class CunningPlanCard extends Base {
       }
       const scopes = foreignScopeChoices(edit.event, foreignChange);
       if (scopes.length) {
-        edit.pending = { kind: 'save', data: {}, scopes };
+        const note = countNote(foreignChange, edit.form, ctx, { foreign: true });
+        edit.pending = { kind: 'save', data: {}, scopes, note };
         this._setMode('scope');
         return;
       }
@@ -7327,7 +7774,8 @@ export class CunningPlanCard extends Base {
     }
     const scopes = scopeChoices(edit.event, change);
     if (scopes.length) {
-      edit.pending = { kind: 'save', data: change.data, scopes };
+      const note = countNote(change, edit.form, ctx);
+      edit.pending = { kind: 'save', data: change.data, scopes, note, follow: change.follow };
       this._setMode('scope');
       return;
     }
@@ -7397,7 +7845,7 @@ export class CunningPlanCard extends Base {
       this._callTargets(foreignUpdateCalls(targets, this._edit.form, this._editContext(), scope));
       return;
     }
-    this._callTargets(actionCalls('update', targets, { data: pending.data, scope }));
+    this._callTargets(actionCalls('update', targets, { data: scopedData(pending, scope), scope }));
   }
 
   _lifecycle(action, confirmed = false) {

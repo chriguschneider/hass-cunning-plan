@@ -64,7 +64,8 @@ panels is measured in [`docs/upstream.md`](../upstream.md).
 
 ## Not decided yet
 
-- Repeating events monthly or yearly.
+- ~~Repeating events monthly or yearly.~~ Decided 2027-01-02, see the
+  amendment below (#224).
 - A search.
 
 Each of them needs a decision by the owner before it is built.
@@ -280,3 +281,29 @@ integration page" in *Consequences*.
   removed. A new calendar does not pick it up again.
 - **Foreign calendars** are never deleted, only hidden. Deleting on the
   integration page works as before.
+
+## Amendment 2027-01-02: repeating monthly and yearly (#224)
+
+Decided by: the owner (2027-01-02). This ends "Repeating events monthly or
+yearly" under *Not decided yet*.
+
+- **The form offers** what Home Assistant's own dialog has: daily, weekly,
+  monthly and yearly, every 1 to 99, ending never, on a date or after 1 to
+  999 times; for new and existing events, in our calendars and in foreign
+  ones, on the page and in the card. Monthly is on the date, on the first to
+  fourth weekday (days 1 to 28) or on the last weekday (the last seven days of
+  the month), taken from the start day.
+- **Rules written**: `FREQ=MONTHLY` and `FREQ=YEARLY` without a `BY` part for
+  the date, `FREQ=MONTHLY;BYDAY=3MO` or `-1MO` for a weekday, `INTERVAL` only
+  above 1, then `COUNT` or `UNTIL`. Read as showable besides: `BYMONTHDAY`
+  equal to the start day (Google writes it). Everything else stays custom:
+  shown as text, kept, never rewritten, including an occurrence moved off its
+  rule.
+- **A save that does not touch the repetition never changes the rule**; a
+  foreign calendar gets the stored string back.
+- **Taken from this day**: a repetition newly made monthly or yearly, another
+  monthly kind, or another number of times applies to "this and future" only.
+- **"This and future" with an unchanged count** keeps the total of the split
+  part (`series.py`); another count counts from the occurrence on. A foreign
+  calendar decides itself.
+- **The actions** refuse a rule `ical` cannot read with a translated error.

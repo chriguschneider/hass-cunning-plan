@@ -248,7 +248,7 @@
         },
         "rrule": {
           "name": "Repeat rule",
-          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5."
+          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5 or, on the third Monday of every month, FREQ=MONTHLY;BYDAY=3MO."
         },
         "event_type": {
           "name": "Event type",
@@ -348,7 +348,7 @@
         },
         "rrule": {
           "name": "Repeat rule",
-          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5."
+          "description": "An iCalendar RRULE, e.g. FREQ=DAILY;COUNT=5 or, on the third Monday of every month, FREQ=MONTHLY;BYDAY=3MO."
         },
         "event_type": {
           "name": "Event type",
@@ -612,6 +612,9 @@
     },
     "occurrence_required": {
       "message": "The event {uid} is a series. Give the recurrence_id of one occurrence."
+    },
+    "invalid_rrule": {
+      "message": "The repeat rule {rrule} cannot be read. Give an iCalendar RRULE such as FREQ=MONTHLY;BYDAY=3MO."
     },
     "series_day_needs_repetition": {
       "message": "The repeat rule of the series {uid} cannot be moved to the new day. Give a new repeat rule along with the new times."

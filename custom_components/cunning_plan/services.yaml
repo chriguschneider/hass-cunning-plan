@@ -175,6 +175,7 @@ update_event:
         text:
     rrule:
       required: false
+      example: "FREQ=MONTHLY;BYDAY=3MO"
       selector:
         text:
     event_type:
