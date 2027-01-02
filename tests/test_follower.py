@@ -331,6 +331,13 @@ def test_pair_never_before_the_series_began() -> None:
     assert _paired(ours, theirs) == {_at(13, 9): None, _at(14, 9): _at(14, 9)}
 
 
+def test_pair_a_first_day_moved_forward() -> None:
+    """The first day of a series moved to the day before is still followed."""
+    ours = [_linked(_at(day, 9)) for day in (13, 20)]
+    theirs = [_foreign(_at(day, 9)) for day in (6, 12, 20)]
+    assert _paired(ours, theirs) == {_at(13, 9): _at(12, 9), _at(20, 9): _at(20, 9)}
+
+
 # --- with Home Assistant -----------------------------------------------------
 
 ALEX = "calendar.alex"

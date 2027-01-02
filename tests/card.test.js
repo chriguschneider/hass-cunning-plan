@@ -67,6 +67,7 @@ import {
   applyFormChange,
   buttonAttributes,
   dialogTitle,
+  editHeading,
   dialogTitleAttributes,
   buildRrule,
   canControl,
@@ -2405,6 +2406,14 @@ describe('permissions', () => {
 });
 
 describe('dialog title and buttons', () => {
+  it('says what the dialog does, also when deleting an event of ours', () => {
+    const one = { targets: [{}] };
+    expect(editHeading(one, 'en')).toBe('New event');
+    expect(editHeading({ ...one, event: {} }, 'en')).toBe('Edit event');
+    expect(editHeading({ ...one, event: {}, start: 'delete' }, 'en')).toBe('Delete');
+    expect(editHeading({ targets: [{}, {}], event: {}, start: 'delete' }, 'de')).toBe('Löschen für alle');
+  });
+
   it('sets the title for the new and the old ha-dialog', () => {
     expect(dialogTitle('New event')).toEqual({ headerTitle: 'New event', heading: 'New event' });
     expect(dialogTitleAttributes('New event')).toEqual({ 'header-title': 'New event', heading: 'New event' });
