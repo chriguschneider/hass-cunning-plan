@@ -5230,9 +5230,12 @@ export function serviceMessage(service, entity, data) {
   return { type: 'call_service', domain: DOMAIN, service, service_data: data, target: { entity_id: entity } };
 }
 
-/** The title of the dialog: what it does, and whether for everyone. */
+/**
+ * The title of the dialog: what it does, and whether for everyone. A deletion
+ * that failed shows the form, where the event can be edited again.
+ */
 export function editHeading(edit, lang) {
-  const action = edit.start === 'delete' ? 'delete' : edit.event ? 'edit_event' : 'new_event';
+  const action = edit.start === 'delete' && edit.mode !== 'edit' ? 'delete' : edit.event ? 'edit_event' : 'new_event';
   const text = t(lang, action);
   return edit.targets.length > 1 ? t(lang, 'for_everyone', { action: text }) : text;
 }
@@ -8721,7 +8724,8 @@ export class CunningPlanCard extends Base {
     }
     this._opened = null;
     this._notice = '';
-    this._quick = { ...newQuick(calendars, ctx, start, this._hidden), rev: 0, focus: 'quick-close' };
+    // Counts on, so a form opened over an open one is drawn with its own time.
+    this._quick = { ...newQuick(calendars, ctx, start, this._hidden), rev: (this._quick?.rev ?? -1) + 1, focus: 'quick-close' };
     this._render();
   }
 

@@ -200,16 +200,21 @@ def _pair_series(
 
     left = sorted((foreign_starts[j], j) for j in range(len(foreign)) if j not in used)
     left_starts = [start for start, _ in left]
-    # Two or more left before our first day: their series began earlier, and
-    # none of them is ours (#243). A single one may be our first day, moved
-    # forward.
+    # More left before our first day than days of ours without a partner: their
+    # series began earlier, and none of them is ours (#243). As many or fewer
+    # may be our first days, moved forward.
     floor: datetime | None = None
     if starts:
         first = min(starts)
         before = bisect_left(left_starts, first) - bisect_left(
             left_starts, first - PAIR_LIMIT
         )
-        if before > 1:
+        waiting = sum(
+            1
+            for i, start in enumerate(starts)
+            if ours[i].key not in result and start <= first + PAIR_LIMIT
+        )
+        if before > waiting:
             floor = first
     nearby: list[tuple[timedelta, datetime, int, int]] = []
     for i in range(len(ours)):

@@ -2412,6 +2412,8 @@ describe('dialog title and buttons', () => {
     expect(editHeading({ ...one, event: {} }, 'en')).toBe('Edit event');
     expect(editHeading({ ...one, event: {}, start: 'delete' }, 'en')).toBe('Delete');
     expect(editHeading({ targets: [{}, {}], event: {}, start: 'delete' }, 'de')).toBe('Löschen für alle');
+    // The deletion failed: the form of the event is there.
+    expect(editHeading({ ...one, event: {}, start: 'delete', mode: 'edit' }, 'en')).toBe('Edit event');
   });
 
   it('sets the title for the new and the old ha-dialog', () => {
@@ -5167,6 +5169,21 @@ describe('quick new event', () => {
 
       it('starts a new event at the tapped place', () => {
         expect(tap()).toEqual({ opened: true, started: '2027-01-12 10:30:00' });
+      });
+
+      it('draws a form opened over an untouched one anew, so it shows what it saves', () => {
+        const card = {
+          _addTargets: () => [ALEX],
+          _quickContext: () => Q,
+          _hidden: new Set(),
+          _render: () => {},
+        };
+        const open = (start) => CunningPlanCard.prototype._openQuick.call(card, start);
+        open('2027-01-12 07:00:00');
+        const { rev } = card._quick;
+        open('2027-01-14 16:30:00');
+        expect(card._quick.start).toBe('2027-01-14 16:30:00');
+        expect(card._quick.rev).not.toBe(rev);
       });
 
       it('never starts one on a tap on an event', () => {

@@ -331,6 +331,16 @@ def test_pair_never_before_the_series_began() -> None:
     assert _paired(ours, theirs) == {_at(13, 9): None, _at(14, 9): _at(14, 9)}
 
 
+def test_pair_first_days_moved_forward_together() -> None:
+    """Two days in a row moved two days forward are followed, not gone."""
+    ours = [_linked(_at(day, 9)) for day in (12, 13, 19, 20)]
+    theirs = [_foreign(_at(day, 9)) for day in (10, 11, 17, 18)]
+    assert None not in _paired(ours, theirs).values()
+    # Only the first week moved; the second pairs by its days.
+    theirs = [_foreign(_at(day, 9)) for day in (10, 11, 19, 20)]
+    assert None not in _paired(ours, theirs).values()
+
+
 def test_pair_a_first_day_moved_forward() -> None:
     """The first day of a series moved to the day before is still followed."""
     ours = [_linked(_at(day, 9)) for day in (13, 20)]
