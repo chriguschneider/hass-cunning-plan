@@ -255,8 +255,20 @@ the overview). The areas are:
     **Fields** lists the fields (name and kind, each leading to its page) with
     **Add field**. The box **Allowed in** is there only if calendars limit
     their types: one switch per such calendar (a calendar you may not change
-    is shown but disabled). Administrators also get **Delete this event type
-    in Home Assistant**, which opens the integration page.
+    is shown but disabled). Administrators also get **Delete event type** at
+    the end of the page (see below).
+  - **Deleting an event type** asks first: the question names the type, one
+    sentence says how many events have it and that this cannot be undone, and
+    the buttons are **Keep** and **Delete event type**. If the type is the
+    only allowed type of a calendar, the question names that calendar: nothing
+    can be chosen there until you allow another. Events stay with their title
+    and field values, but lose the type's name, symbol, color and rules: the
+    card shows the type's key instead of its name, with a question-mark
+    symbol and no color, and fields show their keys. Daily routine, presence
+    and "done when it is over" no longer apply, so a past planned event of
+    such a type reads as not recorded again. A new type with the same name
+    gets the same key, and the events belong to it again. Afterwards the list
+    says "Deleted".
   - The settings of one type work at once: a tap moves the switch, sends one
     change with only what changed, waits for the reload and says "Saved"; if
     the server refuses, the control goes back and its message is shown.
@@ -274,8 +286,7 @@ the overview). The areas are:
     field**, which asks first; events keep their values.
   - A form with unsaved changes asks before the back arrow, Cancel, another
     tab or Back of the browser drops it. An error of the server stands at its
-    field and the input stays. Deleting a type stays on the integration page.
-- **Calendars and people** is a list that leads to one page per calendar, the
+    field and the input stays.- **Calendars and people** is a list that leads to one page per calendar, the
   same at every width, each with its own address
   (`/setup/calendars/<entity_id>`). The list is one box: one row per shown
   calendar in its order (the person's picture or the symbol in a ring in the
@@ -293,8 +304,15 @@ the overview). The areas are:
     allowed (all, or only certain ones as chips; the last one cannot be
     switched off) and the type that events from Home Assistant's own dialog
     get. For another calendar a note says it is not changed, only how this
-    page shows it. Administrators find **Delete this calendar in Home
-    Assistant** under an own calendar.
+    page shows it. Administrators find **Delete calendar** under an own
+    calendar, never under a foreign one.
+  - **Deleting a calendar** asks first and says how many events disappear
+    with it (or that they cannot be counted because the file is unreadable),
+    that automations and cards using it stop working, and that this cannot be
+    undone here; the buttons are **Keep** and **Delete calendar**. The
+    calendar's file stays in `.storage` until the integration is removed and
+    is not picked up by a new calendar. Deleting on the integration page
+    still works.
   - Each setting works at once: a tap moves the control, sends one change with
     only what changed and says "Saved"; if the server refuses, the control
     goes back and the message is shown. Our own calendar's person and types go
@@ -363,7 +381,7 @@ followed by "Saved" below the box, a refusal by its reason:
 - **Who may change the settings**: Admins or Everyone (everyone who may change
   events).
 - **More in Home Assistant** (administrators only): the integration page, for
-  deleting and importing.
+  importing.
 - **I have no sense of humour**, always last.
 
 The sidebar, replace and "who" settings can only be changed by an
@@ -944,8 +962,8 @@ folder. The type, fields and progress of an event are in one extra property
 list of calendars are part of the integration's configuration entry.
 Home Assistant backups include both.
 
-- **Removing a calendar** on the integration page keeps its file, so nothing is
-  lost by mistake.
+- **Deleting a calendar**, in Setup or on the integration page, keeps its
+  file, so nothing is lost by mistake. It is not picked up by a new calendar.
 - **Removing the integration** deletes all calendar files. Take a backup
   first if you want to keep them.
 - A file that cannot be read makes only that calendar unavailable. It is
