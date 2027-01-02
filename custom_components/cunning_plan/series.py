@@ -422,6 +422,8 @@ def edit_series(
             scope.insert(0, tail)
         if not scope:
             raise EventStoreError(f"Nothing of the series {uid} from {recurrence_id}")
+        if new_rrule and head is not None:
+            rrule = _count_kept(rrule, reference, tail)
 
     def in_scope(override: Event) -> bool:
         return (
@@ -755,6 +757,23 @@ def _split(
     if part.dtend is not None:
         update["dtend"] = anchor_value + duration(part, tz)
     return head, part.copy_and_validate(update=update)
+
+
+def _count_kept(rrule: Recur | None, part: Event, tail: Event | None) -> Recur | None:
+    """The new rule of "this and future" with ``COUNT`` read as the card does.
+
+    The card sends the count it showed, which is the split part's total. An
+    unchanged count keeps that total, earlier occurrences included, so the new
+    rule takes what is left; another number counts from the anchor on.
+    """
+    if rrule is None or part.rrule is None:
+        return rrule
+    if not rrule.count or rrule.count != part.rrule.count:
+        return rrule
+    left = tail.rrule.count if tail is not None and tail.rrule is not None else 0
+    if not left:
+        return rrule
+    return rrule.model_copy(update={"count": left})
 
 
 def _day_offset(reference: Event, changes: Mapping[str, Any], tz: tzinfo) -> timedelta:
