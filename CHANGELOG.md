@@ -12,6 +12,7 @@ release notes.
 ### Fixed
 
 - In the form for a new event, a date or time can be typed in one go, and one tap on Save is enough after changing a number. *Frontend only (browser reload).*
+- A letter typed in a list to pick from no longer opens Home Assistant's assistant. *Frontend only (browser reload).*
 
 ## [v0.1.0-beta.2] — 2027-01-02
 

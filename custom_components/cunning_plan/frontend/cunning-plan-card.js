@@ -6354,6 +6354,14 @@ export function syncNode(node, fresh, active = null) {
   if (!typing && node.value !== fresh.value) node.value = fresh.value;
 }
 
+/**
+ * A letter typed in a select list picks an entry there; Home Assistant would
+ * also take it as a shortcut ("a" opens the assistant).
+ */
+export function keepListKey(ev) {
+  if (ev.key?.length === 1 && ev.target?.localName === 'select') ev.stopPropagation();
+}
+
 /** A left date or time shows what the form holds, for example after a half-typed one. */
 function settleField(node) {
   if (['date', 'time'].includes(node?.getAttribute?.('type')) && node.settled != null && node.value !== node.settled) {
@@ -9280,6 +9288,7 @@ export class CunningPlanCard extends Base {
       this._fabBox.appendChild(this._fab);
       this._root.append(style, this._card, this._sheetHost, this._fabBox);
       this._root.addEventListener('keydown', (ev) => this._keydown(ev));
+      this._root.addEventListener('keydown', keepListKey);
     }
     // On the host, so the sheet (outside ha-card) is styled too.
     this.classList?.toggle('look-bubble', this._config.look === 'bubble');

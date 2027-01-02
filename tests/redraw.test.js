@@ -1,7 +1,7 @@
 // The form for a new event is brought to its new state on a redraw, never
 // built anew: the field being typed in and the button being pressed stay.
 import { describe, expect, it } from 'vitest';
-import { newQuick, quickChange, quickModel, renderQuick, syncNode } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
+import { keepListKey, newQuick, quickChange, quickModel, renderQuick, syncNode } from '../custom_components/cunning_plan/frontend/cunning-plan-card.js';
 
 /** The few parts of the DOM that the form and its redraw use. */
 class Node {
@@ -165,4 +165,15 @@ describe('redraw of the form for a new event', () => {
     syncNode(box, fresh);
     expect(box.childNodes).toEqual([part]);
   });
+});
+
+it('keeps a letter typed in a select list from Home Assistant shortcuts', () => {
+  const stopped = (key, localName) => {
+    let stop = false;
+    keepListKey({ key, target: { localName }, stopPropagation: () => (stop = true) });
+    return stop;
+  };
+  expect(stopped('a', 'select')).toBe(true);
+  expect(stopped('Escape', 'select')).toBe(false);
+  expect(stopped('a', 'button')).toBe(false);
 });
