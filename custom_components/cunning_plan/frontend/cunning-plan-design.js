@@ -1,4 +1,4 @@
-// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 799b4f9, unchanged.
+// design.css of chriguschneider/repo-standard, docs/home-assistant-design/design.css at commit 6892710, unchanged.
 // What only the calendar page needs is in cunning-plan-panel.js and cunning-plan-today.js.
 export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes and building blocks.
    Rules and pictures: README.md in this folder. The mockups use this very file.
@@ -39,6 +39,8 @@ export const DESIGN = `/* Look of the Home Assistant extensions: colours, sizes 
   --rain: #84d1fd;
   --sun: #ffd700;
   --now: #db4437;
+  --battery: #44739e;
+  --grid: #90a0ab;
 
   /* Who was there, over time. */
   --present: #84d1fd;
@@ -156,6 +158,7 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .narrow .frame > .action { grid-area: auto; position: absolute; right: 16px; bottom: 88px; width: 54px; height: 54px; margin: 0; padding: 0; justify-content: center; border-radius: var(--box); box-shadow: var(--float); }
 .narrow .frame > .action span { display: none; }
 .narrow .frame > .action .symbol { width: 26px; height: 26px; }
+
 /* A page behind a tab: round button, title, at the end a fact or a button. */
 .way-back { display: flex; align-items: center; gap: 12px; min-height: var(--tap); }
 .way-back h2 { flex: 1; min-width: 0; }
@@ -186,6 +189,7 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
    one line, the control goes below. */
 .setting { flex-wrap: wrap; }
 .row.setting > .text { flex: 1 1 150px; }
+.setting:has(> .control > .switch:only-child) { flex-wrap: nowrap; } /* a switch always has room beside the text */
 .setting > .control { margin-left: auto; max-width: 100%; display: flex; align-items: center; gap: var(--s2); }
 .stepper { display: inline-flex; align-items: center; gap: var(--s1); }
 .stepper .value { min-width: 64px; text-align: center; font-weight: 600; }
@@ -228,6 +232,14 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 @container (max-width: 400px) { .bars .scale .spare { display: none; } }
 .bars .scale .current { font-weight: 600; color: var(--primary-text-color); }
 .bars.reading .column:not(.read) > i { opacity: 0.35; }
+/* Two times against each other, such as day and hour: the darker, the more. */
+.heat { display: grid; gap: 2px; align-items: center; margin: var(--s2) 0; font-size: 12px; color: var(--secondary-text-color); }
+.heat .cell { display: block; height: 26px; border-radius: 3px; }
+.cell { background: var(--soft); }
+.cell.l1 { background: color-mix(in srgb, var(--accent-text) 30%, var(--card-background-color)); }
+.cell.l2 { background: color-mix(in srgb, var(--accent-text) 52%, var(--card-background-color)); }
+.cell.l3 { background: color-mix(in srgb, var(--accent-text) 76%, var(--card-background-color)); }
+.cell.l4 { background: var(--accent-text); }
 .readout { margin: var(--s2) 0 0; }
 .readout strong { color: var(--primary-text-color); }
 .bars + .legend { margin-top: 6px; }
@@ -263,9 +275,20 @@ button, .button { font: inherit; color: inherit; border: 0; background: none; ma
 .row > .symbol:last-child { color: var(--secondary-text-color); }
 .round { flex: none; position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--soft); }
 .person { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; font-size: 15px; font-weight: 600; background: var(--person); }
+/* The photo of a person: a ring in the colour of the person. Without a photo it is .person. */
+.face { display: block; flex: none; width: 32px; height: 32px; border: 2px solid var(--c); border-radius: 50%; overflow: hidden; }
+.face > :is(img, svg) { display: block; width: 100%; height: 100%; object-fit: cover; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 12px; }
 .actions .button { white-space: normal; text-align: center; padding-block: 4px; } /* long words on a narrow screen */
 /* The chosen one of several boxes. Its button or a check mark says it too. */
+/* A box that leads on: a button with .top (symbol, title, arrow), .number, .small, a chart. */
+button.box { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; text-align: left; }
+button.box .number { font-size: 26px; }
+button.box .top .line { flex-wrap: nowrap; }
+button.box > .bars { margin-top: auto; padding-top: 12px; }
+/* A word about a thing, beside its name. Not to press. */
+.tag { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--soft); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.tag.on { background: var(--notice-soft); font-weight: 600; }
 .box.chosen { border-color: var(--accent-text); }
 .box.chosen:not(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; } /* over the border, so nothing moves */
 
