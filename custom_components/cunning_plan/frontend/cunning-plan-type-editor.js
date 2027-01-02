@@ -666,7 +666,7 @@ export function badge(doc, iconName, color) {
   return node;
 }
 
-/** A calendar as everywhere: the person's picture (or initial) in a ring of its color, else its symbol. */
+/** A calendar as everywhere: the person's picture (the initial if it does not load) in a ring of its color, else its symbol. */
 export function ring(doc, row) {
   const node = el(doc, 'span', 'round ring');
   if (row.color) node.style?.setProperty?.('border-color', row.color);
@@ -674,6 +674,8 @@ export function ring(doc, row) {
     const img = el(doc, 'img');
     img.setAttribute('src', row.picture);
     img.setAttribute('alt', '');
+    // A picture that does not load leaves the letter, when there is one.
+    if (row.initial) img.addEventListener('error', () => node.replaceChildren(el(doc, 'span', 'initial', row.initial)));
     node.append(img);
   } else if (row.initial) {
     node.append(el(doc, 'span', 'initial', row.initial));

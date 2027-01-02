@@ -180,6 +180,7 @@ export const TEXTS = {
     error_count: 'Number of times: a whole number from 1 to 999.',
     error_unknown: 'Home Assistant could not save the change.',
     error_not_loaded: 'Cunning Plan is still loading. Try again in a moment.',
+    error_connection_lost: 'No connection to Home Assistant. Check whether it was saved.',
     view_month: 'Month',
     view_week: 'Week',
     view_days: '{count} days',
@@ -257,7 +258,7 @@ export const TEXTS = {
     newtype_symbol: 'Symbol',
     newtype_allow: 'Also allow it for {name}',
     newtype_create: 'Create type',
-    newtype_hint: 'Fields and "counts as done when it is over" are set on the integration page.',
+    newtype_hint: 'Fields and "counts as done when it is over" are set in Setup on the calendar page.',
     newtype_waiting: 'Creating the type and reloading the calendars…',
     error_type_name: 'Enter a name for the type.',
     newtype_failed: 'The type could not be created: {error}',
@@ -383,6 +384,7 @@ export const TEXTS = {
     error_count: 'Anzahl Mal: eine ganze Zahl von 1 bis 999.',
     error_unknown: 'Home Assistant konnte die Änderung nicht speichern.',
     error_not_loaded: 'Cunning Plan lädt noch. Versuch es gleich noch einmal.',
+    error_connection_lost: 'Keine Verbindung zu Home Assistant. Schau nach, ob es gespeichert ist.',
     view_month: 'Monat',
     view_week: 'Woche',
     view_days: '{count} Tage',
@@ -460,7 +462,7 @@ export const TEXTS = {
     newtype_symbol: 'Symbol',
     newtype_allow: 'Auch für {name} erlauben',
     newtype_create: 'Terminart erstellen',
-    newtype_hint: 'Felder und "gilt als erledigt, wenn er vorbei ist" stellst du auf der Seite der Integration ein.',
+    newtype_hint: 'Felder und «gilt als erledigt, wenn er vorbei ist» stellst du auf der Kalenderseite unter «Einrichten» ein.',
     newtype_waiting: 'Die Terminart wird erstellt und die Kalender werden neu geladen…',
     error_type_name: 'Gib einen Namen für die Terminart ein.',
     newtype_failed: 'Die Terminart konnte nicht erstellt werden: {error}',
@@ -5155,6 +5157,7 @@ export function buttonAttributes({ primary = false, danger = false, plain = fals
 /** The message of a failed call, as Home Assistant phrased it. */
 export function errorText(err, lang) {
   if (isNotLoaded(err)) return t(lang, 'error_not_loaded');
+  if (isConnectionLost(err)) return t(lang, 'error_connection_lost');
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
   return message || t(lang, 'error_unknown');
 }
@@ -5162,6 +5165,17 @@ export function errorText(err, lang) {
 // What every page command answers, before it changes anything, while the
 // integration reloads (websocket_api.py `_not_loaded`). Sending it again is safe.
 export const NOT_LOADED_MESSAGE = 'Cunning Plan is not loaded';
+
+// home-assistant-js-websocket rejects a command cut off by a lost connection
+// with this number (ERR_CONNECTION_LOST); some paths use an Error with the
+// text. The command may already have run, so it is never sent again.
+export const ERR_CONNECTION_LOST = 3;
+
+export function isConnectionLost(err) {
+  if (err === ERR_CONNECTION_LOST) return true;
+  const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);
+  return message === 'Connection lost';
+}
 
 export function isNotLoaded(err) {
   const message = typeof err === 'string' ? err : (err?.message ?? err?.error?.message);

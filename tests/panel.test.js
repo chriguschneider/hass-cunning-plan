@@ -1037,8 +1037,8 @@ describe('page colors', () => {
 // The common design (issue #159). A newer one is copied whole, with its commit
 // and its hash here.
 describe('design.css', () => {
-  const COMMIT = '799b4f9';
-  const SHA256 = '178b3d998af473f4a9864ea29bc4d753dde7c2611d71f9a1bc7a4eb4463aca76';
+  const COMMIT = '6892710';
+  const SHA256 = 'f0bf7438899495ff2ece0e8e10539caa53ad7eec116b34b7a01f38a86bdbcf47';
 
   it('has the way back, the steps, the ways, a setting and a select', () => {
     for (const part of ['.way-back {', '.steps {', '.ways {', '.setting {', '.select {']) {

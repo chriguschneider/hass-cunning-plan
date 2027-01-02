@@ -81,7 +81,7 @@ describe('new type from the quick view', () => {
     expect(quick.newType).toMatchObject({ name: 'Mowing', color: '#00ff00' });
     expect(quick.summary).toBe('Dentist');
     const texts = render(quick, admin).map((n) => n.textContent);
-    expect(texts.some((text) => text.includes('integration page'))).toBe(true);
+    expect(texts.some((text) => text.includes('Setup on the calendar page'))).toBe(true);
     expect(quickChange(quick, { act: 'nt-cancel' }, admin).newType).toBeNull();
   });
 

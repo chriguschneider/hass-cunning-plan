@@ -6,7 +6,10 @@
 // sent and when is the business of the Setup element.
 
 const lib = await import(besideUrl(import.meta.url, 'cunning-plan-card.js'));
-const { displayContext } = lib;
+const { displayContext, sendRetrying } = lib;
+
+/** A page command that is sent once more when the integration was reloading (#222); never after a lost connection. */
+export const sendCommand = (hass, message) => sendRetrying((msg) => hass.callWS(msg), message);
 const editorLib = await import(besideUrl(import.meta.url, 'cunning-plan-type-editor.js'));
 const { el, icon, ring, textButton, choiceGroup, switchButton, settingRow, calendarPictures, badge } = editorLib;
 const calendarLib = await import(besideUrl(import.meta.url, 'cunning-plan-calendar-editor.js'));
@@ -354,12 +357,17 @@ export function viewerSummary(users, lang, { lower = false } = {}) {
   return stepsText(lang, lower ? 'who_but_lower' : 'who_but', { names });
 }
 
+/** The `person.*` entity whose `user_id` is the user's, or null. */
+function personOf(userId, hass) {
+  return Object.entries(hass?.states ?? {}).find(([id, state]) => id.startsWith('person.') && state?.attributes?.user_id === userId)?.[0] ?? null;
+}
+
 /**
  * The color of a user's letter: that of the own calendar of their person (the
  * `person.*` state whose `user_id` is theirs), else the gray of "Family".
  */
 export function viewerColor(userId, config, hass) {
-  const person = Object.entries(hass?.states ?? {}).find(([id, state]) => id.startsWith('person.') && state?.attributes?.user_id === userId)?.[0];
+  const person = personOf(userId, hass);
   if (!person) return FAMILY_COLOR;
   const of = (calendars) => Object.values(calendars ?? {}).find((calendar) => calendar?.person === person && calendar.color)?.color;
   return of(config?.calendars) || of(config?.foreign) || FAMILY_COLOR;
@@ -378,6 +386,7 @@ export function viewerRows(users, config, hass, changes = {}) {
       id: user.id,
       name,
       initial: firstLetter(name),
+      picture: hass?.states?.[personOf(user.id, hass)]?.attributes?.entity_picture || null,
       color: viewerColor(user.id, config, hass),
       admin,
       sees,
@@ -412,7 +421,7 @@ export function viewersNote(lang, { replace = false } = {}) {
  */
 export function renderViewers(doc, { lang, rows, replace = false, busy = false }, toggle) {
   const nodes = rows.map((row) => {
-    const mark = ring(doc, { color: row.color, initial: row.initial });
+    const mark = ring(doc, { color: row.color, picture: row.picture, initial: row.initial });
     if (row.admin) {
       const line = el(doc, 'div', 'row');
       const words = el(doc, 'span', 'text');

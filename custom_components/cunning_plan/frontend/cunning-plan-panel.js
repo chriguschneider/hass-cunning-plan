@@ -1061,7 +1061,7 @@ export class CunningPlanPanel extends Base {
       return;
     }
     try {
-      await this._hass.callWS({ type: `${DOMAIN}/setup/save`, done: true });
+      await this._stepsLib.sendCommand(this._hass, { type: `${DOMAIN}/setup/save`, done: true });
     } catch (error) {
       console.error('cunning-plan-panel: the setup could not be stored', error);
       return;
